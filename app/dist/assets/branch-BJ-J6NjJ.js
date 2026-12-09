@@ -1,0 +1,1 @@
+import{I as e,z as t}from"./index-dFa3opJw.js";function n(){let{data:n}=t({queryKey:[`inv_branch_id`],queryFn:async()=>{let{data:t,error:n}=await e.from(`inv_branches`).select(`id`).eq(`is_active`,!0).limit(1).maybeSingle();if(n)throw n;return t?.id??null},staleTime:1/0});return n??null}export{n as t};
