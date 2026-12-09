@@ -3,8 +3,7 @@ const THAI_MONTHS = [
   'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
 ];
 
-/** เลือกเดือน/ปีแยกกัน (ค่า value/onChange เป็น "YYYY-MM" แบบเดียวกับ input type=month) แทนปฏิทิน
- *  พื้นเบราว์เซอร์ เพราะ picker บางเบราว์เซอร์/มือถือย้อนปีก่อนหน้าได้ยาก — ให้เลือกปีย้อนหลังได้ตรงๆ แทน */
+/** เลือกเดือน/ปีแยกกัน (ค่า value/onChange เป็น "YYYY-MM") รองรับจอมือถือเต็มความกว้าง */
 export default function MonthPicker({
   value,
   onChange,
@@ -20,16 +19,26 @@ export default function MonthPicker({
   const years = Array.from({ length: yearsBack + 1 }, (_, i) => thisYear - i);
 
   return (
-    <span style={{ display: 'inline-flex', gap: 6 }}>
-      <select value={mStr} onChange={(e) => onChange(`${yStr}-${e.target.value}`)}>
+    <div className="flex items-center gap-2 w-full sm:w-auto">
+      <select
+        aria-label="เลือกเดือน"
+        className="flex-1 sm:w-40"
+        value={mStr}
+        onChange={(e) => onChange(`${yStr}-${e.target.value}`)}
+      >
         {THAI_MONTHS.map((name, i) => {
           const mm = String(i + 1).padStart(2, '0');
           return <option key={mm} value={mm}>{name}</option>;
         })}
       </select>
-      <select value={y} onChange={(e) => onChange(`${e.target.value}-${mStr}`)}>
+      <select
+        aria-label="เลือกปี"
+        className="w-28 shrink-0"
+        value={y}
+        onChange={(e) => onChange(`${e.target.value}-${mStr}`)}
+      >
         {years.map((yr) => <option key={yr} value={yr}>{yr}</option>)}
       </select>
-    </span>
+    </div>
   );
 }

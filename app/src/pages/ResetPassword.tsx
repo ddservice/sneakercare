@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { IconBrandMark } from '../components/Icons';
+import { StatusBanner } from '../components/ui/Primitives';
 
 export default function ResetPassword() {
   const navigate = useNavigate();
@@ -11,8 +13,6 @@ export default function ResetPassword() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    // ลิงก์รีเซ็ตรหัสผ่านจากอีเมลทำให้ Supabase ยิง event นี้ (หรือถ้าโหลดหน้าซ้ำหลัง session ตั้งแล้ว
-    // ให้เช็ค session ตรงๆ เป็น fallback)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') setReady(true);
     });
@@ -31,7 +31,7 @@ export default function ResetPassword() {
     try {
       const { error } = await supabase.auth.updateUser({ password });
       if (error) throw error;
-      setStatus({ text: 'ตั้งรหัสผ่านใหม่สำเร็จ ✓ กำลังพาไปหน้าล็อกอิน...', ok: true });
+      setStatus({ text: 'ตั้งรหัสผ่านใหม่สำเร็จ กำลังพาไปหน้าเข้าสู่ระบบ...', ok: true });
       await supabase.auth.signOut();
       setTimeout(() => navigate('/login', { replace: true }), 2000);
     } catch (err) {
@@ -45,8 +45,16 @@ export default function ResetPassword() {
     return (
       <div className="login-screen">
         <div className="login-card">
-          <h1>ตั้งรหัสผ่านใหม่</h1>
-          <p className="poc-note">กำลังตรวจสอบลิงก์... ถ้าค้างนานเกินไป ลิงก์อาจหมดอายุหรือเปิดมาไม่ถูกทาง กรุณาขอลิงก์ใหม่จากหน้าล็อกอิน</p>
+          <div className="flex items-center gap-2.5 mb-4">
+            <IconBrandMark width={32} height={32} className="text-[var(--primary)]" />
+            <h1 className="text-lg">ตั้งรหัสผ่านใหม่</h1>
+          </div>
+          <p className="helper-text">
+            กำลังตรวจสอบลิงก์... ถ้าค้างนานเกินไป ลิงก์อาจหมดอายุหรือเปิดมาไม่ถูกทาง กรุณาขอลิงก์ใหม่จากหน้าเข้าสู่ระบบ
+          </p>
+          <button type="button" className="btn btn-secondary w-full mt-4" onClick={() => navigate('/login')}>
+            กลับไปหน้าเข้าสู่ระบบ
+          </button>
         </div>
       </div>
     );
@@ -55,7 +63,10 @@ export default function ResetPassword() {
   return (
     <div className="login-screen">
       <form className="login-card" onSubmit={submit}>
-        <h1>ตั้งรหัสผ่านใหม่</h1>
+        <div className="flex items-center gap-2.5 mb-5">
+          <IconBrandMark width={32} height={32} className="text-[var(--primary)]" />
+          <h1 className="text-lg">ตั้งรหัสผ่านใหม่</h1>
+        </div>
         <label>
           รหัสผ่านใหม่ (อย่างน้อย 6 ตัวอักษร)
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus />
@@ -64,8 +75,10 @@ export default function ResetPassword() {
           ยืนยันรหัสผ่านใหม่
           <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
         </label>
-        {status && <p className={status.ok ? 'poc-note' : 'login-error'}>{status.text}</p>}
-        <button type="submit" disabled={busy}>{busy ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่านใหม่'}</button>
+        {status && <StatusBanner kind={status.ok ? 'ok' : 'err'}>{status.text}</StatusBanner>}
+        <button type="submit" className="btn btn-primary w-full mt-2" disabled={busy}>
+          {busy ? 'กำลังบันทึก...' : 'บันทึกรหัสผ่านใหม่'}
+        </button>
       </form>
     </div>
   );

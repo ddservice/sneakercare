@@ -514,11 +514,76 @@ session ใหม่ผ่าน supabase.com/dashboard/account/tokens — เ�
      Object lifecycle rules → prefix `sneakercaredb/` (บักเก็ตนี้ใช้ร่วมกับโปรเจกต์อื่นด้วย เช่น
      `Mikrotikapi-db/` ต้องระบุ prefix ให้ชัดกันลบผิดโปรเจกต์)
 
+- **2026-12-09**: อัปเดต Node.js ใน CI (`.github/workflows/deploy.yml`) จาก `22` → `24` และอัปเดต
+  dependencies ใน `app/` (`npm update --save`: React 19.3.1, Vite 8.4.2, Supabase JS 2.120.0,
+  TanStack Query 5.108.7, React Router 7.18.7, `@types/node` 24.19.4, oxlint 1.97.0, vitest 4.1.12;
+  คง TypeScript 6.x และ Vitest 4.x ไว้) — ตรวจสอบแล้วผ่านครบ `npm run lint` (0 errors), `npm run build`
+  และ `npm test` (5/5 suites, 28/28 tests, 0 vulnerabilities)
+- **2026-12-09 (Phase 1 UX/UI & Mobile-First Redesign)**: ยกเครื่อง UX/UI ทั้งแอป (`app/`) เป็นดีไซน์
+  **Craft Atelier** (Warm Stone `#F7F6F2` + Deep Forest Green `#14532D`, Dark Mode Warm Charcoal + `#34D399`,
+  ฟอนต์ `IBM Plex Sans Thai`, `tabular-nums`, แยก Tailwind v4 `@layer base` / `@layer components` ล้าง
+  `!important` และคลาสเก่า `poc-note`/`init-stock-fieldset` ออกทั้งหมด):
+  - **Navigation**: Desktop (`>=1024px`) ใช้ Fixed Left Sidebar, Mobile (`<1024px`) ใช้ Sticky Compact Header
+    + Fixed Bottom Navigation Bar (4–5 แท็บหลัก + Bottom Sheet เมนูเพิ่มเติม/บัญชี) แทน Hamburger ล้วน
+  - **UI Primitives ใหม่ (`app/src/components/ui/`)**: `Modal` (Bottom Sheet บนมือถือ / Dialog บน Desktop,
+    ปิดด้วย Esc และแตะ backdrop ได้), `ToastContext` + `ConfirmDialog` (แทน `window.alert`/`window.confirm`
+    ทั้งหมดในแอป), `PageHeader`, `StatTile`, `StatusBanner`, `EmptyState`, และ Toggle Switch ในหน้าสิทธิ์เมนู
+  - **Mobile-First ครบทุกตาราง & ฟอร์ม**: เพิ่ม Mobile Card View ครบทั้ง 10 ตาราง (ยอดขาย, สต๊อก, แคตตาล็อก,
+    ประวัติซื้อเข้า, รออนุมัติ, ซัพพลายเออร์, Audit Log, ค่าใช้จ่ายคงที่+จิปาถะ, ประวัติค่าใช้จ่าย, วิเคราะห์วัสดุ,
+    ผู้ใช้งาน, สิทธิ์เมนู), ปรับ `SaleEntryForm` เป็น POS Stepper (`-`/`+`) พร้อมปุ่มโอน/สดเต็มจำนวน 1 แตะ,
+    เพิ่ม badge นับจำนวนสต๊อกต่ำ/รออนุมัติบน SubTabs, และแก้ `DailyTrendChart` clamp tooltip ไม่ให้หลุดขอบ SVG
+- **2026-12-09 (Rebrand → DD Care Studio + Luxury Multi-Category Services)**:
+  - รีแบรนด์ชื่อแสดงผลในแอปเป็น **DD Care Studio** ("ศูนย์ดูแลรองเท้า กระเป๋า และแบรนด์เนม") พร้อมโลโก้ใหม่
+    (`IconBrandMark`) และอัปเดตหมวดวัสดุคลังสินค้าแนะนำ (`app/src/lib/itemCategories.ts`) ให้ครอบคลุมงานสปากระเป๋า
+    และสี/อะไหล่ซ่อมกระเป๋า
+  - เพิ่ม `app/src/lib/serviceCatalog.ts` + unit tests (`serviceCatalog.test.ts`): รองรับบริการ 4 หมวดหลัก
+    (`bag_spa`, `bag_repair`, `hat`, `brandname`) คู่กับรองเท้า (S/M/L/XL) โดยเก็บแคตตาล็อกบริการมาตรฐานลง
+    `sc_settings` (key `service_catalog_json` — ซิงก์ทุกเครื่องโดยไม่ต้อง migrate DB) และขยาย format
+    `sc_sales.extra_items` เป็น `{ name, price, qty, category }` แบบ 100% backward compatible กับแถวเก่า
+    (`{ name, price }`)
+  - อัปเกรดหน้าบันทึกยอดขาย (`SaleEntryForm`) เป็น Quick-Tap Catalog กดเลือกบริการใน 1 แตะ ปรับราคา/จำนวนต่อชิ้นได้,
+    หน้าประวัติยอดขายแสดงหมวดงานครบทุกประเภท, หน้าภาพรวม (`Overview`) เพิ่มทางลัดด่วน + กราฟรายรับแยกตามหมวดบริการ,
+    หน้าสถิติ (`Stats`) เพิ่มรายรับแยกหมวด + บริการสปา/ซ่อมยอดนิยม, และหน้าตั้งค่า → "บริการ & ราคา" แก้ไขแคตตาล็อกได้เอง
+- **2026-12-09 (Phase 2 — Permissions, User Safety, Audit 0037 & Test Ergonomics)**:
+  - **เชื่อม `ui_permissions` ให้มีผลจริงทั้ง `app/`** (`useUiVisible()` + `isUiFeatureVisible()` ใน
+    `app/src/lib/queries/uiPermissions.ts` + unit tests `uiPermissions.test.ts`): คุมการมองเห็นเมนูใน
+    `Layout.tsx`, `Stock.tsx`, `ItemsSection.tsx`, `StockStatusTable.tsx`, `Settings.tsx` พร้อมแมป
+    `staff` → `manager` อัตโนมัติ และล็อก `card_user_mgmt`/`roles` ให้เป็น Admin-only เสมอ
+  - **เพิ่ม `DeleteUserModal.tsx`**: บังคับพิมพ์ `username` ให้ตรงเป๊ะก่อนลบโปรไฟล์ผู้ใช้ (กันกดลบผิดพลาดแบบ
+    เหตุการณ์ milo 2026-07-11)
+  - **เพิ่ม migration `0037_audit_log_users_and_employees.sql`** (ยังไม่ได้ push ขึ้น Supabase — รอ
+    `SUPABASE_ACCESS_TOKEN` แล้วรัน `migration list --linked` ก่อน `db push`): ติด `inv_fn_write_audit_log()`
+    ให้ `sc_users` และ `sc_employees` ครบทุกตารางใน `public` schema
+  - **ตั้งค่า `test.env` ใน `app/vite.config.ts`**: ทำให้ `npm test` รันผ่านครบทุก suite (7/7 ไฟล์, 37/37 tests)
+    ทันทีโดยไม่ต้องส่ง `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` จำลองเอง
+- **2026-12-09 (ย้าย Supabase Project → `DDCareStudio` / `ehfbmcbeciucftxsscnp`)**:
+  - เปลี่ยน `app/.env.production` ไปที่ `https://ehfbmcbeciucftxsscnp.supabase.co` + Publishable Key ใหม่
+    และ relink Supabase CLI ไปที่ `ehfbmcbeciucftxsscnp`
+  - ติดตั้ง Clean Production Baseline Schema (`supabase/bootstrap_ddcarestudio.sql`) ครบ 16 ตาราง, RLS ทุกตาราง,
+    5 views, audit triggers ครบถึง `0037` (รวม `sc_users`/`sc_employees`), bucket `branding`, สาขา `DD Care Studio`,
+    `sc_settings` และ `ui_permissions` (26 แถว)
+  - ตั้งค่า Auth `site_url` / `uri_allow_list` เป็น `https://sneakercare.ddserviceth.com`, เก็บ
+    `inv_service_role_key` ใน Vault, ตั้ง `pg_cron` (`inv-low-stock-alert-daily-9am-th`) ยิงไปที่
+    `ehfbmcbeciucftxsscnp`, และ deploy Edge Functions (`create-user` [อัปเกรดให้ผูก `branch_id` อัตโนมัติ]
+    และ `inv-low-stock-alert`) ครบแล้ว
+  - **กู้คืนข้อมูลจาก Backup (`sneakercare-backup-20260827_200001.dump`) สำเร็จ 100%**:
+    `auth.users` (3), `auth.identities` (3), `inv_branches` (1), `sc_users` (3), `sc_settings` (6),
+    `sc_sales` (286 แถว: 2025-11-10 ถึง 2026-08-26, รวม 676,504.01 ฿), `sc_payments` (6), `sc_opex` (327),
+    `sc_opex_history` (8), `sc_employees` (2), `ui_permissions` (26), `inv_suppliers` (2), `inv_items` (47),
+    `inv_stock_transactions` (110), `inv_item_stock` (47), `inv_audit_logs` (392),
+    `inv_integration_secrets` (1 — Telegram Bot Token), `inv_notification_log` (71) — เปิด triggers กลับครบ
+    (0 disabled) และ sync sequence ทุกตัวแล้ว (ปรับ `sc_opex.amount` เป็น unbounded `numeric` และผ่อนคลาย
+    NOT NULL ของคอลัมน์เก่าให้ตรงกับข้อมูลจริง)
+  - **⚠️ อย่าลืม**: (1) Revoke token `sbp_...` หลังย้ายเสร็จ, (2) อัปโหลดโลโก้ใหม่ลง bucket `branding` ของ
+    `ehfbmcbeciucftxsscnp` แล้วอัปเดต `logo_url` ในหน้าตั้งค่าข้อมูลร้าน (ตอนนี้ยังชี้โดเมนเก่า),
+    (3) อัปเดต `SUPABASE_DB_URL` ใน `/home/ddservice/sneakercare-backup.env` บน VPS เป็น Session Pooler ของ
+    `ehfbmcbeciucftxsscnp`
+
 ## คำสั่งที่ใช้บ่อย
 
 ```bash
 # Deploy edge function
-npx --yes supabase functions deploy <name> --project-ref mdlxogfkpwejnqpzhmoy
+npx --yes supabase functions deploy <name> --project-ref ehfbmcbeciucftxsscnp --yes
 
 # Query DB ตรงๆ (ใช้ตรวจสอบ ไม่ใช่แก้ข้อมูลจริงถ้าไม่จำเป็น)
 npx --yes supabase db query "SELECT ..." --linked

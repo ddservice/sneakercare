@@ -3,9 +3,12 @@ import { useAuth } from '../../lib/AuthContext';
 import { canManageStock } from '../../lib/types';
 import { useItems } from '../../lib/queries/items';
 import { useSaveAdjustment } from '../../lib/queries/stockTransactions';
+import { StatusBanner } from '../../components/ui/Primitives';
+import { useToast } from '../../components/ui/ToastContext';
 
 export default function AdjustmentForm() {
   const { auth } = useAuth();
+  const toast = useToast();
   const { data: items } = useItems();
   const isManager = canManageStock(auth?.role);
   const save = useSaveAdjustment(isManager);
@@ -14,35 +17,36 @@ export default function AdjustmentForm() {
   const [direction, setDirection] = useState<'increase' | 'decrease'>('increase');
   const [qty, setQty] = useState(1);
   const [reason, setReason] = useState('');
-  const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const activeItems = (items ?? []).filter((i) => i.is_active);
+  const item = activeItems.find((i) => i.id === itemId);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!itemId) { setStatus({ text: 'กรุณาเลือกสินค้า', ok: false }); return; }
-    if (qty <= 0) { setStatus({ text: 'กรุณากรอกจำนวนให้ถูกต้อง', ok: false }); return; }
-    if (!reason.trim()) { setStatus({ text: 'กรุณากรอกเหตุผล', ok: false }); return; }
+    setError(null);
+    if (!itemId) { setError('กรุณาเลือกสินค้า'); return; }
+    if (qty <= 0) { setError('กรุณากรอกจำนวนให้ถูกต้อง'); return; }
+    if (!reason.trim()) { setError('กรุณากรอกเหตุผล'); return; }
 
-    setStatus({ text: 'กำลังบันทึก...', ok: true });
     try {
       await save.mutateAsync({ itemId, direction, qty, reason: reason.trim(), performedBy: auth!.userId });
-      setStatus({
-        text: isManager ? 'บันทึกการปรับปรุงสต๊อกเรียบร้อย ✓' : 'ส่งคำขอปรับปรุงสต๊อกไปรออนุมัติแล้ว ✓',
-        ok: true,
-      });
+      toast.success(
+        isManager ? 'บันทึกการปรับปรุงสต๊อกเรียบร้อย' : 'ส่งคำขอปรับปรุงสต๊อกไปรออนุมัติแล้ว',
+      );
       setQty(1); setReason('');
-      setTimeout(() => setStatus(null), 3000);
     } catch (err) {
-      setStatus({ text: 'ข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ'), ok: false });
+      setError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
     }
   };
 
   return (
-    <div className="card section-gap">
-      <h2>ปรับปรุงสต๊อก (จากตรวจนับ)</h2>
+    <div className="card max-w-xl">
+      <h2 className="mb-3">ปรับปรุงสต๊อก (จากตรวจนับ)</h2>
       {!isManager && (
-        <p className="poc-note">รายการนี้จะถูกส่งไปรออนุมัติจาก Admin ก่อน ยอดคงเหลือจะยังไม่เปลี่ยนจนกว่าจะอนุมัติ</p>
+        <StatusBanner kind="info">
+          รายการนี้จะถูกส่งไปรออนุมัติจาก Admin ก่อน ยอดคงเหลือจะยังไม่เปลี่ยนจนกว่าจะได้รับการอนุมัติ
+        </StatusBanner>
       )}
       <form onSubmit={submit}>
         <label>
@@ -52,23 +56,25 @@ export default function AdjustmentForm() {
             {activeItems.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
           </select>
         </label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label>
+            ทิศทาง
+            <select value={direction} onChange={(e) => setDirection(e.target.value as 'increase' | 'decrease')}>
+              <option value="increase">ปรับเพิ่ม (พบของเกิน)</option>
+              <option value="decrease">ปรับลด (พบของขาด/เสียหาย)</option>
+            </select>
+          </label>
+          <label>
+            จำนวน ({item ? item.base_unit : 'หน่วยฐาน'})
+            <input type="number" inputMode="decimal" min={0.001} step={0.001} className="num" value={qty} onChange={(e) => setQty(+e.target.value)} />
+          </label>
+        </div>
         <label>
-          ทิศทาง
-          <select value={direction} onChange={(e) => setDirection(e.target.value as 'increase' | 'decrease')}>
-            <option value="increase">เพิ่ม (พบของเกิน)</option>
-            <option value="decrease">ลด (พบของขาด/เสียหาย)</option>
-          </select>
+          เหตุผล (จำเป็น)
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="เช่น ตรวจนับสต๊อกปลายเดือน / ขวดแตก" />
         </label>
-        <label>
-          จำนวน (หน่วยฐาน)
-          <input type="number" min={0.001} step={0.001} value={qty} onChange={(e) => setQty(+e.target.value)} />
-        </label>
-        <label>
-          เหตุผล
-          <input value={reason} onChange={(e) => setReason(e.target.value)} />
-        </label>
-        {status && <p className={status.ok ? 'poc-note' : 'form-error'}>{status.text}</p>}
-        <button type="submit" disabled={save.isPending}>
+        {error && <StatusBanner kind="err">{error}</StatusBanner>}
+        <button type="submit" className="btn btn-primary w-full sm:w-auto mt-1" disabled={save.isPending}>
           {save.isPending ? 'กำลังบันทึก...' : 'บันทึกการปรับปรุง'}
         </button>
       </form>

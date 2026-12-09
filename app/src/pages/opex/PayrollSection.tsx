@@ -10,6 +10,10 @@ import {
 import { printPayslip } from '../../lib/printPayslip';
 import { currentMonthValue, fc } from '../../lib/format';
 import MonthPicker from '../../components/MonthPicker';
+import { IconClose, IconPlus } from '../../components/Icons';
+import { SkeletonRows } from '../../components/Skeleton';
+import { EmptyState, StatusBanner } from '../../components/ui/Primitives';
+import { useToast } from '../../components/ui/ToastContext';
 
 const toMonthKey = (val: string) => {
   const [y, mm] = val.split('-');
@@ -27,30 +31,69 @@ const emptyDeduct = (): DeductItem => ({ type: 'ขาด', detail: '', minutes:
 function DeductRow({ item, onChange, onRemove }: { item: DeductItem; onChange: (i: DeductItem) => void; onRemove: () => void }) {
   const isLate = item.type === 'มาสาย';
   return (
-    <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
-      <select value={item.type} onChange={(e) => {
-        const type = e.target.value as DeductItem['type'];
-        onChange(type === 'มาสาย' ? { ...item, type } : { ...item, type, minutes: 0, rate: 0 });
-      }}>
-        <option value="ขาด">ขาด</option>
-        <option value="ลา">ลา</option>
-        <option value="มาสาย">มาสาย</option>
-        <option value="อื่นๆ">อื่นๆ</option>
-      </select>
-      <input placeholder="รายละเอียด" value={item.detail} onChange={(e) => onChange({ ...item, detail: e.target.value })} style={{ flex: 1 }} />
+    <div className="rounded-lg bg-[var(--surface)] border border-[var(--border)] p-2.5 flex flex-col gap-2 mb-2">
+      <div className="grid grid-cols-12 gap-2 items-center">
+        <select
+          className="col-span-5 sm:col-span-3"
+          value={item.type}
+          onChange={(e) => {
+            const type = e.target.value as DeductItem['type'];
+            onChange(type === 'มาสาย' ? { ...item, type } : { ...item, type, minutes: 0, rate: 0 });
+          }}
+        >
+          <option value="ขาด">ขาด</option>
+          <option value="ลา">ลา</option>
+          <option value="มาสาย">มาสาย</option>
+          <option value="อื่นๆ">อื่นๆ</option>
+        </select>
+        <input
+          className="col-span-7 sm:col-span-5"
+          placeholder="รายละเอียด"
+          value={item.detail}
+          onChange={(e) => onChange({ ...item, detail: e.target.value })}
+        />
+        <div className="col-span-9 sm:col-span-3 flex items-center gap-1.5">
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            className="num text-right"
+            value={item.amount}
+            onChange={(e) => onChange({ ...item, amount: +e.target.value || 0 })}
+          />
+          <span className="text-xs text-[var(--muted)] shrink-0">฿</span>
+        </div>
+        <div className="col-span-3 sm:col-span-1 flex justify-end">
+          <button type="button" className="btn btn-danger-soft btn-icon" aria-label="ลบรายการหัก" onClick={onRemove}>
+            <IconClose width={15} height={15} />
+          </button>
+        </div>
+      </div>
+
       {isLate && (
-        <>
-          <input type="number" placeholder="นาที" min={0} value={item.minutes} style={{ width: 64 }}
-            onChange={(e) => { const minutes = +e.target.value; onChange({ ...item, minutes, amount: Math.round(minutes * item.rate) }); }} />
+        <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+          <input
+            type="number"
+            inputMode="numeric"
+            placeholder="นาที"
+            min={0}
+            className="num w-24"
+            value={item.minutes}
+            onChange={(e) => { const minutes = +e.target.value || 0; onChange({ ...item, minutes, amount: Math.round(minutes * item.rate) }); }}
+          />
           <span>นาที ×</span>
-          <input type="number" placeholder="฿/นาที" min={0} value={item.rate} style={{ width: 70 }}
-            onChange={(e) => { const rate = +e.target.value; onChange({ ...item, rate, amount: Math.round(item.minutes * rate) }); }} />
-        </>
+          <input
+            type="number"
+            inputMode="decimal"
+            placeholder="฿/นาที"
+            min={0}
+            className="num w-24"
+            value={item.rate}
+            onChange={(e) => { const rate = +e.target.value || 0; onChange({ ...item, rate, amount: Math.round(item.minutes * rate) }); }}
+          />
+          <span>฿/นาที</span>
+        </div>
       )}
-      <input type="number" min={0} value={item.amount} style={{ width: 80 }}
-        onChange={(e) => onChange({ ...item, amount: +e.target.value })} />
-      <span>฿</span>
-      <button type="button" onClick={onRemove}>✕</button>
     </div>
   );
 }
@@ -73,49 +116,57 @@ function EmployeePanel({
   const net = computeNet(draft.baseSal, commAmt, draft.diligence, draft.ot, deductTotal, emp.sso_exempt);
 
   return (
-    <div className="init-stock-fieldset">
-      <legend>{emp.name} {emp.nickname && `(${emp.nickname})`} — {emp.position}</legend>
+    <div className="sub-panel mb-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 mb-3 border-b border-[var(--border)]">
+        <div>
+          <h3 className="text-base">{emp.name} {emp.nickname && <span className="text-[var(--muted)] font-normal">({emp.nickname})</span>}</h3>
+          <div className="text-xs text-[var(--muted)]">{emp.position} · {emp.bank || '-'} {emp.account || '-'}</div>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onPrint}>
+          พิมพ์สลิปเงินเดือน
+        </button>
+      </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <label>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+        <label className="mb-0">
           เงินเดือน (เดือนนี้)
-          <input type="number" min={0} value={draft.baseSal} onChange={(e) => onChange({ ...draft, baseSal: +e.target.value })} />
+          <input type="number" inputMode="decimal" min={0} className="num" value={draft.baseSal} onChange={(e) => onChange({ ...draft, baseSal: +e.target.value || 0 })} />
           {draft.baseSal !== emp.salary && (
-            <span className="poc-note">ต่างจากเงินเดือนฐานที่ตั้งไว้ ({fc(emp.salary)} ฿) เฉพาะเดือนนี้เท่านั้น</span>
+            <span className="helper-text num">ฐานปกติ {fc(emp.salary)} ฿ (แก้เฉพาะเดือนนี้)</span>
           )}
         </label>
-        <label>
+        <label className="mb-0">
           ค่าคอมมิชชัน (%)
           <select value={draft.commPct} onChange={(e) => onChange({ ...draft, commPct: +e.target.value })}>
             {PCT_OPTIONS.map((p) => <option key={p} value={p}>{p === 0 ? 'ไม่มี' : p + '%'}</option>)}
           </select>
-          <p className="poc-note">คำนวณ: {fc(commAmt)} ฿ (ยอดขายเดือนนี้ {fc(monthSales)} ฿)</p>
+          <span className="helper-text num">= {fc(commAmt)} ฿ (ยอดขาย {fc(monthSales)} ฿)</span>
         </label>
-        <label>
-          ค่าเบี้ยขยัน
-          <input type="number" min={0} value={draft.diligence} onChange={(e) => onChange({ ...draft, diligence: +e.target.value })} />
+        <label className="mb-0">
+          ค่าเบี้ยขยัน (฿)
+          <input type="number" inputMode="decimal" min={0} className="num" value={draft.diligence} onChange={(e) => onChange({ ...draft, diligence: +e.target.value || 0 })} />
         </label>
-        <label>
-          ค่าโอที (OT)
-          <input type="number" min={0} value={draft.ot} onChange={(e) => onChange({ ...draft, ot: +e.target.value })} />
+        <label className="mb-0">
+          ค่าโอที OT (฿)
+          <input type="number" inputMode="decimal" min={0} className="num" value={draft.ot} onChange={(e) => onChange({ ...draft, ot: +e.target.value || 0 })} />
         </label>
       </div>
 
-      <p className="poc-note" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 5, margin: 0, color: 'inherit', fontWeight: 400 }}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5 text-xs text-[var(--muted)] num">
+        <label className="flex-row items-center gap-2 mb-0 text-[var(--text)] font-medium cursor-pointer">
           <input
-            type="checkbox" style={{ width: 'auto' }}
+            type="checkbox"
             checked={emp.sso_exempt}
             disabled={toggleSso.isPending || !emp.id}
             onChange={(e) => emp.id != null && toggleSso.mutate({ id: emp.id, ssoExempt: e.target.checked })}
           />
-          ทดลองงาน (ไม่หักประกันสังคม)
+          ทดลองงาน (ไม่หัก ปกส.)
         </label>
-        {' — '}ประกันสังคม (ลูกจ้าง 5%): {emp.sso_exempt ? 'ยกเว้น' : `${fc(sso)} ฿`}
-        {' — '}ภาษีหัก ณ ที่จ่าย 3% (คอมมิชชัน): {fc(wht)} ฿
-      </p>
+        <span>ปกส. 5%: <strong className="text-[var(--text)]">{emp.sso_exempt ? 'ยกเว้น' : `${fc(sso)} ฿`}</strong></span>
+        <span>หัก ณ ที่จ่าย 3%: <strong className="text-[var(--text)]">{fc(wht)} ฿</strong></span>
+      </div>
 
-      <div>
+      <div className="mt-2">
         {draft.deductItems.map((item, i) => (
           <DeductRow
             key={i}
@@ -124,18 +175,24 @@ function EmployeePanel({
             onRemove={() => onChange({ ...draft, deductItems: draft.deductItems.filter((_, idx) => idx !== i) })}
           />
         ))}
-        <button type="button" onClick={() => onChange({ ...draft, deductItems: [...draft.deductItems, emptyDeduct()] })}>
-          + เพิ่มรายการหัก
-        </button>
-        <span className="poc-note"> รวมหัก (ไม่นับ ปกส.): {fc(deductTotal)} ฿</span>
+        <div className="flex items-center justify-between flex-wrap gap-2 mt-2">
+          <button
+            type="button"
+            className="btn btn-soft btn-sm"
+            onClick={() => onChange({ ...draft, deductItems: [...draft.deductItems, emptyDeduct()] })}
+          >
+            <IconPlus width={14} height={14} />
+            <span>เพิ่มรายการหัก</span>
+          </button>
+          {deductTotal > 0 && (
+            <span className="text-xs font-medium text-[var(--red)] num">รวมหักเพิ่มเติม: -{fc(deductTotal)} ฿</span>
+          )}
+        </div>
       </div>
 
-      <div className="bg-[var(--surface-alt)] border border-[var(--border)] rounded-lg p-4 flex flex-col sm:flex-row justify-between items-center gap-3 mt-3">
-        <div>
-          <p className="poc-note !m-0">สุทธิที่ต้องโอน ({emp.bank || '-'} {emp.account || '-'}) — เดือน {monthKey}</p>
-          <p className="text-[var(--primary)] text-xl font-bold !m-0">{fc(net)} ฿</p>
-        </div>
-        <button type="button" onClick={onPrint}>ใบจ่ายเงิน</button>
+      <div className="mt-4 pt-3 border-t border-[var(--border)] flex items-baseline justify-between gap-3">
+        <span className="text-xs font-medium text-[var(--muted)]">สุทธิที่ต้องโอน (เดือน {monthKey})</span>
+        <span className="text-xl font-bold num text-[var(--primary-ink)]">{fc(net)} ฿</span>
       </div>
     </div>
   );
@@ -143,6 +200,7 @@ function EmployeePanel({
 
 export default function PayrollSection() {
   const { auth } = useAuth();
+  const toast = useToast();
   const [monthVal, setMonthVal] = useState(currentMonthValue());
   const monthKey = toMonthKey(monthVal);
   const { from, to } = monthRange(monthVal);
@@ -157,7 +215,7 @@ export default function PayrollSection() {
   const activeEmployees = (employees ?? []).filter((e) => e.status !== 'Inactive');
 
   const [drafts, setDrafts] = useState<Record<string, EmployeePayrollDraft>>({});
-  const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!opexRows || !activeEmployees.length) return;
@@ -168,7 +226,7 @@ export default function PayrollSection() {
   }, [opexRows, employees, monthKey]);
 
   const submit = async () => {
-    setStatus({ text: 'กำลังบันทึก...', ok: true });
+    setError(null);
     try {
       await save.mutateAsync({
         monthKey,
@@ -180,10 +238,9 @@ export default function PayrollSection() {
         recordedBy: auth?.displayName || auth?.username || 'Staff',
         username: auth?.username || '', role: auth?.role || '',
       });
-      setStatus({ text: `บันทึกเงินเดือนเดือน ${monthKey} สำเร็จ ✓`, ok: true });
-      setTimeout(() => setStatus(null), 4000);
+      toast.success(`บันทึกเงินเดือนเดือน ${monthKey} สำเร็จ`);
     } catch (err) {
-      setStatus({ text: 'ข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ'), ok: false });
+      setError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
     }
   };
 
@@ -196,22 +253,25 @@ export default function PayrollSection() {
       employeeId: emp.id, employeeName: emp.name, bank: emp.bank, account: emp.account, monthKey,
       baseSal: d.baseSal, comm: commAmt, commPct: d.commPct, diligence: d.diligence, ot: d.ot,
       sso: computeSso(d.baseSal, emp.sso_exempt), wht: computeWht(commAmt), deductItems: d.deductItems, net,
-      biz: biz ?? { name: 'Sneaker Care Shop', phone: '', address: '', tax_id: '', logo_url: '', price_s: 200, price_m: 400, price_l: 600, price_xl: 800 },
-      payerName: auth?.fullName || auth?.displayName || auth?.username || biz?.name || 'Sneaker Care Shop',
+      biz: biz ?? { name: 'DD Care Studio', phone: '', address: '', tax_id: '', logo_url: '', price_s: 200, price_m: 400, price_l: 600, price_xl: 800, service_catalog: [] },
+      payerName: auth?.fullName || auth?.displayName || auth?.username || biz?.name || 'DD Care Studio',
     });
   };
 
   return (
-    <div className="card section-gap">
-      <h2>เงินเดือนพนักงาน</h2>
-      <label>
-        เดือน
+    <div className="card">
+      <div className="card-head">
+        <div>
+          <h2>เงินเดือนพนักงาน</h2>
+          <p className="helper-text num">ยอดขายรวมเดือน {monthKey}: {fc(monthSalesTotal)} ฿</p>
+        </div>
         <MonthPicker value={monthVal} onChange={setMonthVal} />
-      </label>
+      </div>
+
       {isLoading ? (
-        <p>กำลังโหลด...</p>
+        <SkeletonRows rows={5} />
       ) : !activeEmployees.length ? (
-        <p className="empty-row">ยังไม่มีรายชื่อพนักงาน — เพิ่มที่หัวข้อ "รายชื่อพนักงาน" ด้านล่างก่อน</p>
+        <EmptyState title="ยังไม่มีรายชื่อพนักงาน" hint='เพิ่มรายชื่อพนักงานที่แท็บ "รายชื่อพนักงาน" ก่อน' />
       ) : (
         <>
           {activeEmployees.map((emp) => (
@@ -225,8 +285,8 @@ export default function PayrollSection() {
               onPrint={() => doPrint(emp)}
             />
           ))}
-          {status && <p className={status.ok ? 'poc-note' : 'form-error'}>{status.text}</p>}
-          <button type="button" onClick={submit} disabled={save.isPending}>
+          {error && <StatusBanner kind="err">{error}</StatusBanner>}
+          <button type="button" className="btn btn-primary w-full sm:w-auto" onClick={submit} disabled={save.isPending}>
             {save.isPending ? 'กำลังบันทึก...' : 'บันทึกเงินเดือนพนักงานทั้งหมด'}
           </button>
         </>

@@ -6,11 +6,15 @@ import { useSuppliers } from '../../lib/queries/suppliers';
 import {
   downloadTemplate, importSalesRows, importStockRows, parseExcelFile, type ImportResult,
 } from '../../lib/importExport';
+import { IconArrowDownTray } from '../../components/Icons';
+import { StatusBanner } from '../../components/ui/Primitives';
+import { useToast } from '../../components/ui/ToastContext';
 
 type ImportType = 'sales' | 'stock';
 
 export default function ImportExportSection() {
   const { auth } = useAuth();
+  const toast = useToast();
   const branchId = useBranchId();
   const { data: items } = useItems();
   const { data: suppliers } = useSuppliers();
@@ -53,6 +57,7 @@ export default function ImportExportSection() {
       setResult(res);
       setRows(null);
       setFileName('');
+      if (res.failCount === 0) toast.success(`นำเข้าสำเร็จครบ ${res.successCount} แถว`);
     } finally {
       setBusy(false);
     }
@@ -62,56 +67,69 @@ export default function ImportExportSection() {
   const headerRow = rows?.[0] ?? [];
 
   return (
-    <div className="card section-gap">
-      <h2>นำเข้า/ส่งออกข้อมูล Excel</h2>
-      <p className="poc-note">
-        นำเข้ายอดขายเขียนทับข้อมูลของวันที่ซ้ำกันเสมอ (upsert) — นำเข้าคลังสินค้าต้องมีชื่อสินค้า (และ
-        Supplier ถ้าระบุ) ตรงกับที่มีอยู่ในระบบเป๊ะ ไม่งั้นแถวนั้นจะล้มเหลว
+    <div className="card max-w-3xl">
+      <h2 className="mb-1">นำเข้า / ส่งออกข้อมูล Excel</h2>
+      <p className="helper-text mb-4">
+        นำเข้ายอดขายจะเขียนทับวันที่ซ้ำเสมอ (upsert) — ส่วนนำเข้าคลังสินค้าต้องมีชื่อสินค้า (และ Supplier ถ้าระบุ) ตรงกับที่มีในระบบ
       </p>
-      <label>
-        ประเภทข้อมูล
-        <select value={type} onChange={(e) => { setType(e.target.value as ImportType); setRows(null); setResult(null); }}>
-          <option value="sales">ยอดขายรายวัน</option>
-          <option value="stock">รับของเข้าคลัง</option>
-        </select>
-      </label>
-      <div className="row-actions" style={{ marginBottom: 14 }}>
-        <button type="button" onClick={() => downloadTemplate(type)}>ดาวน์โหลด Template</button>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end mb-4">
+        <label className="mb-0">
+          ประเภทข้อมูล
+          <select value={type} onChange={(e) => { setType(e.target.value as ImportType); setRows(null); setResult(null); }}>
+            <option value="sales">ยอดขายรายวัน</option>
+            <option value="stock">รับของเข้าคลัง</option>
+          </select>
+        </label>
+        <button type="button" className="btn btn-secondary w-full sm:w-auto" onClick={() => downloadTemplate(type)}>
+          <IconArrowDownTray width={16} height={16} />
+          <span>ดาวน์โหลดไฟล์ตัวอย่าง (.xlsx)</span>
+        </button>
       </div>
+
       <label>
         เลือกไฟล์ (.xlsx / .xls / .csv)
         <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => onFileSelected(e.target.files?.[0])} />
       </label>
-      {error && <p className="form-error">{error}</p>}
+
+      {error && <StatusBanner kind="err">{error}</StatusBanner>}
+
       {rows && (
-        <div className="init-stock-fieldset">
-          <legend>ตัวอย่างข้อมูล ({fileName}) — พบทั้งหมด {rows.length - 1} แถว</legend>
-          <div className="table-scroll">
+        <div className="sub-panel mt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <span className="text-sm font-semibold truncate">{fileName}</span>
+            <span className="badge badge-blue num">พบ {rows.length - 1} แถว (ตัวอย่าง 5 แถวแรก)</span>
+          </div>
+          <div className="table-scroll bg-[var(--surface)] rounded-lg border border-[var(--border)]">
             <table className="data-table">
               <thead>
                 <tr>{(headerRow as unknown[]).map((h, i) => <th key={i}>{String(h ?? '')}</th>)}</tr>
               </thead>
               <tbody>
                 {previewRows.map((r, i) => (
-                  <tr key={i}>{(r as unknown[]).map((c, j) => <td key={j}>{c === undefined ? '' : String(c)}</td>)}</tr>
+                  <tr key={i}>{(r as unknown[]).map((c, j) => <td key={j} className="text-xs">{c === undefined ? '' : String(c)}</td>)}</tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <button type="button" onClick={runImport} disabled={busy} style={{ marginTop: 10 }}>
-            {busy ? 'กำลังนำเข้า...' : `นำเข้าข้อมูลทั้ง ${rows.length - 1} แถว`}
+          <button type="button" className="btn btn-primary w-full sm:w-auto mt-4" onClick={runImport} disabled={busy}>
+            {busy ? 'กำลังนำเข้า...' : `ยืนยันนำเข้าทั้ง ${rows.length - 1} แถว`}
           </button>
         </div>
       )}
+
       {result && (
-        <div className="init-stock-fieldset">
-          <legend>ผลการนำเข้า</legend>
-          <p>สำเร็จ {result.successCount} แถว — ล้มเหลว {result.failCount} แถว</p>
-          {result.errors.length > 0 && (
-            <ul style={{ fontSize: 12, color: 'var(--red)', margin: 0, paddingLeft: 18 }}>
-              {result.errors.map((e, i) => <li key={i}>{e}</li>)}
-            </ul>
-          )}
+        <div className="mt-4">
+          <StatusBanner kind={result.failCount > 0 ? 'warn' : 'ok'}>
+            <div>
+              <div className="font-semibold num">สำเร็จ {result.successCount} แถว · ล้มเหลว {result.failCount} แถว</div>
+              {result.errors.length > 0 && (
+                <ul className="text-xs mt-2 pl-4 list-disc space-y-0.5">
+                  {result.errors.map((e, i) => <li key={i}>{e}</li>)}
+                </ul>
+              )}
+            </div>
+          </StatusBanner>
         </div>
       )}
     </div>

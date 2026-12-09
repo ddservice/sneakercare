@@ -3,6 +3,9 @@ import { useAuth } from '../../lib/AuthContext';
 import { canManageStock } from '../../lib/types';
 import { toPurchaseQty, type Item } from '../../lib/queries/items';
 import { type PurchaseHistoryRow, useVoidPurchase } from '../../lib/queries/purchaseHistory';
+import Modal from '../../components/ui/Modal';
+import { StatusBanner } from '../../components/ui/Primitives';
+import { useToast } from '../../components/ui/ToastContext';
 
 export default function VoidPurchaseModal({
   row,
@@ -14,6 +17,7 @@ export default function VoidPurchaseModal({
   onClose: () => void;
 }) {
   const { auth } = useAuth();
+  const toast = useToast();
   const isManager = canManageStock(auth?.role);
   const save = useVoidPurchase();
 
@@ -26,6 +30,7 @@ export default function VoidPurchaseModal({
     if (!reason.trim()) { setError('กรุณาระบุเหตุผลที่ลบรายการนี้ (จำเป็นสำหรับตรวจสอบย้อนหลัง)'); return; }
     try {
       await save.mutateAsync({ original: row, item, reason: reason.trim(), canManageStock: isManager, performedBy: auth!.userId });
+      toast.success(isManager ? 'ยกเลิกรายการซื้อเข้าแล้ว' : 'ส่งคำขอลบไปรออนุมัติแล้ว');
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ลบไม่สำเร็จ');
@@ -33,29 +38,36 @@ export default function VoidPurchaseModal({
   };
 
   return (
-    <div className="modal-overlay">
-      <form className="modal-card" onSubmit={submit}>
-        <h3>ลบรายการซื้อเข้า</h3>
-        <p className="poc-note">{item.name}</p>
-        <p className="poc-note">
-          จะลบรายการ: {qty.toLocaleString('th-TH')} {item.purchase_unit} รวม{' '}
-          {Number(row.total_cost || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
-        </p>
-        <p className="poc-note">
-          {isManager ? 'ยอดคงเหลือและมูลค่าจะถูกหักออกทันที' : 'รายการนี้ต้องรอ Admin อนุมัติก่อน ยอดคงเหลือจะยังไม่ถูกหักออกจนกว่าจะอนุมัติ'}
-        </p>
+    <Modal title="ลบรายการซื้อเข้า" onClose={onClose}>
+      <form onSubmit={submit}>
+        <div className="sub-panel mb-3 text-sm">
+          <div className="font-semibold">{item.name}</div>
+          <div className="text-xs text-[var(--muted)] mt-1 num">
+            จำนวน {qty.toLocaleString('th-TH')} {item.purchase_unit} · รวม{' '}
+            {Number(row.total_cost || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} ฿
+          </div>
+        </div>
+
+        <StatusBanner kind="warn">
+          {isManager
+            ? 'ยอดคงเหลือและมูลค่าจะถูกหักออกทันที'
+            : 'รายการนี้ต้องรอ Admin อนุมัติก่อน ยอดคงเหลือจะยังไม่ถูกหักออกจนกว่าจะอนุมัติ'}
+        </StatusBanner>
+
         <label>
-          เหตุผลที่ลบ
+          เหตุผลที่ลบ (จำเป็น)
           <input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
         </label>
-        {error && <p className="form-error">{error}</p>}
-        <div className="modal-actions">
-          <button type="button" onClick={onClose}>ยกเลิก</button>
-          <button type="submit" disabled={save.isPending}>
-            {save.isPending ? 'กำลังลบ...' : 'ยืนยันลบ'}
+
+        {error && <StatusBanner kind="err">{error}</StatusBanner>}
+
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 mt-4">
+          <button type="button" className="btn btn-secondary w-full sm:w-auto" onClick={onClose}>ยกเลิก</button>
+          <button type="submit" className="btn btn-danger w-full sm:w-auto" disabled={save.isPending}>
+            {save.isPending ? 'กำลังลบ...' : 'ยืนยันลบรายการ'}
           </button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

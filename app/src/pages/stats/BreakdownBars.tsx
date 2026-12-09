@@ -6,20 +6,23 @@ export interface BarDatum {
 }
 
 export default function BreakdownBars({ data, emptyText }: { data: BarDatum[]; emptyText: string }) {
-  if (!data.length) return <p className="poc-note">{emptyText}</p>;
+  if (!data.length) return <p className="helper-text py-4 text-center">{emptyText}</p>;
   const max = Math.max(...data.map((d) => d.value), 1);
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div className="flex flex-col gap-3.5">
       {data.map((d, i) => {
-        const pct = Math.round((d.value / max) * 100);
+        const pct = Math.max(Math.round((d.value / max) * 100), d.value > 0 ? 2 : 0);
         return (
           <div key={i}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>
-              <span>{d.label}</span>
-              <span style={{ color: d.color }}>{d.sublabel}</span>
+            <div className="flex items-baseline justify-between gap-2 text-sm mb-1.5">
+              <span className="font-medium text-[var(--text)] truncate">{d.label}</span>
+              <span className="font-semibold num shrink-0" style={{ color: d.color }}>{d.sublabel}</span>
             </div>
-            <div style={{ background: 'var(--border)', borderRadius: 99, height: 10, overflow: 'hidden' }}>
-              <div style={{ background: d.color, width: pct + '%', height: '100%', borderRadius: 99 }} />
+            <div className="h-2.5 w-full rounded-full overflow-hidden bg-[var(--surface-alt)]">
+              <div
+                className="h-full rounded-full transition-all duration-300"
+                style={{ backgroundColor: d.color, width: `${pct}%` }}
+              />
             </div>
           </div>
         );

@@ -88,12 +88,24 @@ Deno.serve(async (req) => {
       return json({ error: "สร้างบัญชีไม่สำเร็จ: " + (createErr?.message || "unknown error") }, 500);
     }
 
+    let branchId: string | null = null;
+    if (role !== "admin") {
+      const { data: branch } = await adminClient
+        .from("inv_branches")
+        .select("id")
+        .eq("is_active", true)
+        .limit(1)
+        .maybeSingle();
+      branchId = branch?.id ?? null;
+    }
+
     const { error: profileErr } = await adminClient.from("sc_users").insert({
       user_id: newUser.user.id,
       username,
       fullname,
       nickname,
       role,
+      branch_id: branchId,
     });
 
     if (profileErr) {

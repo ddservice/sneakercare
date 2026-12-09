@@ -1,7 +1,10 @@
 import { lazy, Suspense, useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { canManageStock, isAdmin } from '../lib/types';
+import { useUiVisible } from '../lib/queries/uiPermissions';
 import SubTabs, { type SubTabDef } from '../components/SubTabs';
+import { PageHeader, StatusBanner } from '../components/ui/Primitives';
+import { SkeletonRows } from '../components/Skeleton';
 import {
   IconBell, IconFile, IconHome, IconOpex, IconShield, IconStats, IconTrash, IconUsers,
 } from '../components/Icons';
@@ -13,51 +16,64 @@ import RolePermissionsSection from './settings/RolePermissionsSection';
 import DataPurgeSection from './settings/DataPurgeSection';
 import UserManagementSection from './settings/UserManagementSection';
 
-// โหลดแยก chunk ต่างหาก — ไลบรารี xlsx หนักเกือบ 500KB ไม่ควรส่งให้ทุกคนโหลดตั้งแต่แรก
-// ทั้งที่ฟีเจอร์นี้ใช้ไม่บ่อย (นำเข้าข้อมูล Excel เป็นครั้งคราวเท่านั้น)
 const ImportExportSection = lazy(() => import('./settings/ImportExportSection'));
 
 type TabKey = 'biz' | 'prices' | 'telegram' | 'rooms' | 'purge' | 'import' | 'roles' | 'users';
 
 export default function Settings() {
   const { auth } = useAuth();
+  const canSee = useUiVisible();
   const isManager = canManageStock(auth?.role);
   const admin = isAdmin(auth?.role);
   const [tab, setTab] = useState<TabKey>('biz');
 
-  if (!isManager) {
-    return <div className="card"><p className="poc-note">แท็บนี้สำหรับ Admin/Co-Admin เท่านั้น</p></div>;
+  const allowSettingsTab = canSee('tab_settings', isManager);
+  if (!allowSettingsTab) {
+    return (
+      <div>
+        <PageHeader title="ตั้งค่าระบบ" />
+        <StatusBanner kind="info">บัญชีของคุณไม่มีสิทธิ์เข้าถึงหน้าตั้งค่าระบบ</StatusBanner>
+      </div>
+    );
   }
+
+  const showTelegram = canSee('inv_card_settings', isManager);
+  const showImport = canSee('card_data_import', isManager);
+  const showPurge = canSee('card_data_purge', isManager);
 
   const tabs: SubTabDef<TabKey>[] = [
     { key: 'biz', label: 'ข้อมูลร้าน', Icon: IconHome },
-    { key: 'prices', label: 'ราคาตามไซส์', Icon: IconStats },
-    { key: 'telegram', label: 'แจ้งเตือน Telegram', Icon: IconBell },
-    { key: 'rooms', label: 'ตั้งค่าห้องเช่า', Icon: IconOpex },
-    { key: 'purge', label: 'ล้างข้อมูล', Icon: IconTrash },
-    { key: 'import', label: 'นำเข้า/ส่งออกข้อมูล', Icon: IconFile },
+    { key: 'prices', label: 'บริการ & ราคา', Icon: IconStats },
+    ...(showTelegram ? [{ key: 'telegram' as const, label: 'Telegram', Icon: IconBell }] : []),
+    { key: 'rooms', label: 'ห้องเช่า', Icon: IconOpex },
+    ...(showImport ? [{ key: 'import' as const, label: 'นำเข้า Excel', Icon: IconFile }] : []),
+    ...(showPurge ? [{ key: 'purge' as const, label: 'ล้างข้อมูล', Icon: IconTrash }] : []),
     // สองส่วนนี้ต้อง admin-only แบบ hardcode เสมอ ห้ามผ่านระบบ checkbox ui_permissions เด็ดขาด
-    // จัดการผู้ใช้/สิทธิ์คือทางเดียวที่ Co-Admin ต่างจาก Admin จริงๆ ในระบบนี้ — ถ้าปล่อยให้ Co-Admin
-    // ปลดล็อกเมนูนี้ให้ตัวเองได้ผ่าน Role Permissions จะกลายเป็น privilege escalation ทันที
-    ...(admin ? [{ key: 'roles' as const, label: 'สิทธิ์การใช้งาน', Icon: IconShield }] : []),
-    ...(admin ? [{ key: 'users' as const, label: 'จัดการผู้ใช้', Icon: IconUsers }] : []),
+    ...(admin ? [{ key: 'roles' as const, label: 'สิทธิ์เมนู', Icon: IconShield }] : []),
+    ...(admin ? [{ key: 'users' as const, label: 'ผู้ใช้งาน', Icon: IconUsers }] : []),
   ];
+
+  const activeTab = tabs.some((t) => t.key === tab) ? tab : 'biz';
 
   return (
     <div>
-      <SubTabs tabs={tabs} active={tab} onChange={setTab} />
-      {tab === 'biz' && <BizProfileSection />}
-      {tab === 'prices' && <SizePricesSection />}
-      {tab === 'telegram' && <TelegramSection />}
-      {tab === 'rooms' && <RoomsConfigSection />}
-      {tab === 'purge' && <DataPurgeSection />}
-      {tab === 'import' && (
-        <Suspense fallback={<div className="card section-gap"><p>กำลังโหลด...</p></div>}>
+      <PageHeader
+        title="ตั้งค่าระบบ"
+        subtitle="จัดการโปรไฟล์ร้าน บริการและราคา การแจ้งเตือน และสิทธิ์การเข้าถึง"
+      />
+      <SubTabs tabs={tabs} active={activeTab} onChange={setTab} />
+      {activeTab === 'biz' && <BizProfileSection />}
+      {activeTab === 'prices' && <SizePricesSection />}
+      {activeTab === 'telegram' && showTelegram && <TelegramSection />}
+      {activeTab === 'rooms' && <RoomsConfigSection />}
+      {activeTab === 'purge' && showPurge && <DataPurgeSection />}
+      {activeTab === 'import' && showImport && (
+        <Suspense fallback={<div className="card"><SkeletonRows rows={4} /></div>}>
           <ImportExportSection />
         </Suspense>
       )}
-      {tab === 'roles' && admin && <RolePermissionsSection />}
-      {tab === 'users' && admin && <UserManagementSection />}
+      {activeTab === 'roles' && admin && <RolePermissionsSection />}
+      {activeTab === 'users' && admin && <UserManagementSection />}
     </div>
   );
 }

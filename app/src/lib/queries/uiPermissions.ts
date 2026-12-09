@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../supabase';
+import { canManageStock, type Role } from '../types';
+import { useAuth } from '../AuthContext';
 
 export const UI_PERM_FEATURES = [
   { key: 'card_user_mgmt', label: 'จัดการบัญชีผู้ใช้งานระบบ' },
@@ -17,9 +19,30 @@ export const UI_PERM_FEATURES = [
   { key: 'inv_cost_col_head', label: 'เห็นต้นทุน/ราคาในคลังสินค้า' },
 ] as const;
 
+export type UiFeatureKey = (typeof UI_PERM_FEATURES)[number]['key'];
 export type PermRole = 'co-admin' | 'manager';
 
 const KEY = ['ui_permissions'];
+
+/** ประเมินสิทธิ์การมองเห็นเมนูจากตาราง ui_permissions แบบ pure function
+ *  - admin เห็นทุกอย่างเสมอ
+ *  - card_user_mgmt สงวนไว้เฉพาะ admin เสมอ (ตรงกับ RLS sc_users_admin_all)
+ *  - role เก่า 'staff' ถูกแมปเป็น 'manager' เสมอเพื่อรองรับบัญชีเก่า */
+export function isUiFeatureVisible(
+  role: Role | undefined,
+  perms: Map<string, boolean> | undefined,
+  featureKey: UiFeatureKey,
+  fallback?: boolean,
+): boolean {
+  if (!role) return false;
+  if (role === 'admin') return true;
+  if (featureKey === 'card_user_mgmt') return false;
+
+  const normalizedRole: PermRole = role === 'co-admin' ? 'co-admin' : 'manager';
+  const stored = perms?.get(`${normalizedRole}:${featureKey}`);
+  if (typeof stored === 'boolean') return stored;
+  return fallback ?? canManageStock(role);
+}
 
 export function useUiPermissions() {
   return useQuery({
@@ -31,7 +54,16 @@ export function useUiPermissions() {
       (data || []).forEach((r) => map.set(`${r.role}:${r.feature_key}`, r.visible));
       return map;
     },
+    staleTime: 60_000,
   });
+}
+
+/** Hook กลางสำหรับเช็คว่าผู้ใช้ปัจจุบันควรมองเห็นเมนู/การ์ดตาม featureKey หรือไม่ */
+export function useUiVisible() {
+  const { auth } = useAuth();
+  const { data: perms } = useUiPermissions();
+  return (featureKey: UiFeatureKey, fallback?: boolean) =>
+    isUiFeatureVisible(auth?.role, perms, featureKey, fallback);
 }
 
 export function useSaveUiPermissions() {

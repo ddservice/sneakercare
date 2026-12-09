@@ -1,13 +1,10 @@
-/** วาง placeholder ระหว่างรอโหลดข้อมูล แทนข้อความ "กำลังโหลด..." เฉยๆ — ใช้ className="skeleton"
- *  (นิยามใน index.css) เป็นตัวเดียวกันทุกจุด ปรับแค่ขนาด/รูปทรงตามบริบทที่ใช้ */
-
 export function SkeletonCards({ count = 4 }: { count?: number }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
+    <div className="stat-grid">
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="init-stock-fieldset">
-          <span className="skeleton" style={{ display: 'block', width: '60%', height: 11, marginBottom: 10 }} />
-          <span className="skeleton" style={{ display: 'block', width: '85%', height: 20 }} />
+        <div key={i} className="stat-tile">
+          <span className="skeleton block h-3 w-1/2 mb-2" />
+          <span className="skeleton block h-7 w-4/5" />
         </div>
       ))}
     </div>
@@ -16,9 +13,13 @@ export function SkeletonCards({ count = 4 }: { count?: number }) {
 
 export function SkeletonRows({ rows = 4 }: { rows?: number }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <div className="flex flex-col gap-3 py-2">
       {Array.from({ length: rows }, (_, i) => (
-        <span key={i} className="skeleton" style={{ display: 'block', width: `${85 - i * 6}%`, height: 16 }} />
+        <span
+          key={i}
+          className="skeleton block h-5"
+          style={{ width: `${92 - i * 8}%` }}
+        />
       ))}
     </div>
   );

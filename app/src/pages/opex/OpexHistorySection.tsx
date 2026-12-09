@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useOpexHistory, type OpexHistoryRow } from '../../lib/queries/opexHistory';
-import { fc2 } from '../../lib/format';
+import { currentMonthValue, fc2 } from '../../lib/format';
 import MonthPicker from '../../components/MonthPicker';
 import { IconSearch } from '../../components/Icons';
 import SortableHeader from '../../components/SortableHeader';
 import { SkeletonRows } from '../../components/Skeleton';
+import { EmptyState } from '../../components/ui/Primitives';
 
 const sumCat = (items: { category: string; amount: number }[], cat: string) =>
   items.filter((i) => i.category === cat).reduce((s, i) => s + i.amount, 0);
@@ -50,66 +51,108 @@ export default function OpexHistorySection() {
       h.saved_by.toLowerCase().includes(q) ||
       (h.change_note ?? '').toLowerCase().includes(q),
     );
-    const sorted = [...list].sort((a, b) => {
+    return [...list].sort((a, b) => {
       const cmp = sortKey === 'grand' ? a.grand - b.grand : String(a[sortKey]).localeCompare(String(b[sortKey]));
       return sortDir === 'asc' ? cmp : -cmp;
     });
-    return sorted;
   }, [rows, search, sortKey, sortDir]);
 
   return (
-    <div className="card section-gap">
-      <h2>ประวัติการแก้ไขค่าใช้จ่ายย้อนหลัง</h2>
-      <p className="poc-note">
-        ดูย้อนหลังได้อย่างเดียว — ยังไม่รองรับการ "คืนค่า" เวอร์ชันเก่า (เสี่ยงทับข้อมูลปัจจุบันโดยไม่ตั้งใจ)
-        ถ้าต้องการแก้ไขจริง ให้แก้ที่หน้าปกติ (ค่าใช้จ่ายคงที่/เงินเดือน) ของเดือนนั้นแทน
-      </p>
-      <label>
-        กรองเฉพาะเดือน (เว้นว่าง = ทั้งหมด)
-        <MonthPicker value={monthFilter || (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })()} onChange={setMonthFilter} />
-      </label>
+    <div className="card">
+      <div className="card-head">
+        <div>
+          <h2>ประวัติการแก้ไขค่าใช้จ่ายย้อนหลัง</h2>
+          <p className="helper-text mt-0.5">ดูย้อนหลังอย่างเดียว — หากต้องการแก้ไขให้แก้ที่แท็บค่าใช้จ่ายคงที่หรือเงินเดือน</p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          {monthFilter ? (
+            <>
+              <MonthPicker value={monthFilter} onChange={setMonthFilter} />
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMonthFilter('')}>
+                ดูทุกเดือน
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMonthFilter(currentMonthValue())}>
+              กรองเฉพาะเดือน
+            </button>
+          )}
+        </div>
+      </div>
 
       {isLoading ? (
         <SkeletonRows rows={5} />
       ) : !rows.length ? (
-        <p className="empty-row">ยังไม่มีประวัติการแก้ไข</p>
+        <EmptyState title="ยังไม่มีประวัติการแก้ไข" />
       ) : (
         <>
-          <div className="table-filter">
+          <div className="search-field mb-4">
             <IconSearch />
             <input placeholder="ค้นหา เดือน / ผู้บันทึก / หมายเหตุ" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <SortableHeader label={SORT_LABEL.month} sortKey="month" active={sortKey === 'month'} dir={sortDir} onClick={toggleSort} />
-                  <th>เวอร์ชัน</th>
-                  <SortableHeader label={SORT_LABEL.saved_by} sortKey="saved_by" active={sortKey === 'saved_by'} dir={sortDir} onClick={toggleSort} />
-                  <SortableHeader label={SORT_LABEL.saved_at} sortKey="saved_at" active={sortKey === 'saved_at'} dir={sortDir} onClick={toggleSort} />
-                  <th>หมายเหตุ</th>
-                  <SortableHeader label={SORT_LABEL.grand} sortKey="grand" active={sortKey === 'grand'} dir={sortDir} onClick={toggleSort} />
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.length === 0 ? (
-                  <tr><td colSpan={6} className="empty-row">ไม่พบรายการที่ตรงกับคำค้นหา</td></tr>
-                ) : filtered.map((h) => (
-                  <tr key={h.id}>
-                    <td>{h.month}</td>
-                    <td>v{h.version}</td>
-                    <td>{h.saved_by}</td>
-                    <td>{new Date(h.saved_at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}</td>
-                    <td>{h.change_note && h.change_note !== '(ไม่มีหมายเหตุ)' ? h.change_note : '-'}</td>
-                    <td>
-                      <strong>{fc2(h.grand)} ฿</strong>
-                      <div className="poc-note !m-0">ดำเนินการ {fc2(h.fixedAmt)} · แรง {fc2(h.staffAmt)} · ภาษี {fc2(h.taxAmt)}</div>
-                    </td>
-                  </tr>
+
+          {filtered.length === 0 ? (
+            <EmptyState title="ไม่พบรายการที่ตรงกับคำค้นหา" />
+          ) : (
+            <>
+              <div className="hidden md:block table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <SortableHeader label={SORT_LABEL.month} sortKey="month" active={sortKey === 'month'} dir={sortDir} onClick={toggleSort} />
+                      <th>เวอร์ชัน</th>
+                      <SortableHeader label={SORT_LABEL.saved_by} sortKey="saved_by" active={sortKey === 'saved_by'} dir={sortDir} onClick={toggleSort} />
+                      <SortableHeader label={SORT_LABEL.saved_at} sortKey="saved_at" active={sortKey === 'saved_at'} dir={sortDir} onClick={toggleSort} />
+                      <th>หมายเหตุ</th>
+                      <SortableHeader label={SORT_LABEL.grand} sortKey="grand" active={sortKey === 'grand'} dir={sortDir} onClick={toggleSort} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((h) => (
+                      <tr key={h.id}>
+                        <td className="font-semibold num">{h.month}</td>
+                        <td><span className="badge badge-gray num">v{h.version}</span></td>
+                        <td>{h.saved_by}</td>
+                        <td className="text-xs text-[var(--muted)] num whitespace-nowrap">
+                          {new Date(h.saved_at).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}
+                        </td>
+                        <td className="text-xs text-[var(--muted)]">{h.change_note && h.change_note !== '(ไม่มีหมายเหตุ)' ? h.change_note : '-'}</td>
+                        <td className="num">
+                          <div className="font-semibold">{fc2(h.grand)} ฿</div>
+                          <div className="text-xs text-[var(--muted)]">
+                            ดำเนินการ {fc2(h.fixedAmt)} · แรง {fc2(h.staffAmt)} · ภาษี {fc2(h.taxAmt)}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="md:hidden mobile-list">
+                {filtered.map((h) => (
+                  <div key={h.id} className="mobile-row-card">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold num">{h.month}</span>
+                        <span className="badge badge-gray num">v{h.version}</span>
+                      </div>
+                      <span className="font-bold num">{fc2(h.grand)} ฿</span>
+                    </div>
+                    <div className="text-xs text-[var(--muted)] mt-1.5 num">
+                      โดย {h.saved_by} · {new Date(h.saved_at).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}
+                    </div>
+                    <div className="text-xs text-[var(--muted)] mt-1.5 pt-1.5 border-t border-[var(--border)] num">
+                      ดำเนินการ {fc2(h.fixedAmt)} · แรง {fc2(h.staffAmt)} · ภาษี {fc2(h.taxAmt)}
+                    </div>
+                    {h.change_note && h.change_note !== '(ไม่มีหมายเหตุ)' && (
+                      <div className="text-xs mt-1">{h.change_note}</div>
+                    )}
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            </>
+          )}
         </>
       )}
     </div>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { canManageStock } from '../lib/types';
 import SubTabs, { type SubTabDef } from '../components/SubTabs';
+import { PageHeader, StatusBanner } from '../components/ui/Primitives';
 import { IconHistory, IconHome, IconOpex, IconUsers } from '../components/Icons';
 import OpexFixedSection from './opex/OpexFixedSection';
 import PayrollSection from './opex/PayrollSection';
@@ -16,7 +17,7 @@ const TABS: SubTabDef<TabKey>[] = [
   { key: 'payroll', label: 'เงินเดือน', Icon: IconUsers },
   { key: 'rental', label: 'รายรับห้องเช่า', Icon: IconHome },
   { key: 'employees', label: 'รายชื่อพนักงาน', Icon: IconUsers },
-  { key: 'history', label: 'ประวัติ', Icon: IconHistory },
+  { key: 'history', label: 'ประวัติการแก้ไข', Icon: IconHistory },
 ];
 
 export default function Opex() {
@@ -25,11 +26,20 @@ export default function Opex() {
   const [tab, setTab] = useState<TabKey>('fixed');
 
   if (!isManager) {
-    return <div className="card"><p className="poc-note">แท็บนี้สำหรับ Admin/Co-Admin เท่านั้น</p></div>;
+    return (
+      <div>
+        <PageHeader title="ค่าใช้จ่าย & พนักงาน" />
+        <StatusBanner kind="info">แท็บนี้สำหรับ Admin / Co-Admin เท่านั้น</StatusBanner>
+      </div>
+    );
   }
 
   return (
     <div>
+      <PageHeader
+        title="ค่าใช้จ่าย & พนักงาน"
+        subtitle="บันทึกค่าดำเนินการร้าน เงินเดือน สลิปจ่ายเงิน และรายรับห้องเช่ารายเดือน"
+      />
       <SubTabs tabs={TABS} active={tab} onChange={setTab} />
       {tab === 'fixed' && <OpexFixedSection />}
       {tab === 'payroll' && <PayrollSection />}

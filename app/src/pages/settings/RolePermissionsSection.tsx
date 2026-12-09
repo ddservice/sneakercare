@@ -1,13 +1,43 @@
 import { useEffect, useState } from 'react';
 import { UI_PERM_FEATURES, useSaveUiPermissions, useUiPermissions, type PermRole } from '../../lib/queries/uiPermissions';
+import { SkeletonRows } from '../../components/Skeleton';
+import { StatusBanner } from '../../components/ui/Primitives';
+import { useToast } from '../../components/ui/ToastContext';
 
 type Grid = Record<string, { coAdmin: boolean; manager: boolean }>;
 
+function Switch({
+  checked,
+  label,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className="toggle-switch"
+      onClick={onChange}
+    >
+      <span className="toggle-thumb" />
+    </button>
+  );
+}
+
 export default function RolePermissionsSection() {
+  const toast = useToast();
   const { data, isLoading } = useUiPermissions();
   const save = useSaveUiPermissions();
   const [grid, setGrid] = useState<Grid>({});
-  const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!data) return;
@@ -23,7 +53,7 @@ export default function RolePermissionsSection() {
   };
 
   const submit = async () => {
-    setStatus({ text: 'กำลังบันทึก...', ok: true });
+    setError(null);
     const rows: { role: PermRole; feature_key: string; visible: boolean }[] = [];
     UI_PERM_FEATURES.forEach((f) => {
       rows.push({ role: 'co-admin', feature_key: f.key, visible: !!grid[f.key]?.coAdmin });
@@ -31,44 +61,100 @@ export default function RolePermissionsSection() {
     });
     try {
       await save.mutateAsync(rows);
-      setStatus({ text: 'บันทึกสิทธิ์การมองเห็นเมนูสำเร็จ ✓ (มีผลกับผู้ใช้อื่นตอนล็อกอินครั้งถัดไป)', ok: true });
-      setTimeout(() => setStatus(null), 4000);
+      toast.success('บันทึกสิทธิ์การมองเห็นเมนูเรียบร้อย');
     } catch (err) {
-      setStatus({ text: 'ข้อผิดพลาด: ' + (err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ'), ok: false });
+      setError(err instanceof Error ? err.message : 'บันทึกไม่สำเร็จ');
     }
   };
 
-  if (isLoading) return <div className="card section-gap"><p>กำลังโหลด...</p></div>;
+  if (isLoading) return <div className="card"><SkeletonRows rows={6} /></div>;
 
   return (
-    <div className="card section-gap">
-      <h2>สิทธิ์การมองเห็นเมนู (Role Permissions)</h2>
-      <p className="poc-note">
-        Admin เห็นทุกอย่างเสมอ ตารางนี้คุมแค่ว่า Co-Admin / Staff จะเห็นเมนู/การ์ดไหนบ้าง — การบังคับสิทธิ์จริง
-        (เขียน/อ่านข้อมูล) อยู่ที่ระดับฐานข้อมูล (RLS) เสมอ ไม่ใช่ที่ checkbox นี้
+    <div className="card max-w-3xl">
+      <h2 className="mb-1">สิทธิ์การมองเห็นเมนู (Role Permissions)</h2>
+      <p className="helper-text mb-4">
+        Admin เห็นทุกเมนูเสมอ — ตารางนี้ควบคุมการแสดงเมนูของ Co-Admin และ Manager ส่วนสิทธิ์อ่าน/เขียนจริงบังคับด้วย RLS ที่ฐานข้อมูล
       </p>
-      <div className="table-scroll">
-      <table className="data-table">
-        <thead>
-          <tr><th>เมนู/การ์ด</th><th>Co-Admin</th><th>Staff</th></tr>
-        </thead>
-        <tbody>
-          {UI_PERM_FEATURES.map((f) => (
-            <tr key={f.key}>
-              <td>{f.label}</td>
-              <td style={{ textAlign: 'center' }}>
-                <input type="checkbox" checked={!!grid[f.key]?.coAdmin} onChange={() => toggle(f.key, 'coAdmin')} />
-              </td>
-              <td style={{ textAlign: 'center' }}>
-                <input type="checkbox" checked={!!grid[f.key]?.manager} onChange={() => toggle(f.key, 'manager')} />
-              </td>
+
+      {/* Desktop Table */}
+      <div className="hidden sm:block table-scroll mb-4">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>เมนู / ฟีเจอร์</th>
+              <th style={{ width: 120, textAlign: 'center' }}>Co-Admin</th>
+              <th style={{ width: 120, textAlign: 'center' }}>Manager</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {UI_PERM_FEATURES.map((f) => {
+              const lockedAdmin = f.key === 'card_user_mgmt';
+              return (
+                <tr key={f.key}>
+                  <td>
+                    <span className="font-medium">{f.label}</span>
+                    {lockedAdmin && <span className="badge badge-amber ml-2">เฉพาะ Admin</span>}
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    <Switch
+                      checked={!lockedAdmin && !!grid[f.key]?.coAdmin}
+                      label={`${f.label} สำหรับ Co-Admin`}
+                      disabled={lockedAdmin}
+                      onChange={() => toggle(f.key, 'coAdmin')}
+                    />
+                  </td>
+                  <td style={{ textAlign: 'center' }}>
+                    <Switch
+                      checked={!lockedAdmin && !!grid[f.key]?.manager}
+                      label={`${f.label} สำหรับ Manager`}
+                      disabled={lockedAdmin}
+                      onChange={() => toggle(f.key, 'manager')}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
-      {status && <p className={status.ok ? 'poc-note' : 'form-error'}>{status.text}</p>}
-      <button type="button" onClick={submit} disabled={save.isPending}>
+
+      {/* Mobile Cards */}
+      <div className="sm:hidden mobile-list mb-4">
+        {UI_PERM_FEATURES.map((f) => {
+          const lockedAdmin = f.key === 'card_user_mgmt';
+          return (
+            <div key={f.key} className="mobile-row-card">
+              <div className="flex items-center justify-between gap-2 mb-2.5">
+                <span className="font-semibold text-sm">{f.label}</span>
+                {lockedAdmin && <span className="badge badge-amber">เฉพาะ Admin</span>}
+              </div>
+              <div className="flex items-center justify-between gap-4 pt-2 border-t border-[var(--border)]">
+                <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                  <span>Co-Admin</span>
+                  <Switch
+                    checked={!lockedAdmin && !!grid[f.key]?.coAdmin}
+                    label={`${f.label} สำหรับ Co-Admin`}
+                    disabled={lockedAdmin}
+                    onChange={() => toggle(f.key, 'coAdmin')}
+                  />
+                </div>
+                <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
+                  <span>Manager</span>
+                  <Switch
+                    checked={!lockedAdmin && !!grid[f.key]?.manager}
+                    label={`${f.label} สำหรับ Manager`}
+                    disabled={lockedAdmin}
+                    onChange={() => toggle(f.key, 'manager')}
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {error && <StatusBanner kind="err">{error}</StatusBanner>}
+      <button type="button" className="btn btn-primary w-full sm:w-auto" onClick={submit} disabled={save.isPending}>
         {save.isPending ? 'กำลังบันทึก...' : 'บันทึกสิทธิ์'}
       </button>
     </div>

@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { EMAIL_DOMAIN, useAuth } from '../lib/AuthContext';
 import { supabase } from '../lib/supabase';
+import { IconBrandMark } from '../components/Icons';
+import { StatusBanner } from '../components/ui/Primitives';
 
 function ForgotPasswordForm({ onBack }: { onBack: () => void }) {
   const [username, setUsername] = useState('');
@@ -28,16 +30,29 @@ function ForgotPasswordForm({ onBack }: { onBack: () => void }) {
 
   return (
     <form className="login-card" onSubmit={submit}>
-      <h1>ลืมรหัสผ่าน</h1>
+      <div className="flex items-center gap-2.5 mb-5">
+        <IconBrandMark width={32} height={32} className="text-[var(--primary)]" />
+        <div>
+          <h1 className="text-lg">ลืมรหัสผ่าน</h1>
+          <p className="helper-text">ระบุชื่อผู้ใช้เพื่อรับลิงก์ตั้งรหัสผ่านใหม่</p>
+        </div>
+      </div>
+
       <label>
         ชื่อผู้ใช้
-        <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
+        <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus />
       </label>
-      {status && <p className={status.ok ? 'poc-note' : 'login-error'}>{status.text}</p>}
-      <button type="submit" disabled={busy}>{busy ? 'กำลังส่ง...' : 'ส่งลิงก์ตั้งรหัสผ่านใหม่'}</button>
-      <button type="button" onClick={onBack} className="theme-toggle" style={{ width: '100%', marginTop: 8 }}>
-        กลับไปหน้าล็อกอิน
-      </button>
+
+      {status && <StatusBanner kind={status.ok ? 'ok' : 'err'}>{status.text}</StatusBanner>}
+
+      <div className="flex flex-col gap-2 mt-4">
+        <button type="submit" className="btn btn-primary w-full" disabled={busy}>
+          {busy ? 'กำลังส่ง...' : 'ส่งลิงก์ตั้งรหัสผ่านใหม่'}
+        </button>
+        <button type="button" onClick={onBack} className="btn btn-ghost w-full">
+          กลับไปหน้าเข้าสู่ระบบ
+        </button>
+      </div>
     </form>
   );
 }
@@ -81,27 +96,47 @@ export default function Login() {
   return (
     <div className="login-screen">
       <form className="login-card" onSubmit={submit}>
-        <h1>SneakerCare</h1>
+        <div className="flex items-center gap-3 mb-6">
+          <IconBrandMark width={36} height={36} className="text-[var(--primary)] shrink-0" />
+          <div>
+            <h1 className="text-xl leading-tight">DD Care Studio</h1>
+            <p className="helper-text">ศูนย์ดูแลรองเท้า กระเป๋า และแบรนด์เนม</p>
+          </div>
+        </div>
+
         <label>
           ชื่อผู้ใช้
-          <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
+          <input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            autoFocus
+          />
         </label>
         <label>
           รหัสผ่าน
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+          />
         </label>
-        {error && <p className="login-error">{error}</p>}
-        <button type="submit" disabled={busy}>
-          {busy ? 'กำลังตรวจสอบ...' : 'เข้าสู่ระบบ'}
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowForgot(true)}
-          className="theme-toggle"
-          style={{ width: '100%', marginTop: 8, border: 'none' }}
-        >
-          ลืมรหัสผ่าน?
-        </button>
+
+        {error && <StatusBanner kind="err">{error}</StatusBanner>}
+
+        <div className="flex flex-col gap-2 mt-4">
+          <button type="submit" className="btn btn-primary w-full" disabled={busy}>
+            {busy ? 'กำลังตรวจสอบ...' : 'เข้าสู่ระบบ'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowForgot(true)}
+            className="btn btn-ghost btn-sm w-full"
+          >
+            ลืมรหัสผ่าน?
+          </button>
+        </div>
       </form>
     </div>
   );

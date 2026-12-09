@@ -25,21 +25,22 @@ const fullDateTh = (iso: string) =>
 
 export default function DailyTrendChart({ data, emptyText }: { data: DailyTrendDatum[]; emptyText: string }) {
   const [hover, setHover] = useState<number | null>(null);
-  if (!data.length) return <p className="poc-note">{emptyText}</p>;
+  if (!data.length) return <p className="helper-text py-4 text-center">{emptyText}</p>;
 
-  const barW = 26;
+  const barW = 28;
   const gap = 12;
-  const padL = 54;
+  const padL = 56;
   const padR = 16;
-  const padT = 16;
+  const padT = 40;
   const padB = 30;
-  const chartH = 220;
+  const chartH = 240;
   const innerH = chartH - padT - padB;
   const max = niceMax(Math.max(...data.map((d) => d.amount), 1));
   const innerW = data.length * (barW + gap) - gap;
   const svgW = Math.max(padL + innerW + padR, 320);
   const tickCount = 4;
   const labelStep = Math.max(1, Math.ceil(data.length / 12));
+  const tipW = 104;
 
   return (
     <div className="trend-chart-scroll">
@@ -59,7 +60,9 @@ export default function DailyTrendChart({ data, emptyText }: { data: DailyTrendD
           const h = max > 0 ? (d.amount / max) * innerH : 0;
           const y = padT + innerH - h;
           const active = hover === i;
-          const tipY = Math.max(y - 36, 2);
+          const tipY = Math.max(y - 38, 4);
+          // Clamp tooltip X ไม่ให้หลุดขอบซ้าย/ขวาของ SVG
+          const tipX = Math.min(Math.max(x + barW / 2 - tipW / 2, padL), svgW - padR - tipW);
           return (
             <g
               key={d.date}
@@ -68,7 +71,14 @@ export default function DailyTrendChart({ data, emptyText }: { data: DailyTrendD
               onClick={() => setHover(active ? null : i)}
               style={{ cursor: 'pointer' }}
             >
-              <rect x={x} y={y} width={barW} height={Math.max(h, 1)} rx={4} fill={active ? 'var(--primary-hover)' : 'var(--primary)'} />
+              <rect
+                x={x}
+                y={y}
+                width={barW}
+                height={Math.max(h, 2)}
+                rx={5}
+                fill={active ? 'var(--primary-hover)' : 'var(--primary)'}
+              />
               {i % labelStep === 0 && (
                 <text x={x + barW / 2} y={chartH - 10} textAnchor="middle" fontSize={10} fill="var(--muted)">
                   {shortDate(d.date)}
@@ -76,9 +86,9 @@ export default function DailyTrendChart({ data, emptyText }: { data: DailyTrendD
               )}
               {active && (
                 <g pointerEvents="none">
-                  <rect x={x + barW / 2 - 48} y={tipY} width={96} height={30} rx={6} fill="var(--surface)" stroke="var(--border)" />
-                  <text x={x + barW / 2} y={tipY + 13} textAnchor="middle" fontSize={9} fill="var(--muted)">{fullDateTh(d.date)}</text>
-                  <text x={x + barW / 2} y={tipY + 25} textAnchor="middle" fontSize={11} fontWeight={700} fill="var(--text)">{fc0(d.amount)} ฿</text>
+                  <rect x={tipX} y={tipY} width={tipW} height={32} rx={7} fill="var(--surface)" stroke="var(--border-strong)" />
+                  <text x={tipX + tipW / 2} y={tipY + 13} textAnchor="middle" fontSize={9.5} fill="var(--muted)">{fullDateTh(d.date)}</text>
+                  <text x={tipX + tipW / 2} y={tipY + 26} textAnchor="middle" fontSize={11} fontWeight={700} fill="var(--text)">{fc0(d.amount)} ฿</text>
                 </g>
               )}
             </g>
