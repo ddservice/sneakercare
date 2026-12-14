@@ -29,13 +29,13 @@ const ibmPlexSansThai = IBM_Plex_Sans_Thai({
 });
 
 export const metadata: Metadata = {
-  title: "DD-Management — Service & Inventory System",
-  description: "ระบบบริหารจัดการงานบริการ ยอดขาย และคลังสินค้า",
+  title: "DD Care Studio — ระบบบริหารงานดูแลรองเท้า กระเป๋า หมวก และแบรนด์เนม",
+  description: "ระบบจัดการงานบริการ สปา ซ่อมแซม ยอดขาย บัญชี และคลังสินค้าสำหรับ DD Care Studio",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "DD-Management",
+    title: "DD Care Studio",
   },
   icons: {
     icon: "/icon-192.png",
@@ -48,6 +48,10 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F7F6F2" },
+    { media: "(prefers-color-scheme: dark)", color: "#111312" },
+  ],
 };
 
 export default function RootLayout({
@@ -61,7 +65,7 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${prompt.variable} ${ibmPlexSansThai.variable} h-full max-w-full overflow-x-clip antialiased`}
     >
-      <body className="min-h-full max-w-full overflow-x-clip flex flex-col font-sans bg-slate-50 text-slate-900 antialiased selection:bg-teal-600 selection:text-white dark:bg-slate-950 dark:text-slate-100">
+      <body className="min-h-full max-w-full overflow-x-clip flex flex-col font-sans bg-[#F7F6F2] text-[#1C1917] antialiased selection:bg-[#14532D] selection:text-white dark:bg-[#111312] dark:text-[#F5F5F0]">
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
           {children}
         </ThemeProvider>

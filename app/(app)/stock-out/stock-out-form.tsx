@@ -47,7 +47,7 @@ export function StockOutForm({ items, branchId }: { items: ItemOption[]; branchI
         <Label htmlFor="qty" className={inventoryFieldLabel}>
           จำนวนที่เบิก <span className="text-rose-500">*</span>
         </Label>
-        <Input id="qty" name="qty" type="number" min="0" step="0.01" required className={inventoryInput} />
+        <Input id="qty" name="qty" type="number" inputMode="decimal" min="0" step="0.01" required className={inventoryInput} />
       </div>
       <div className="flex flex-col gap-2">
         <Label htmlFor="reference_note" className={inventoryFieldLabel}>

@@ -23,7 +23,9 @@ import {
   Download,
   Bell,
   BellOff,
+  ArrowUpFromLine,
 } from "lucide-react";
+import Link from "next/link";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { InventoryShell } from "@/components/inventory-shell";
 import type { Role } from "@/lib/permissions";
@@ -326,7 +328,7 @@ export function InventoryClient({
     >
       <div className="space-y-5">
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <button
           type="button"
           onClick={() => {
@@ -334,14 +336,14 @@ export function InventoryClient({
             setCategoryFilter("all");
             setSearchTerm("");
           }}
-          className={`rounded-2xl border bg-white p-4 text-left transition-colors dark:bg-slate-900 ${
+          className={`rounded-xl border bg-card p-4 text-left transition-colors ${
             !filterLowStockOnly && categoryFilter === "all" && !searchTerm
-              ? "border-emerald-300 ring-1 ring-emerald-200 dark:border-emerald-700"
-              : "border-slate-200 hover:border-slate-300 dark:border-slate-800"
+              ? "border-[#14532D]/45 ring-1 ring-[#14532D]/20 dark:border-emerald-500/50 dark:ring-emerald-500/20"
+              : "border-border hover:border-foreground/20"
           }`}
         >
-          <p className="text-xs text-slate-500">รายการทั้งหมด</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">
+          <p className="text-xs text-muted-foreground">รายการทั้งหมด</p>
+          <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
             {items.length}
           </p>
         </button>
@@ -356,22 +358,22 @@ export function InventoryClient({
               setSearchTerm("");
             }
           }}
-          className={`rounded-2xl border bg-white p-4 text-left transition-colors dark:bg-slate-900 ${
+          className={`rounded-xl border bg-card p-4 text-left transition-colors ${
             filterLowStockOnly
-              ? "border-rose-300 ring-1 ring-rose-200 dark:border-rose-800"
-              : "border-slate-200 hover:border-slate-300 dark:border-slate-800"
+              ? "border-rose-400 ring-1 ring-rose-300/60 dark:border-rose-700"
+              : "border-border hover:border-foreground/20"
           }`}
         >
-          <p className="text-xs text-slate-500">ใกล้หมด</p>
-          <p className={`mt-1 text-2xl font-semibold tabular-nums ${lowStockCount > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+          <p className="text-xs text-muted-foreground">ใกล้หมด</p>
+          <p className={`mt-1 text-2xl font-semibold tabular-nums ${lowStockCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-[#14532D] dark:text-emerald-400"}`}>
             {lowStockCount}
           </p>
         </button>
 
         {isCostVisible ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-            <p className="text-xs text-slate-500">มูลค่าคลัง (ต้นทุน)</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900 dark:text-white">
+          <div className="col-span-2 rounded-xl border border-border bg-card p-4 sm:col-span-1">
+            <p className="text-xs text-muted-foreground">มูลค่าคลัง (ต้นทุน)</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
               ฿{totalValuation.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
             </p>
           </div>
@@ -382,19 +384,19 @@ export function InventoryClient({
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[12rem] flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="text"
             placeholder="ค้นหาชื่อหรือหมวดหมู่"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="h-10 bg-white pl-9 dark:bg-slate-900"
+            className="h-10 bg-card pl-9"
           />
         </div>
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+          className="h-10 rounded-lg border border-border bg-card px-3 text-sm text-foreground"
         >
           <option value="all">ทุกหมวดหมู่</option>
           {categories.map((c) => (
@@ -414,7 +416,7 @@ export function InventoryClient({
               setSearchTerm("");
             }
           }}
-          className={`h-10 gap-1.5 text-sm ${filterLowStockOnly ? "bg-rose-600 hover:bg-rose-500" : ""}`}
+          className={`h-10 gap-1.5 text-sm ${filterLowStockOnly ? "bg-rose-600 text-white hover:bg-rose-500" : ""}`}
         >
           <AlertTriangle className="h-4 w-4" />
           ใกล้หมด
@@ -438,49 +440,152 @@ export function InventoryClient({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div className="overflow-x-auto">
+      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
+        {/* Mobile Card View (< sm) */}
+        <div className="divide-y divide-border sm:hidden">
+          {filteredItems.map((item) => (
+            <div
+              key={item.id}
+              className={`space-y-2.5 p-4 ${
+                item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-sm text-foreground">{item.name}</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">
+                    {item.category || "ทั่วไป"} · ขั้นต่ำ {item.min_stock_level} {item.base_unit}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right">
+                  <div
+                    className={`text-base font-semibold tabular-nums ${
+                      item.is_low_stock ? "text-rose-600 dark:text-rose-400" : "text-foreground"
+                    }`}
+                  >
+                    {item.current_qty.toLocaleString()}{" "}
+                    <span className="text-xs font-normal text-muted-foreground">{item.base_unit}</span>
+                  </div>
+                  <div className="mt-0.5 flex items-center justify-end gap-1">
+                    {item.is_low_stock ? (
+                      <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                        ใกล้หมด
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-[11px] font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
+                        ปกติ
+                      </span>
+                    )}
+                    {item.alert_muted && (
+                      <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
+                        <BellOff className="h-3 w-3" />
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {isCostVisible && (
+                <div className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground tabular-nums">
+                  <span>ต้นทุน ฿{item.avg_unit_cost.toLocaleString("th-TH", { minimumFractionDigits: 2 })}/{item.base_unit}</span>
+                  <span className="font-semibold text-foreground">
+                    รวม ฿{item.total_value.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <Link href="/stock-out">
+                  <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+                    <ArrowUpFromLine className="h-3.5 w-3.5" /> เบิกใช้
+                  </Button>
+                </Link>
+                {canEdit && (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleToggleMute(item)}
+                      className={`h-8 w-8 p-0 ${item.alert_muted ? "text-amber-600" : "text-muted-foreground"}`}
+                      title={item.alert_muted ? "เปิดแจ้งเตือน" : "ปิดแจ้งเตือน"}
+                    >
+                      {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleOpenEdit(item)}
+                      className="h-8 gap-1 px-2.5 text-xs"
+                    >
+                      <Edit2 className="h-3.5 w-3.5" /> แก้ไข
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleDeleteItem(item)}
+                      className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
+                      title="ลบรายการ"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+          {filteredItems.length === 0 && (
+            <div className="px-4 py-12 text-center text-sm text-muted-foreground">
+              ไม่พบรายการที่ตรงกับคำค้นหา
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Table View (>= sm) */}
+        <div className="hidden overflow-x-auto sm:block">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-100 text-left text-[11px] font-medium tracking-wide text-slate-500 uppercase dark:border-slate-800">
-                <th className="px-4 py-3 font-medium">สินค้า</th>
-                <th className="px-3 py-3 font-medium">หมวดหมู่</th>
-                <th className="px-3 py-3 text-right font-medium">คงเหลือ</th>
-                <th className="px-3 py-3 text-right font-medium">ขั้นต่ำ</th>
-                {isCostVisible && <th className="px-3 py-3 text-right font-medium">ต้นทุน/หน่วย</th>}
-                {isCostVisible && <th className="px-3 py-3 text-right font-medium">มูลค่ารวม</th>}
-                <th className="px-3 py-3 text-center font-medium">สถานะ</th>
-                <th className="px-4 py-3 text-right font-medium"> </th>
+              <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                <th className="px-4 py-3 font-semibold">สินค้า</th>
+                <th className="px-3 py-3 font-semibold">หมวดหมู่</th>
+                <th className="px-3 py-3 text-right font-semibold">คงเหลือ</th>
+                <th className="px-3 py-3 text-right font-semibold">ขั้นต่ำ</th>
+                {isCostVisible && <th className="px-3 py-3 text-right font-semibold">ต้นทุน/หน่วย</th>}
+                {isCostVisible && <th className="px-3 py-3 text-right font-semibold">มูลค่ารวม</th>}
+                <th className="px-3 py-3 text-center font-semibold">สถานะ</th>
+                <th className="px-4 py-3 text-right font-semibold"> </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-border">
               {filteredItems.map((item) => (
                 <tr
                   key={item.id}
-                  className={`hover:bg-slate-50/80 dark:hover:bg-slate-800/40 ${
+                  className={`transition-colors hover:bg-muted/40 ${
                     item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
                   }`}
                 >
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-900 dark:text-slate-100">{item.name}</div>
-                    <div className="text-xs text-slate-400">{item.base_unit}</div>
+                    <div className="font-medium text-foreground">{item.name}</div>
+                    <div className="text-xs text-muted-foreground">{item.base_unit}</div>
                   </td>
-                  <td className="px-3 py-3 text-slate-600 dark:text-slate-400">{item.category || "ทั่วไป"}</td>
+                  <td className="px-3 py-3 text-muted-foreground">{item.category || "ทั่วไป"}</td>
                   <td
                     className={`px-3 py-3 text-right tabular-nums ${
-                      item.is_low_stock ? "font-semibold text-rose-600" : "text-slate-900 dark:text-slate-100"
+                      item.is_low_stock ? "font-semibold text-rose-600 dark:text-rose-400" : "text-foreground"
                     }`}
                   >
                     {item.current_qty.toLocaleString()}
                   </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-slate-500">{item.min_stock_level}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{item.min_stock_level}</td>
                   {isCostVisible && (
-                    <td className="px-3 py-3 text-right tabular-nums text-slate-600">
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
                       {item.avg_unit_cost.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                     </td>
                   )}
                   {isCostVisible && (
-                    <td className="px-3 py-3 text-right tabular-nums font-medium text-slate-900 dark:text-slate-100">
+                    <td className="px-3 py-3 text-right tabular-nums font-medium text-foreground">
                       {item.total_value.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                     </td>
                   )}
@@ -490,12 +595,12 @@ export function InventoryClient({
                         ใกล้หมด
                       </span>
                     ) : (
-                      <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                      <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-xs font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
                         ปกติ
                       </span>
                     )}
                     {item.alert_muted && (
-                      <span className="mt-1 flex items-center justify-center gap-0.5 text-[11px] text-slate-400">
+                      <span className="mt-1 flex items-center justify-center gap-0.5 text-[11px] text-muted-foreground">
                         <BellOff className="h-3 w-3" /> ปิดแจ้ง
                       </span>
                     )}
@@ -509,7 +614,7 @@ export function InventoryClient({
                           size="sm"
                           onClick={() => handleToggleMute(item)}
                           className={`h-8 w-8 p-0 ${
-                            item.alert_muted ? "text-amber-500 hover:bg-amber-50" : "text-slate-400"
+                            item.alert_muted ? "text-amber-600 hover:bg-amber-50" : "text-muted-foreground"
                           }`}
                           title={
                             item.alert_muted
@@ -526,7 +631,7 @@ export function InventoryClient({
                           variant="ghost"
                           size="sm"
                           onClick={() => handleOpenEdit(item)}
-                          className="h-8 gap-1 px-2 text-slate-600"
+                          className="h-8 gap-1 px-2 text-muted-foreground hover:text-foreground"
                         >
                           <Edit2 className="h-3.5 w-3.5" /> แก้ไข
                         </Button>
@@ -537,7 +642,7 @@ export function InventoryClient({
                           variant="ghost"
                           size="sm"
                           onClick={() => handleDeleteItem(item)}
-                          className="h-8 w-8 p-0 text-slate-400 hover:text-rose-600"
+                          className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
                           title="ลบรายการ"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -550,7 +655,7 @@ export function InventoryClient({
 
               {filteredItems.length === 0 && (
                 <tr>
-                  <td colSpan={isCostVisible ? 8 : 6} className="px-4 py-12 text-center text-slate-400">
+                  <td colSpan={isCostVisible ? 8 : 6} className="px-4 py-12 text-center text-muted-foreground">
                     ไม่พบรายการที่ตรงกับคำค้นหา
                   </td>
                 </tr>

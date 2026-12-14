@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#14532D" />
+    <title>ไม่มีสัญญาณอินเทอร์เน็ต — DD Care Studio</title>
+    <style>
+      :root {
+        --bg: #f7f6f2;
+        --card: #ffffff;
+        --ink: #1c1917;
+        --muted: #57534e;
+        --border: #e5e1d8;
+        --brand: #14532d;
+        --brand-ink: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #111312;
+          --card: #191c1a;
+          --ink: #f5f5f0;
+          --muted: #a3a8a4;
+          --border: #2b302c;
+          --brand: #34d399;
+          --brand-ink: #0c1610;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 28px 24px;
+        text-align: center;
+        box-shadow: 0 4px 20px rgba(28, 25, 23, 0.06);
+      }
+      .mark {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+        background: #14532d;
+        color: #f7f6f2;
+        font-weight: 700;
+        font-size: 17px;
+        letter-spacing: -0.04em;
+        margin-bottom: 16px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 14px;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+      button {
+        width: 100%;
+        height: 44px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--brand);
+        color: var(--brand-ink);
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button:active { opacity: 0.9; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="mark" aria-hidden="true">DD</div>
+      <h1>ขาดการเชื่อมต่ออินเทอร์เน็ต</h1>
+      <p>
+        ไม่สามารถติดต่อระบบ DD Care Studio ได้ในขณะนี้ กรุณาตรวจสอบ Wi-Fi หรือสัญญาณมือถือ แล้วกดลองใหม่อีกครั้ง
+      </p>
+      <button type="button" onclick="window.location.reload()">ลองเชื่อมต่อใหม่</button>
+    </main>
+  </body>
+</html>

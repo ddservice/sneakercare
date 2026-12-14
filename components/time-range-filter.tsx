@@ -42,10 +42,10 @@ export function TimeRangeFilterBar({
     : "";
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/40">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 flex items-center gap-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
-          <Calendar className="h-3.5 w-3.5 text-slate-500" /> ช่วงเวลา
+        <span className="mr-1 flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+          <Calendar className="h-3.5 w-3.5 text-muted-foreground" /> ช่วงเวลา
         </span>
         {presets.map((btn) => {
           const isActive = selectedRange === btn.id;
@@ -56,8 +56,8 @@ export function TimeRangeFilterBar({
               onClick={() => onSelectRange(btn.id)}
               className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 isActive
-                  ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
-                  : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                  ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                  : "border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               {btn.label}
@@ -70,7 +70,7 @@ export function TimeRangeFilterBar({
         <select
           value={monthSelectValue}
           onChange={(e) => onSelectRange(e.target.value)}
-          className="appearance-none cursor-pointer rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-8 text-xs font-medium text-slate-800 shadow-xs focus:outline-none focus:ring-2 focus:ring-slate-400/30 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          className="appearance-none cursor-pointer rounded-lg border border-border bg-background py-1.5 pl-8 pr-8 text-xs font-medium text-foreground shadow-2xs focus:outline-none focus:ring-2 focus:ring-ring/30"
         >
           <option value="">เลือกเดือน…</option>
           {monthOptions.map((opt) => (
@@ -79,8 +79,8 @@ export function TimeRangeFilterBar({
             </option>
           ))}
         </select>
-        <Calendar className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
-        <ChevronDown className="pointer-events-none absolute right-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+        <Calendar className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+        <ChevronDown className="pointer-events-none absolute right-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
       </div>
     </div>
   );

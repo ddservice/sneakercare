@@ -1,4 +1,12 @@
-## สถานะล่าสุด 2026-11-05 — deploy0053/0054 แล้ว
+## สถานะล่าสุด 2026-12-14 — รีแบรนด์ DD Care Studio + Craft Atelier UX/UI + PWA + Mobile-First + Multi-Category POS (พร้อม commit/push/deploy บน master)
+
+- รีแบรนด์หน้าจอ UI เป็น **DD Care Studio** (ไม่แตะชื่อบริษัท/เลขผู้เสียภาษีใน `tenants` / `sc_settings` บนเอกสารภาษีและสลิปเงินเดือน; `.printable-area` คงฟอนต์ `IBM Plex Sans Thai` และ `#print-portal-root` เดิมครบถ้วน)
+- ปรับระบบดีไซน์เป็น **Craft Atelier** (`app/globals.css`, `app/(app)/layout.tsx`, `app/login/page.tsx`, `components/brand-mark.tsx`, `components/main-nav.tsx`, `components/mobile-nav.tsx`, `components/mobile-bottom-nav.tsx`) — โทน Warm Stone + Deep Forest Green (Dark Mode Warm Charcoal), เพิ่มแถบนำทางล่างสำหรับมือถือ (`MobileBottomNav`), แก้ช่องเลือกเดือน (`type="month"`) ที่ไอคอนปฏิทินทับปีบน `/dashboard` และ `/pos/daily-entry`, เพิ่มมุมมองการ์ดมือถือสำหรับ `/dashboard`, `/inventory`, `/expenses`, และประวัติฝั่งขวาของ `/pos/daily-entry`, และเพิ่มมุมมอง "วันนี้ & 7 วันข้างหน้า" บนมือถือสำหรับ `/roster` (คงงานพิมพ์ A4 `.printable-area` เดิมครบถ้วน)
+- เพิ่ม **PWA แบบเบาและปลอดภัยต่อการเงิน** (ไม่เพิ่ม dependency): `public/sw.js` (แคชเฉพาะ `/_next/static/*` และไอคอน ไม่แคชหน้า/API การเงิน), `public/offline.html`, `public/manifest.json` พร้อม shortcuts, `components/pwa-provider.tsx` (แจ้งเน็ตหลุด), `components/pwa-install-card.tsx` (ปุ่มติดตั้ง Android + คู่มือ iOS ใน Drawer), `next.config.ts` header `no-cache` สำหรับ `/sw.js`, และ Mobile Ergonomics (`font-size: 16px` กัน iOS auto-zoom, `touch-action: manipulation`, `inputMode` แป้นตัวเลข)
+- เพิ่มหมวดงานดูแลครบวงจรใน `lib/service-categories.ts`, `components/service-catalog-manager.tsx`, `app/(app)/pos/pos-client.tsx` และ `app/(app)/pos/daily-entry/daily-entry-client.tsx` รองรับ **รองเท้า · สปากระเป๋า · ซ่อมกระเป๋า · หมวก · แบรนด์เนม/อื่นๆ** พร้อมปุ่มกรองหมวด, แบรนด์/ขนาดเฉพาะหมวด, ปุ่มสร้างชุดบริการแนะนำ 1 คลิก, และ Quick-Tap ในยอดขายรายวัน (ไม่แก้ schema หรือ RPC การเงินเดิม)
+- ผ่าน `typecheck`, `lint`, `next build --webpack`, `test:ui-contracts`, `test:modals`, `test:guards`, `test:dashboard`, `test:checkout`, `test:money`, `test:docs`, `test:expenses`, `test:vat`, `test:wht` ครบถ้วน
+
+## สถานะก่อนหน้า 2026-11-05 — deploy0053/0054 แล้ว
 
 - โค้ดแอปรุ่น `b1999f2934f656732797ed845e22bf2b8f83c8e1` deployสำเร็จที่ https://sneakercare.ddserviceth.com; รอบอัปเดตเอกสารนี้ไม่เปลี่ยนโค้ดแอป
 - Production: Next.js16.4.5 / Node26.13.0, PM2 online และ /login ตอบ200; หน้า /expenses, /stock-in, /reports ส่งผู้ที่ยังไม่ล็อกอินไป /login

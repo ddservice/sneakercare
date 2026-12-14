@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
-  Footprints,
+  ShoppingBag,
   Boxes,
   Wallet,
   TrendingUp,
@@ -19,6 +19,7 @@ import {
   CalendarRange,
   ChevronLeft,
   ChevronRight,
+  Sparkles,
 } from "lucide-react";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
@@ -189,32 +190,37 @@ export function DashboardClient({
   }, [period, filterDate, customStartDate, customEndDate, lookbackStart]);
 
   const periodBtn = (active: boolean) =>
-    `h-8 text-xs font-medium ${
+    `h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
       active
-        ? "bg-slate-900 text-white hover:bg-slate-800"
-        : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+        ? "bg-[#14532D] text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610] dark:hover:bg-emerald-400"
+        : "bg-card text-muted-foreground border-border hover:bg-muted hover:text-foreground"
     }`;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <PageHeader
         title="ภาพรวม"
-        description="รายรับจากการบริการ ค่าใช้จ่าย กำไรสุทธิ จำนวนคู่ และยอดค้างชำระ"
+        description="สรุปรายรับงานบริการ ค่าใช้จ่าย กำไรสุทธิ ปริมาณงาน และยอดค้างชำระ"
         actions={
           <>
+            <Link href="/pos">
+              <Button size="lg" className="h-9 gap-1.5 rounded-lg bg-[#14532D] px-3.5 text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610] dark:hover:bg-emerald-400">
+                <Sparkles className="h-3.5 w-3.5" /> รับงานใหม่
+              </Button>
+            </Link>
             <Link href="/pos/daily-entry">
-              <Button size="lg" className="gap-2 text-xs">
-                <Plus className="h-4 w-4" /> บันทึกยอดขายรายวัน
+              <Button variant="outline" size="lg" className="h-9 gap-1.5 rounded-lg text-xs">
+                <Plus className="h-3.5 w-3.5" /> บันทึกยอดรายวัน
               </Button>
             </Link>
-            <Link href="/expenses">
-              <Button variant="outline" size="lg" className="gap-1.5 text-xs">
-                <Wallet className="h-4 w-4" /> ค่าใช้จ่าย
+            <Link href="/expenses" className="hidden sm:inline-flex">
+              <Button variant="outline" size="lg" className="h-9 gap-1.5 rounded-lg text-xs">
+                <Wallet className="h-3.5 w-3.5" /> ค่าใช้จ่าย
               </Button>
             </Link>
-            <Link href="/inventory">
-              <Button variant="outline" size="lg" className="gap-1.5 text-xs">
-                <Boxes className="h-4 w-4" /> คลังสินค้า
+            <Link href="/inventory" className="hidden md:inline-flex">
+              <Button variant="outline" size="lg" className="h-9 gap-1.5 rounded-lg text-xs">
+                <Boxes className="h-3.5 w-3.5" /> คลังสินค้า
               </Button>
             </Link>
           </>
@@ -222,73 +228,70 @@ export function DashboardClient({
       />
 
       {/* ── Period Selector Toolbar ── */}
-      <Card className="border-slate-200 bg-slate-50/50 shadow-xs dark:border-slate-700 dark:bg-slate-800/50">
+      <Card className="border-border bg-card">
         <CardContent className="space-y-3 p-4">
-          <div className="flex flex-col gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span className="mr-1 flex items-center gap-1 text-xs font-semibold leading-5 text-slate-600 dark:text-slate-300">
-                <CalendarRange className="h-3.5 w-3.5 text-slate-500" /> ช่วงเวลา
-              </span>
-              {(
-                [
-                  ["day", "รายวัน"],
-                  ["week", "สัปดาห์"],
-                  ["month", "เดือน"],
-                  ["all", "ย้อนหลัง"],
-                  ["custom", "กำหนดเอง"],
-                ] as const
-              ).map(([value, label]) => (
-                <Button
-                  key={value}
-                  type="button"
-                  size="sm"
-                  variant={period === value ? "default" : "outline"}
-                  onClick={() => setPeriod(value)}
-                  className={periodBtn(period === value)}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
-
-            {/* เกณฑ์รายรับ: เงินเข้าจริง = ค่าเริ่มต้นที่กระทบยอด Excel — ห้ามสลับโดยไม่ถาม */}
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold leading-4 text-slate-500">เกณฑ์รายรับ</span>
-              {([
-                ["cash", "เงินเข้าจริง"],
-                ["accrual", "ตามบิล"],
-              ] as const).map(([value, label]) => (
-                <Button
-                  key={value}
-                  type="button"
-                  size="sm"
-                  variant={revenueBasis === value ? "default" : "outline"}
-                  onClick={() => setRevenueBasis(value)}
-                  className={`h-7 text-[11px] font-medium ${
-                    revenueBasis === value
-                      ? "bg-slate-800 text-white hover:bg-slate-700"
-                      : "bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                  }`}
-                >
-                  {label}
-                </Button>
-              ))}
-              {revenueBasis === "accrual" && (
-                <span className="text-[11px] font-medium leading-4 text-amber-700">
-                  รวมบิลที่ลูกค้ายังไม่จ่าย — ไม่ตรงกับเงินในบัญชี
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="mr-1 flex items-center gap-1 text-xs font-semibold leading-5 text-muted-foreground">
+                  <CalendarRange className="h-3.5 w-3.5" /> ช่วงเวลา
                 </span>
-              )}
+                {(
+                  [
+                    ["day", "รายวัน"],
+                    ["week", "สัปดาห์"],
+                    ["month", "เดือน"],
+                    ["all", "ย้อนหลัง"],
+                    ["custom", "กำหนดเอง"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    size="sm"
+                    variant={period === value ? "default" : "outline"}
+                    onClick={() => setPeriod(value)}
+                    className={periodBtn(period === value)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+
+              {/* เกณฑ์รายรับ: เงินเข้าจริง = ค่าเริ่มต้นที่กระทบยอด Excel — ห้ามสลับโดยไม่ถาม */}
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:border-l sm:border-border sm:pl-3">
+                <span className="text-[11px] font-semibold leading-4 text-muted-foreground">เกณฑ์รายรับ</span>
+                {([
+                  ["cash", "เงินเข้าจริง"],
+                  ["accrual", "ตามบิล"],
+                ] as const).map(([value, label]) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    size="sm"
+                    variant={revenueBasis === value ? "default" : "outline"}
+                    onClick={() => setRevenueBasis(value)}
+                    className={`h-7 rounded-md px-2.5 text-[11px] font-medium ${
+                      revenueBasis === value
+                        ? "bg-foreground text-background hover:bg-foreground/90"
+                        : "bg-background text-muted-foreground border-border hover:bg-muted"
+                    }`}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
             </div>
 
-            {/* Date Navigator for Day / Week / Month */}
+            {/* Date Navigator for Day / Week / Month — ไม่บีบความกว้างจนไอคอนทับตัวเลขปี */}
             {period !== "all" && period !== "custom" && (
-              <div className="flex items-center gap-1.5 bg-white dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm">
+              <div className="flex w-full items-center justify-between gap-1 rounded-lg border border-border bg-background p-1 sm:w-auto sm:justify-start">
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={() => shiftPeriod(-1)}
-                  className="h-7 w-7 p-0 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
                   title="ช่วงก่อนหน้า"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -297,20 +300,21 @@ export function DashboardClient({
                   type={period === "month" ? "month" : "date"}
                   value={period === "month" ? filterDate.slice(0, 7) : filterDate}
                   onChange={(e) => {
+                    if (!e.target.value) return;
                     if (period === "month") {
                       setFilterDate(e.target.value + "-01");
                     } else {
                       setFilterDate(e.target.value);
                     }
                   }}
-                  className="h-7 text-xs font-medium border-0 focus-visible:ring-0 w-36 text-center"
+                  className="h-8 min-w-[11rem] flex-1 border-0 bg-transparent px-2 text-center text-xs font-medium shadow-none focus-visible:ring-0 sm:w-44 sm:flex-none"
                 />
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={() => shiftPeriod(1)}
-                  className="h-7 w-7 p-0 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
                   title="ช่วงถัดไป"
                 >
                   <ChevronRight className="h-4 w-4" />
@@ -320,7 +324,7 @@ export function DashboardClient({
                   variant="outline"
                   size="sm"
                   onClick={() => setFilterDate(toTodayLocal())}
-                  className="h-7 text-[11px] px-2 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700"
+                  className="h-8 shrink-0 rounded-md border-border px-2.5 text-[11px] font-medium text-foreground hover:bg-muted"
                 >
                   งวดปัจจุบัน
                 </Button>
@@ -329,285 +333,363 @@ export function DashboardClient({
 
             {/* Custom Date Range Picker */}
             {period === "custom" && (
-              <div className="flex items-center gap-2 bg-white dark:bg-slate-800 p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 shadow-sm text-xs">
-                <span className="text-slate-500 font-semibold">ตั้งแต่:</span>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background p-1.5 text-xs">
+                <span className="pl-1 text-muted-foreground font-medium">ตั้งแต่</span>
                 <Input
                   type="date"
                   value={customStartDate}
                   onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="h-7 text-xs w-32"
+                  className="h-8 min-w-[9.5rem] flex-1 text-xs sm:w-36 sm:flex-none"
                 />
-                <span className="text-slate-500 font-semibold">ถึง:</span>
+                <span className="text-muted-foreground font-medium">ถึง</span>
                 <Input
                   type="date"
                   value={customEndDate}
                   onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="h-7 text-xs w-32"
+                  className="h-8 min-w-[9.5rem] flex-1 text-xs sm:w-36 sm:flex-none"
                 />
               </div>
             )}
           </div>
 
-          <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 font-medium border-t border-slate-200 dark:border-slate-700 pt-2">
-            <span>กำลังแสดง: <span className="font-semibold text-emerald-600 dark:text-emerald-400">{periodLabel}</span></span>
-            <span className="text-slate-500">บันทึกยอดขาย {filteredSales.length} วัน</span>
+          {revenueBasis === "accrual" && (
+            <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 px-3 py-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-300">
+              โหมดตามบิล: รวมบิลที่ลูกค้ายังไม่จ่าย — ยอดอาจไม่ตรงกับเงินเข้าบัญชีจริง
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+            <span>
+              กำลังแสดง:{" "}
+              <span className="font-semibold text-[#14532D] dark:text-emerald-400">
+                {periodLabel}
+              </span>
+            </span>
+            <span className="tabular-nums">บันทึกยอดขาย {filteredSales.length} วัน</span>
           </div>
         </CardContent>
       </Card>
 
       {/* ── Low Stock Alert Banner (if any) ── */}
       {lowStockCount > 0 && (
-        <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50/90 p-4 text-rose-900 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-rose-100 p-2 text-rose-600">
-              <AlertTriangle className="h-5 w-5" />
+        <div className="flex flex-col gap-3 rounded-xl border border-rose-200/80 bg-rose-50/80 p-4 text-rose-900 sm:flex-row sm:items-center sm:justify-between dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">
+          <div className="flex items-start gap-3">
+            <div className="shrink-0 rounded-lg bg-rose-100 p-2 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300">
+              <AlertTriangle className="h-4 w-4" />
             </div>
             <div>
-              <div className="font-bold text-sm">ตรวจพบสินค้าและน้ำยาใกล้หมด {lowStockCount} รายการ!</div>
-              <div className="text-xs text-rose-700">
-                กรุณาตรวจสอบและสั่งซื้อเพื่อป้องกันของหมดระหว่างให้บริการ
+              <div className="text-sm font-semibold">ตรวจพบน้ำยาและวัสดุอุปกรณ์ใกล้หมด {lowStockCount} รายการ</div>
+              <div className="mt-0.5 text-xs text-rose-700/90 dark:text-rose-300/80">
+                กรุณาตรวจสอบและสั่งซื้อเติมคลังเพื่อไม่ให้งานบริการสะดุด
               </div>
             </div>
           </div>
-          <Link href="/inventory">
-            <Button size="sm" variant="outline" className="border-rose-300 bg-white text-rose-800 hover:bg-rose-100 text-xs">
-              ดูรายการสินค้า
+          <Link href="/inventory" className="shrink-0">
+            <Button size="sm" variant="outline" className="h-8 border-rose-300 bg-white text-xs text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
+              ตรวจสอบคลัง
             </Button>
           </Link>
         </div>
       )}
 
       {/* ── Core KPI Grid (6 Metric Cards Including Net Profit) ── */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
         {/* 1. Net Revenue */}
-        <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-semibold text-slate-500">
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-5">
+            <div className="min-w-0 space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">
                 รายรับจากการบริการ{" "}
-                <span className="text-slate-400">
-                  ({revenueBasis === "cash" ? "เงินเข้าจริงในช่วงนี้" : "ตามบิลที่ออกในช่วงนี้"})
+                <span className="text-muted-foreground/75">
+                  ({revenueBasis === "cash" ? "เงินเข้าจริง" : "ตามบิล"})
                 </span>
               </span>
-              <div className="text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+              <div className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
                 ฿{serviceRevenueForPeriod.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
               </div>
-              {/* แสดงยอดตามบิลกำกับไว้ด้วยเมื่อไม่เท่ากัน เพื่อให้เห็นว่าส่วนต่างคือหนี้ที่ยังไม่เข้า */}
-              {/* แสดงเฉพาะตอนที่ยอดตามบิล > เงินเข้าจริง (= ยังมีหนี้ค้าง) — ถ้าติดลบแปลว่า
-                  เดือนนี้ได้รับเงินของบิลเดือนก่อน ซึ่งเห็นได้จากตัวเลขเงินเข้าอยู่แล้ว ไม่ต้องบอกซ้ำ */}
               {totalNetRevenue - cashRevenueForPeriod > 0.005 && (
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-muted-foreground">
                   {revenueBasis === "cash" ? "ยอดตามบิล " : "เงินเข้าจริง "}
                   ฿{(revenueBasis === "cash" ? totalNetRevenue : cashRevenueForPeriod).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
-                  <span className="text-amber-700 font-semibold">
+                  <span className="font-semibold text-amber-700 dark:text-amber-400">
                     {" "}(ยังไม่เข้า ฿{(totalNetRevenue - cashRevenueForPeriod).toLocaleString("th-TH", { minimumFractionDigits: 2 })})
                   </span>
                 </div>
               )}
               {rentalIncomeForPeriod > 0 && (
-                <div className="text-[11px] text-emerald-700 font-semibold">
+                <div className="text-[11px] font-semibold text-[#14532D] dark:text-emerald-400">
                   + ค่าเช่าห้อง ฿{rentalIncomeForPeriod.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                 </div>
               )}
               {(posTicketPaid > 0 || dailyEntryPaid > 0) && (
-                <div className="text-[11px] text-slate-500">
+                <div className="text-[11px] text-muted-foreground">
                   {posTicketPaid > 0 && (
                     <span>
-                      จากใบรับงานที่ชำระแล้ว ฿{posTicketPaid.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      ใบรับงาน ฿{posTicketPaid.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                       {posTicketCount > 0 ? ` (${posTicketCount} ใบ)` : ""}
                     </span>
                   )}
                   {posTicketPaid > 0 && dailyEntryPaid > 0 && <span> · </span>}
                   {dailyEntryPaid > 0 && (
                     <span>
-                      จากยอดขายรายวัน ฿{dailyEntryPaid.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      ยอดรายวัน ฿{dailyEntryPaid.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                     </span>
                   )}
                   {posTicketPaid > 0 && (
-                    <span className="block text-amber-700">ห้ามกรอกใบรับงานที่ชำระแล้วซ้ำที่ยอดขายรายวัน</span>
+                    <span className="block text-amber-700 dark:text-amber-400">ห้ามกรอกใบรับงานที่ชำระแล้วซ้ำที่ยอดขายรายวัน</span>
                   )}
                 </div>
               )}
-              <div className="flex items-center gap-2 text-[11px] text-slate-500 font-medium">
-                <span className="text-blue-700 font-bold">โอน ฿{totalTransfer.toLocaleString()}</span>
-                <span>•</span>
-                <span className="text-emerald-700 font-bold">สด ฿{totalCash.toLocaleString()}</span>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] font-medium text-muted-foreground">
+                <span className="tabular-nums text-sky-700 dark:text-sky-400">โอน ฿{totalTransfer.toLocaleString()}</span>
+                <span>·</span>
+                <span className="tabular-nums text-[#14532D] dark:text-emerald-400">สด ฿{totalCash.toLocaleString()}</span>
               </div>
             </div>
-            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 p-3 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-700">
-              <Receipt className="h-6 w-6" />
+            <div className="sc-icon-badge-primary shrink-0">
+              <Receipt className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
         {/* 2. Total Combined Expenses */}
-        <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-medium text-slate-500">
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-5">
+            <div className="min-w-0 space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">
                 ต้นทุนและค่าใช้จ่ายรวม
               </span>
-              <div className="text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+              <div className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
                 ฿{totalExpensesForPeriod.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
               </div>
-              <div className="text-[11px] text-amber-700">
-                ค่าดำเนินการ + เงินเดือนพนักงาน + ภาษี + ค่าเช่า
+              <div className="text-[11px] text-muted-foreground">
+                ค่าดำเนินการ · เงินเดือน · ภาษี · ค่าเช่า
               </div>
               {hasPartnerShare && (
-                <div className="text-[11px] text-indigo-700">
+                <div className="text-[11px] font-medium text-indigo-700 dark:text-indigo-300">
                   รวมส่วนแบ่งหุ้นส่วน ฿
                   {partnerShareForPeriod.toLocaleString("th-TH", { minimumFractionDigits: 2 })} ไว้แล้ว
                 </div>
               )}
             </div>
-            <div className="rounded-xl bg-amber-50 dark:bg-amber-900/20 p-3 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-700">
-              <Wallet className="h-6 w-6" />
+            <div className="sc-icon-badge-amber shrink-0">
+              <Wallet className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        {/* 3. NET PROFIT (กำไรสุทธิ) - Prominently Displayed */}
-        <Card className={`border-2 shadow-sm ${isProfitable ? "border-emerald-500 bg-emerald-50/20" : "border-rose-400 bg-rose-50/20"}`}>
-          <CardContent className="p-5 flex items-center justify-between">
-            <div className="space-y-1">
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-slate-700">
-                  {hasPartnerShare ? "กำไรสุทธิ (หลังหักส่วนแบ่งหุ้นส่วน)" : "กำไรสุทธิ"}
+        {/* 3. NET PROFIT (กำไรสุทธิ) */}
+        <Card
+          className={
+            isProfitable
+              ? "border-[#14532D]/35 bg-[#EEF5F0]/55 dark:border-emerald-500/40 dark:bg-emerald-950/20"
+              : "border-rose-300 bg-rose-50/40 dark:border-rose-800/60 dark:bg-rose-950/20"
+          }
+        >
+          <CardContent className="flex items-start justify-between gap-3 p-5">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-semibold text-foreground">
+                  {hasPartnerShare ? "กำไรสุทธิ (หลังแบ่งหุ้นส่วน)" : "กำไรสุทธิ"}
                 </span>
                 <Badge
                   variant="outline"
-                  className={`text-[10px] font-medium ${
+                  className={`text-[10px] font-semibold ${
                     isProfitable
-                      ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                      : "bg-rose-100 text-rose-800 border-rose-300"
+                      ? "border-[#14532D]/25 bg-[#14532D]/10 text-[#14532D] dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      : "border-rose-300 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
                   }`}
                 >
                   {isProfitable ? "กำไร" : "ขาดทุน"} {profitMarginPct.toFixed(1)}%
                 </Badge>
               </div>
-              <div className={`text-2xl font-semibold tabular-nums ${isProfitable ? "text-emerald-700" : "text-rose-600"}`}>
+              <div
+                className={`text-2xl font-semibold tracking-tight tabular-nums ${
+                  isProfitable ? "text-[#14532D] dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+                }`}
+              >
                 ฿{netProfit.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
               </div>
               {hasPartnerShare ? (
-                <div className="text-[11px] text-slate-600 font-medium leading-relaxed">
+                <div className="text-[11px] leading-relaxed text-muted-foreground">
                   <div>
                     ก่อนแบ่ง{" "}
-                    <span className="font-mono font-bold text-slate-800">
+                    <span className="font-semibold tabular-nums text-foreground">
                       ฿{netProfitBeforePartnerShare.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                     </span>
                   </div>
-                  <div className="text-indigo-700">
+                  <div className="text-indigo-700 dark:text-indigo-300">
                     − ส่วนแบ่งหุ้นส่วน ฿
                     {partnerShareForPeriod.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                   </div>
                 </div>
               ) : (
-                <div className="text-[11px] text-slate-500 font-medium">
-                  (ยอดขายสุทธิ − ค่าใช้จ่ายและเงินเดือนรวม)
+                <div className="text-[11px] text-muted-foreground">
+                  รายรับสุทธิ − ค่าใช้จ่ายและเงินเดือนรวม
                 </div>
               )}
             </div>
-            <div className={`rounded-xl p-3 ${isProfitable ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-600"}`}>
-              {isProfitable ? <TrendingUp className="h-6 w-6" /> : <TrendingDown className="h-6 w-6" />}
+            <div
+              className={`shrink-0 rounded-xl p-2.5 ${
+                isProfitable
+                  ? "bg-[#14532D] text-white dark:bg-emerald-600"
+                  : "bg-rose-600 text-white"
+              }`}
+            >
+              {isProfitable ? <TrendingUp className="h-5 w-5" /> : <TrendingDown className="h-5 w-5" />}
             </div>
           </CardContent>
         </Card>
 
-        {/* 4. Total Shoes Volume */}
-        <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-semibold text-slate-500">จำนวนรองเท้าที่รับบริการ</span>
-              <div className="text-2xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {totalShoes.toLocaleString()} คู่
+        {/* 4. Service Volume (Shoes + Care Packages) */}
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-5">
+            <div className="min-w-0 space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">ปริมาณงานแพ็กเกจหลัก</span>
+              <div className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                {totalShoes.toLocaleString()} <span className="text-sm font-medium text-muted-foreground">คู่/ชิ้น</span>
               </div>
-              <div className="text-[11px] text-slate-500">
-                S: {sizeSCount} | M: {sizeMCount} | L: {sizeLCount} | XL: {sizeXLCount}
+              <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] tabular-nums text-muted-foreground">
+                <span>S: {sizeSCount}</span>
+                <span>·</span>
+                <span>M: {sizeMCount}</span>
+                <span>·</span>
+                <span>L: {sizeLCount}</span>
+                <span>·</span>
+                <span>XL: {sizeXLCount}</span>
               </div>
             </div>
-            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-900/20 p-3 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-700">
-              <Footprints className="h-6 w-6" />
+            <div className="sc-icon-badge-primary shrink-0">
+              <ShoppingBag className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
         {/* 5. Total Stock Items */}
-        <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-semibold text-slate-500">สต๊อกน้ำยา & อุปกรณ์กลาง</span>
-              <div className="text-2xl font-semibold tabular-nums text-slate-900">
-                {catalogCount} รายการ
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-5">
+            <div className="min-w-0 space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">สต๊อกน้ำยา & วัสดุอุปกรณ์</span>
+              <div className="text-2xl font-semibold tracking-tight tabular-nums text-foreground">
+                {catalogCount} <span className="text-sm font-medium text-muted-foreground">รายการ</span>
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-[11px]">
                 {lowStockCount > 0 ? (
-                  <span className="text-rose-600 font-bold">ใกล้หมด {lowStockCount} รายการ</span>
+                  <span className="font-semibold text-rose-600 dark:text-rose-400">ใกล้หมด {lowStockCount} รายการ</span>
                 ) : (
-                  <span className="text-emerald-600 font-bold">สต๊อกเพียงพอทุกรายการ</span>
+                  <span className="font-medium text-[#14532D] dark:text-emerald-400">สต๊อกเพียงพอทุกรายการ</span>
                 )}
               </div>
             </div>
-            <div className="rounded-xl bg-slate-50 p-3 text-slate-700">
-              <Boxes className="h-6 w-6" />
+            <div className="sc-icon-badge-slate shrink-0">
+              <Boxes className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        {/* 6. Outstanding Receivables (Factoring in AR Payments) */}
-        <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
-          <CardContent className="p-5 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-medium text-slate-500">ยอดค้างชำระ</span>
-              <div className="text-2xl font-semibold tabular-nums">
+        {/* 6. Outstanding Receivables */}
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-5">
+            <div className="min-w-0 space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">ยอดค้างชำระ</span>
+              <div className="text-2xl font-semibold tracking-tight tabular-nums">
                 {totalOutstanding > 0 ? (
-                  <span className="text-rose-600">฿{totalOutstanding.toLocaleString()}</span>
+                  <span className="text-rose-600 dark:text-rose-400">฿{totalOutstanding.toLocaleString()}</span>
                 ) : (
-                  <span className="text-emerald-600">฿0.00 (ชำระครบ)</span>
+                  <span className="text-[#14532D] dark:text-emerald-400">฿0.00</span>
                 )}
               </div>
-              <div className="text-[11px] text-slate-400">
-                {totalOutstanding > 0 ? "ยอดคงเหลือหลังหักรับชำระเพิ่มแล้ว" : "ไม่มียอดค้างชำระในช่วงนี้"}
+              <div className="text-[11px] text-muted-foreground">
+                {totalOutstanding > 0 ? "คงเหลือหลังหักรับชำระเพิ่มแล้ว" : "ชำระครบถ้วน ไม่มีค้างชำระในช่วงนี้"}
               </div>
             </div>
-            <div className="rounded-xl bg-rose-50 dark:bg-rose-900/20 p-3 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-700">
-              <Clock className="h-6 w-6" />
+            <div className={totalOutstanding > 0 ? "sc-icon-badge-rose shrink-0" : "sc-icon-badge-slate shrink-0"}>
+              <Clock className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {/* ── Recent Daily Sales Table for the Selected Period ── */}
-      <Card className="border-slate-200 shadow-sm">
-        <CardHeader className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      {/* ── Recent Daily Sales for the Selected Period ── */}
+      <Card className="border-border">
+        <CardHeader className="flex flex-col gap-3 border-b border-border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle className="text-sm font-medium text-slate-900 flex items-center gap-2">
-              <Receipt className="h-4 w-4 text-slate-500" />
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Receipt className="h-4 w-4 text-muted-foreground" />
               บันทึกยอดขายล่าสุด ({filteredSales.length} วัน)
             </CardTitle>
-            <CardDescription className="text-xs text-slate-500">
-              ข้อมูลยอดขาย ค่าบริการเสริม และช่องทางการรับเงินของช่วงเวลานี้
+            <CardDescription className="mt-0.5 text-xs text-muted-foreground">
+              ยอดขายงานดูแลรองเท้า กระเป๋า หมวก บริการเสริม และช่องทางรับเงินในช่วงนี้
             </CardDescription>
           </div>
-          <Link href="/pos/daily-entry">
-            <Button size="sm" variant="outline" className="text-xs gap-1.5 h-8">
+          <Link href="/pos/daily-entry" className="shrink-0">
+            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs">
               ดูและบันทึกเพิ่มเติม <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </Link>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="max-h-[380px] overflow-y-auto">
+          {/* Mobile Card View (< sm) */}
+          <div className="divide-y divide-border sm:hidden">
+            {filteredSales.slice(0, 15).map((sale) => {
+              const pairs =
+                Number(sale.size_s || 0) +
+                Number(sale.size_m || 0) +
+                Number(sale.size_l || 0) +
+                Number(sale.size_xl || 0);
+              const net = saleNet(sale);
+              const extraPaid = paidBySaleKey[dashboardSaleKey(sale)] || 0;
+              const totalPaid =
+                Number(sale.amount_paid ?? Number(sale.transfer_amount || 0) + Number(sale.cash_amount || 0)) +
+                extraPaid;
+              const isPaid = totalPaid >= net;
+
+              return (
+                <div key={sale.id} className="space-y-1.5 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold tabular-nums text-foreground">{sale.date}</span>
+                    {isPaid ? (
+                      <Badge variant="outline" className="border-[#D5E6DA] bg-[#EEF5F0] text-[10px] text-[#14532D] dark:border-emerald-800/50 dark:bg-emerald-950/50 dark:text-emerald-300">
+                        ชำระครบ
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline" className="border-rose-300 bg-rose-50 text-[10px] font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
+                        ค้าง ฿{(net - totalPaid).toLocaleString()}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs text-muted-foreground">
+                      แพ็กเกจ {pairs} · โอน ฿{Number(sale.transfer_amount || 0).toLocaleString()} · สด ฿{Number(sale.cash_amount || 0).toLocaleString()}
+                    </span>
+                    <span className="text-sm font-semibold tabular-nums text-foreground">
+                      ฿{net.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+            {filteredSales.length === 0 && (
+              <div className="px-4 py-10 text-center text-xs text-muted-foreground">
+                ไม่พบข้อมูลยอดขายในช่วงเวลานี้
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Table View (>= sm) */}
+          <div className="hidden max-h-[400px] overflow-y-auto sm:block">
             <table className="w-full text-xs">
-              <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+              <thead className="sticky top-0 z-10 border-b border-border bg-muted/80 backdrop-blur-xs text-[11px] font-semibold tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-4 py-2.5 text-left">วันที่</th>
-                  <th className="px-3 py-2.5 text-center">จำนวนคู่</th>
+                  <th className="px-3 py-2.5 text-center">แพ็กเกจหลัก</th>
                   <th className="px-3 py-2.5 text-right">เงินโอน</th>
                   <th className="px-3 py-2.5 text-right">เงินสด</th>
                   <th className="px-3 py-2.5 text-right">ยอดสุทธิ</th>
                   <th className="px-3 py-2.5 text-center">สถานะ</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200">
+              <tbody className="divide-y divide-border">
                 {filteredSales.slice(0, 15).map((sale) => {
                   const pairs =
                     Number(sale.size_s || 0) +
@@ -617,32 +699,34 @@ export function DashboardClient({
 
                   const net = saleNet(sale);
                   const extraPaid = paidBySaleKey[dashboardSaleKey(sale)] || 0;
-                  const totalPaid = Number(sale.amount_paid ?? Number(sale.transfer_amount || 0) + Number(sale.cash_amount || 0)) + extraPaid;
+                  const totalPaid =
+                    Number(sale.amount_paid ?? Number(sale.transfer_amount || 0) + Number(sale.cash_amount || 0)) +
+                    extraPaid;
                   const isPaid = totalPaid >= net;
 
                   return (
-                    <tr key={sale.id} className="hover:bg-slate-50/80">
-                      <td className="px-4 py-2.5 text-slate-700">{sale.date}</td>
-                      <td className="px-3 py-2.5 text-center tabular-nums text-slate-700">
-                        {pairs} คู่
+                    <tr key={sale.id} className="transition-colors hover:bg-muted/50">
+                      <td className="px-4 py-2.5 font-medium tabular-nums text-foreground">{sale.date}</td>
+                      <td className="px-3 py-2.5 text-center tabular-nums text-muted-foreground">
+                        {pairs} คู่/ชิ้น
                       </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
                         ฿{Number(sale.transfer_amount || 0).toLocaleString()}
                       </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                      <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
                         ฿{Number(sale.cash_amount || 0).toLocaleString()}
                       </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-medium text-slate-900">
+                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-foreground">
                         ฿{net.toLocaleString()}
                       </td>
                       <td className="px-3 py-2.5 text-center">
                         {isPaid ? (
-                          <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-[10px]">
-                            ✓ ชำระครบ
+                          <Badge variant="outline" className="border-[#D5E6DA] bg-[#EEF5F0] text-[10px] text-[#14532D] dark:border-emerald-800/50 dark:bg-emerald-950/50 dark:text-emerald-300">
+                            ชำระครบ
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="bg-rose-100 text-rose-800 border-rose-300 text-[10px] font-bold">
-                            ⏳ ค้างชำระ (฿{(net - totalPaid).toLocaleString()})
+                          <Badge variant="outline" className="border-rose-300 bg-rose-50 text-[10px] font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
+                            ค้างชำระ (฿{(net - totalPaid).toLocaleString()})
                           </Badge>
                         )}
                       </td>
@@ -652,7 +736,7 @@ export function DashboardClient({
 
                 {filteredSales.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                    <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
                       ไม่พบข้อมูลยอดขายในช่วงเวลานี้
                     </td>
                   </tr>

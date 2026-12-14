@@ -32,6 +32,20 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Service Worker & manifest must always revalidate on deploy
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
+        source: "/manifest.json",
+        headers: [
+          { key: "Cache-Control", value: "no-cache" },
+        ],
+      },
+      {
         // Medium cache for public images
         source: "/images/(.*)",
         headers: [

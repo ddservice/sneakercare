@@ -48,6 +48,7 @@ import type { ShopService } from "@/app/actions/services";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { PageHeader } from "@/components/page-header";
 import { PosNav } from "@/components/pos-nav";
+import { DAILY_QUICK_CARE_TEMPLATES, categoryLabel } from "@/lib/service-categories";
 
 function sizePricesFromServices(services: ShopService[], allowLegacy: boolean) {
   const pick = (...codes: string[]) => {
@@ -91,15 +92,52 @@ export function DailyEntryClient({
   allowLegacyPackagePrices?: boolean;
 }) {
   const SIZE_PRICES = sizePricesFromServices(services, allowLegacyPackagePrices);
-  const PRESET_OPTIONS = services
-    .filter((s) => s.isActive && s.category === "addon")
-    .map((s) => ({
-      id: s.id,
-      name: s.name,
-      price: s.basePrice,
-      icon: "✦",
-      tag: `+${s.basePrice}฿`,
+  const [presetCategory, setPresetCategory] = useState<string>("all");
+
+  const PRESET_OPTIONS = useMemo(() => {
+    const packageCodes = new Set(["s", "m", "l", "xl", "pkg_s", "pkg_m", "pkg_l", "pkg_xl"]);
+    const shopExtras = services
+      .filter((s) => s.isActive && !packageCodes.has(s.code.toLowerCase()) && s.category !== "package")
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        price: s.basePrice,
+        category: s.category || "addon",
+        tag: `+${s.basePrice.toLocaleString()}฿`,
+      }));
+
+    const hasCareExtras = shopExtras.some((s) =>
+      ["bag_spa", "bag_repair", "hat_care", "brandname"].includes(s.category)
+    );
+
+    if (hasCareExtras) return shopExtras;
+
+    const templates = DAILY_QUICK_CARE_TEMPLATES.map((tpl) => ({
+      id: tpl.id,
+      name: tpl.name,
+      price: tpl.price,
+      category: tpl.category,
+      tag: `+${tpl.price.toLocaleString()}฿`,
     }));
+    return [...templates, ...shopExtras];
+  }, [services]);
+
+  const presetCategories = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const p of PRESET_OPTIONS) {
+      if (!seen.has(p.category)) {
+        seen.add(p.category);
+        out.push(p.category);
+      }
+    }
+    return out;
+  }, [PRESET_OPTIONS]);
+
+  const visiblePresets =
+    presetCategory === "all"
+      ? PRESET_OPTIONS
+      : PRESET_OPTIONS.filter((p) => p.category === presetCategory);
   const [records, setRecords] = useState<DailySaleWithPayments[]>(initialRecords);
   const [isPending, startTransition] = useTransition();
   const saleRequestIdRef = useRef(newRequestId());
@@ -360,7 +398,7 @@ export function DailyEntryClient({
     e.preventDefault();
 
     if (totalPairs === 0 && grossTotal === 0 && actualReceived === 0) {
-      toast.error("กรุณาระบุจำนวนรองเท้า บริการเสริม หรือยอดเงินที่รับชำระ");
+      toast.error("กรุณาระบุจำนวนแพ็กเกจ รายการสปากระเป๋า/หมวก/เสริม หรือยอดเงินที่รับชำระ");
       return;
     }
 
@@ -520,7 +558,7 @@ export function DailyEntryClient({
       <PageHeader
         className="print:hidden"
         title="ยอดขายรายวัน"
-        description="บันทึกจำนวนคู่ เงินสด เงินโอน และยอดค้างชำระ — งานที่รับที่หน้างานบริการและชำระแล้วลงบัญชีให้อย่ากรอกซ้ำ"
+        description="บันทึกแพ็กเกจหลัก สปากระเป๋า ซ่อมกระเป๋า หมวก บริการเสริม เงินสด/โอน และยอดค้างชำระ"
         actions={
           <>
             <Link href="/statistics">
@@ -539,80 +577,49 @@ export function DailyEntryClient({
       <PosNav />
 
       {/* ── Period Selector & View Toolbar ── */}
-      <Card className="border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 shadow-xs">
+      <Card className="border-border bg-card">
         <CardContent className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             {/* Period Buttons */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs font-bold text-teal-950 flex items-center gap-1 mr-1">
-                <CalendarRange className="h-3.5 w-3.5 text-teal-700" /> เลือกมุมมอง:
+              <span className="mr-1 flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                <CalendarRange className="h-3.5 w-3.5" /> ช่วงเวลา
               </span>
-              <Button
-                type="button"
-                size="sm"
-                variant={viewPeriod === "day" ? "default" : "outline"}
-                onClick={() => setViewPeriod("day")}
-                className={`h-8 text-xs font-bold ${
-                  viewPeriod === "day" ? "bg-slate-900 text-white" : "bg-white text-slate-700"
-                }`}
-              >
-                🗓️ รายวัน
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={viewPeriod === "week" ? "default" : "outline"}
-                onClick={() => setViewPeriod("week")}
-                className={`h-8 text-xs font-bold ${
-                  viewPeriod === "week" ? "bg-slate-900 text-white" : "bg-white text-slate-700"
-                }`}
-              >
-                📅 รายสัปดาห์
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={viewPeriod === "month" ? "default" : "outline"}
-                onClick={() => setViewPeriod("month")}
-                className={`h-8 text-xs font-bold ${
-                  viewPeriod === "month" ? "bg-slate-900 text-white" : "bg-white text-slate-700"
-                }`}
-              >
-                📆 รายเดือน
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={viewPeriod === "all" ? "default" : "outline"}
-                onClick={() => setViewPeriod("all")}
-                className={`h-8 text-xs font-bold ${
-                  viewPeriod === "all" ? "bg-slate-900 text-white" : "bg-white text-slate-700"
-                }`}
-              >
-                🌐 ภาพรวมทั้งหมด
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={viewPeriod === "custom" ? "default" : "outline"}
-                onClick={() => setViewPeriod("custom")}
-                className={`h-8 text-xs font-bold ${
-                  viewPeriod === "custom" ? "bg-slate-900 text-white" : "bg-white text-slate-700"
-                }`}
-              >
-                🔍 กำหนดช่วงวันเอง
-              </Button>
+              {(
+                [
+                  ["day", "รายวัน"],
+                  ["week", "สัปดาห์"],
+                  ["month", "เดือน"],
+                  ["all", "ทั้งหมด"],
+                  ["custom", "กำหนดเอง"],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={viewPeriod === value ? "default" : "outline"}
+                  onClick={() => setViewPeriod(value)}
+                  className={`h-8 rounded-lg px-3 text-xs font-medium ${
+                    viewPeriod === value
+                      ? "bg-[#14532D] text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+                      : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </Button>
+              ))}
             </div>
 
-            {/* Date Navigator for Day / Week / Month */}
+            {/* Date Navigator for Day / Week / Month — ไม่ตัดตัวเลขปี */}
             {viewPeriod !== "all" && viewPeriod !== "custom" && (
-              <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-teal-200 shadow-2xs">
+              <div className="flex w-full items-center justify-between gap-1 rounded-lg border border-border bg-background p-1 sm:w-auto sm:justify-start">
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={() => shiftPeriod(-1)}
-                  className="h-7 w-7 p-0 text-teal-800 hover:bg-teal-50"
+                  className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
                   title="ช่วงก่อนหน้า"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -621,20 +628,21 @@ export function DailyEntryClient({
                   type={viewPeriod === "month" ? "month" : "date"}
                   value={viewPeriod === "month" ? filterDate.slice(0, 7) : filterDate}
                   onChange={(e) => {
+                    if (!e.target.value) return;
                     if (viewPeriod === "month") {
                       setFilterDate(e.target.value + "-01");
                     } else {
                       setFilterDate(e.target.value);
                     }
                   }}
-                  className="h-7 text-xs font-medium border-0 focus-visible:ring-0 w-36 text-center"
+                  className="h-8 min-w-[11rem] flex-1 border-0 bg-transparent px-2 text-center text-xs font-medium shadow-none focus-visible:ring-0 sm:w-44 sm:flex-none"
                 />
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   onClick={() => shiftPeriod(1)}
-                  className="h-7 w-7 p-0 text-teal-800 hover:bg-teal-50"
+                  className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
                   title="ช่วงถัดไป"
                 >
                   <ChevronRight className="h-4 w-4" />
@@ -644,310 +652,248 @@ export function DailyEntryClient({
                   variant="outline"
                   size="sm"
                   onClick={() => setFilterDate(new Date().toISOString().slice(0, 10))}
-                  className="h-7 text-[11px] px-2 text-teal-900 border-teal-200 hover:bg-teal-50"
+                  className="h-8 shrink-0 rounded-md border-border px-2.5 text-[11px] font-medium text-foreground hover:bg-muted"
                 >
-                  ช่วงปัจจุบัน
+                  งวดปัจจุบัน
                 </Button>
               </div>
             )}
 
             {/* Custom Date Range Picker */}
             {viewPeriod === "custom" && (
-              <div className="flex items-center gap-2 bg-white p-1.5 rounded-lg border border-teal-200 shadow-2xs text-xs">
-                <span className="text-slate-500 font-semibold">ตั้งแต่:</span>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background p-1.5 text-xs">
+                <span className="pl-1 font-medium text-muted-foreground">ตั้งแต่</span>
                 <Input
                   type="date"
                   value={customStartDate}
                   onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="h-7 text-xs w-32"
+                  className="h-8 min-w-[9.5rem] flex-1 text-xs sm:w-36 sm:flex-none"
                 />
-                <span className="text-slate-500 font-semibold">ถึง:</span>
+                <span className="font-medium text-muted-foreground">ถึง</span>
                 <Input
                   type="date"
                   value={customEndDate}
                   onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="h-7 text-xs w-32"
+                  className="h-8 min-w-[9.5rem] flex-1 text-xs sm:w-36 sm:flex-none"
                 />
               </div>
             )}
           </div>
 
           {/* Active Period Label */}
-          <div className="flex items-center justify-between text-xs text-teal-950 font-bold border-t border-teal-200/60 pt-2">
-            <span>📊 กำลังแสดงผล: <span className="text-teal-800 font-extrabold">{periodDisplayLabel}</span></span>
-            <span className="text-slate-500">พบข้อมูล {filteredRecords.length} รายการ</span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+            <span>
+              กำลังแสดง:{" "}
+              <span className="font-semibold text-[#14532D] dark:text-emerald-400">
+                {periodDisplayLabel}
+              </span>
+            </span>
+            <span className="tabular-nums">พบข้อมูล {filteredRecords.length} รายการ</span>
           </div>
         </CardContent>
       </Card>
 
-      <div className="grid gap-8 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-12">
         {/* ── LEFT COLUMN: Input Form (6 Cols) ── */}
         <div className="lg:col-span-6 space-y-6">
-          <Card className="border-teal-200/80 shadow-md">
-            <CardHeader className="bg-teal-50/70 border-b border-teal-100 p-5">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base font-bold text-teal-950 flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-teal-700" />
-                  {editingId ? "แก้ไขบันทึกยอดขายรายวัน" : "แบบฟอร์มบันทึกงานบริการ / ยอดขาย"}
+          <Card className="border-border">
+            <CardHeader className="border-b border-border bg-muted/40 p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <Sparkles className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+                  {editingId ? "แก้ไขบันทึกยอดขายรายวัน" : "บันทึกยอดขายงานบริการรายวัน"}
                 </CardTitle>
                 {editingId && (
-                  <Badge variant="outline" className="bg-amber-100 text-amber-800 border-amber-300">
+                  <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/50 dark:text-amber-300">
                     กำลังแก้ไข #{editingId}
                   </Badge>
                 )}
               </div>
-              <CardDescription className="text-xs text-teal-800/80">
-                กรอกจำนวนคู่ตาม Package ไซส์, บริการเสริม, ยอดเงินโอน/เงินสด และสถานะการชำระเงิน
+              <CardDescription className="text-xs text-muted-foreground">
+                กรอกจำนวนแพ็กเกจหลัก แตะเพิ่มงานสปากระเป๋า/ซ่อม/หมวก/เสริม และระบุยอดโอนหรือเงินสด
               </CardDescription>
             </CardHeader>
 
-            <CardContent className="p-5 space-y-5">
+            <CardContent className="p-4 sm:p-5 space-y-5">
               <form onSubmit={handleSubmit} className="space-y-5">
                 {/* 1. Date */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                    <Calendar className="h-3.5 w-3.5 text-teal-700" /> วันที่ใช้บริการ / บันทึกยอดขาย
+                  <Label className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <Calendar className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" /> วันที่ใช้บริการ / บันทึกยอดขาย
                   </Label>
                   <Input
                     type="date"
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="text-xs h-9 font-medium bg-white"
+                    className="h-10 bg-background text-xs font-medium"
                     required
                   />
                 </div>
 
-                <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <Label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                      <Footprints className="h-3.5 w-3.5 text-teal-700" /> จำนวนคู่แยกตามแพ็กเกจ
+                {/* 2. Package S/M/L/XL Counters — Craft Atelier Clean Surface */}
+                <div className="space-y-3 rounded-xl border border-border bg-muted/35 p-3.5 sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Footprints className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" /> แพ็กเกจหลัก (S / M / L / XL)
                     </Label>
-                    <span className="rounded-full bg-teal-100 px-2.5 py-0.5 text-xs font-semibold text-teal-900">
-                      รวม {totalPairs} คู่ ({sizeGross.toLocaleString()} ฿)
+                    <span className="rounded-full border border-[#D5E6DA] bg-[#EEF5F0] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[#14532D] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
+                      รวม {totalPairs} คู่/ชิ้น · ฿{sizeGross.toLocaleString()}
                     </span>
                   </div>
                   {!SIZE_PRICES.hasOwn && (
-                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5">
+                    <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-300">
                       กิจการนี้ยังไม่ได้ตั้งรหัสแพ็กเกจ pkg_s / pkg_m / pkg_l / pkg_xl ที่หน้างานบริการ — ยังไม่ดึงราคาจากสาขาแรก จึงคิดเป็น 0 จนกว่าจะตั้งเอง
                     </p>
                   )}
 
-                  <div className="grid grid-cols-2 gap-3 pt-1">
-                    {/* Package S (200฿) */}
-                    <div className="rounded-xl border-2 border-blue-400 bg-gradient-to-b from-blue-50/80 to-white p-3 shadow-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-xs text-blue-900">Package S</span>
-                        <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                          {SIZE_PRICES.s.toLocaleString()} ฿/คู่
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-blue-700 hover:bg-blue-100 font-bold"
-                          onClick={() => adjustSize("s", -1)}
+                  <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                    {(
+                      [
+                        { key: "s", label: "Package S", count: sizeS, set: setSizeS, price: SIZE_PRICES.s },
+                        { key: "m", label: "Package M", count: sizeM, set: setSizeM, price: SIZE_PRICES.m },
+                        { key: "l", label: "Package L", count: sizeL, set: setSizeL, price: SIZE_PRICES.l },
+                        { key: "xl", label: "Package XL", count: sizeXL, set: setSizeXL, price: SIZE_PRICES.xl },
+                      ] as const
+                    ).map((pkg) => {
+                      const active = Number(pkg.count || 0) > 0;
+                      return (
+                        <div
+                          key={pkg.key}
+                          className={`space-y-2.5 rounded-xl border p-3 transition-colors ${
+                            active
+                              ? "border-[#14532D]/40 bg-card shadow-2xs dark:border-emerald-500/40"
+                              : "border-border bg-card/80"
+                          }`}
                         >
-                          -
-                        </Button>
-                        <Input
-                          type="number"
-                          min="0"
-                          value={sizeS}
-                          onChange={(e) => setSizeS(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="h-8 text-center font-mono font-bold text-sm bg-white border-blue-200 text-blue-900"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-blue-700 hover:bg-blue-100 font-bold"
-                          onClick={() => adjustSize("s", 1)}
-                        >
-                          +
-                        </Button>
-                      </div>
-                      <div className="text-right text-[11px] font-bold text-blue-700 border-t border-blue-100 pt-1">
-                        = {(Number(sizeS || 0) * SIZE_PRICES.s).toLocaleString()} ฿
-                      </div>
-                    </div>
-
-                    {/* Package M (400฿) */}
-                    <div className="rounded-xl border-2 border-emerald-400 bg-gradient-to-b from-emerald-50/80 to-white p-3 shadow-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-xs text-emerald-900">Package M</span>
-                        <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                          {SIZE_PRICES.m.toLocaleString()} ฿/คู่
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-emerald-700 hover:bg-emerald-100 font-bold"
-                          onClick={() => adjustSize("m", -1)}
-                        >
-                          -
-                        </Button>
-                        <Input
-                          type="number"
-                          min="0"
-                          value={sizeM}
-                          onChange={(e) => setSizeM(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="h-8 text-center font-mono font-bold text-sm bg-white border-emerald-200 text-emerald-900"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-emerald-700 hover:bg-emerald-100 font-bold"
-                          onClick={() => adjustSize("m", 1)}
-                        >
-                          +
-                        </Button>
-                      </div>
-                      <div className="text-right text-[11px] font-bold text-emerald-700 border-t border-emerald-100 pt-1">
-                        = {(Number(sizeM || 0) * SIZE_PRICES.m).toLocaleString()} ฿
-                      </div>
-                    </div>
-
-                    {/* Package L (600฿) */}
-                    <div className="rounded-xl border-2 border-purple-400 bg-gradient-to-b from-purple-50/80 to-white p-3 shadow-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-xs text-purple-900">Package L</span>
-                        <span className="rounded-full bg-purple-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                          {SIZE_PRICES.l.toLocaleString()} ฿/คู่
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-purple-700 hover:bg-purple-100 font-bold"
-                          onClick={() => adjustSize("l", -1)}
-                        >
-                          -
-                        </Button>
-                        <Input
-                          type="number"
-                          min="0"
-                          value={sizeL}
-                          onChange={(e) => setSizeL(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="h-8 text-center font-mono font-bold text-sm bg-white border-purple-200 text-purple-900"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-purple-700 hover:bg-purple-100 font-bold"
-                          onClick={() => adjustSize("l", 1)}
-                        >
-                          +
-                        </Button>
-                      </div>
-                      <div className="text-right text-[11px] font-bold text-purple-700 border-t border-purple-100 pt-1">
-                        = {(Number(sizeL || 0) * SIZE_PRICES.l).toLocaleString()} ฿
-                      </div>
-                    </div>
-
-                    {/* Package XL (800฿) */}
-                    <div className="rounded-xl border-2 border-pink-400 bg-gradient-to-b from-pink-50/80 to-white p-3 shadow-xs space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-xs text-pink-900">Package XL</span>
-                        <span className="rounded-full bg-pink-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                          {SIZE_PRICES.xl.toLocaleString()} ฿/คู่
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-pink-700 hover:bg-pink-100 font-bold"
-                          onClick={() => adjustSize("xl", -1)}
-                        >
-                          -
-                        </Button>
-                        <Input
-                          type="number"
-                          min="0"
-                          value={sizeXL}
-                          onChange={(e) => setSizeXL(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="h-8 text-center font-mono font-bold text-sm bg-white border-pink-200 text-pink-900"
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-8 p-0 text-pink-700 hover:bg-pink-100 font-bold"
-                          onClick={() => adjustSize("xl", 1)}
-                        >
-                          +
-                        </Button>
-                      </div>
-                      <div className="text-right text-[11px] font-bold text-pink-700 border-t border-pink-100 pt-1">
-                        = {(Number(sizeXL || 0) * SIZE_PRICES.xl).toLocaleString()} ฿
-                      </div>
-                    </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-semibold text-foreground">{pkg.label}</span>
+                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-muted-foreground">
+                              ฿{pkg.price.toLocaleString()}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-9 w-9 shrink-0 p-0 text-sm font-semibold"
+                              onClick={() => adjustSize(pkg.key, -1)}
+                            >
+                              −
+                            </Button>
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              min="0"
+                              value={pkg.count}
+                              onChange={(e) => pkg.set(Math.max(0, parseInt(e.target.value) || 0))}
+                              className="h-9 bg-background text-center text-sm font-semibold tabular-nums"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-9 w-9 shrink-0 p-0 text-sm font-semibold"
+                              onClick={() => adjustSize(pkg.key, 1)}
+                            >
+                              +
+                            </Button>
+                          </div>
+                          <div className="border-t border-border pt-1.5 text-right text-[11px] font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                            = ฿{(Number(pkg.count || 0) * pkg.price).toLocaleString()}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
-                {/* 3. Add-on Services & Extra Options */}
-                <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-4">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                      <Zap className="h-3.5 w-3.5 text-amber-600" /> ตัวเลือกบริการเสริม (Add-on Options)
+                {/* 3. Multi-Category Services: Bag Spa, Bag Repair, Hats, Brandname & Add-ons */}
+                <div className="space-y-3 rounded-xl border border-border bg-muted/35 p-3.5 sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Zap className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" /> สปากระเป๋า · ซ่อมกระเป๋า · หมวก · บริการเสริม
                     </Label>
-                    <span className="text-[11px] font-semibold text-amber-800">
-                      รวมบริการเสริม: <strong>{extraServicesTotal.toLocaleString()} ฿</strong>
+                    <span className="text-xs font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                      รวม ฿{extraServicesTotal.toLocaleString()}
                     </span>
                   </div>
 
-                  {/* Preset quick buttons */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {PRESET_OPTIONS.map((preset) => (
+                  {/* Category Filter Pills */}
+                  {presetCategories.length > 1 && (
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setPresetCategory("all")}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          presetCategory === "all"
+                            ? "bg-foreground text-background"
+                            : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        ทั้งหมด
+                      </button>
+                      {presetCategories.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setPresetCategory(cat)}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            presetCategory === cat
+                              ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                              : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {categoryLabel(cat)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Quick-tap preset buttons */}
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {visiblePresets.map((preset) => (
                       <button
                         key={preset.id}
                         type="button"
                         onClick={() => addPresetOption(preset)}
-                        className="flex items-center justify-between rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-left text-xs font-medium text-slate-800 shadow-2xs hover:bg-amber-100/70 hover:border-amber-400 active:scale-95 transition-all"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-left text-xs font-medium text-foreground transition-colors hover:border-[#14532D]/40 hover:bg-[#EEF5F0]/50 active:scale-[0.99] dark:hover:bg-emerald-950/30"
                       >
-                        <span className="flex items-center gap-1 truncate">
-                          <span>{preset.icon}</span>
-                          <span className="truncate">{preset.name}</span>
+                        <span className="truncate">{preset.name}</span>
+                        <span className="shrink-0 font-semibold tabular-nums text-[#14532D] dark:text-emerald-400 text-[11px]">
+                          {preset.tag}
                         </span>
-                        <span className="font-bold text-amber-700 shrink-0 text-[11px]">{preset.tag}</span>
                       </button>
                     ))}
                   </div>
 
                   {/* Custom Extra Input */}
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1 sm:flex-nowrap">
                     <Input
                       type="text"
-                      placeholder="หรือพิมพ์ชื่อบริการเสริมอื่นๆ..."
+                      placeholder="พิมพ์รายการอื่น (เช่น ซ่อมซิปกระเป๋า, สปาเข็มขัด)..."
                       value={customExtraName}
                       onChange={(e) => setCustomExtraName(e.target.value)}
-                      className="h-8 text-xs bg-white flex-1"
+                      className="h-9 flex-1 bg-card text-xs"
                     />
-                    <Input
-                      type="number"
-                      placeholder="ราคา (฿)"
-                      value={customExtraPrice}
-                      onChange={(e) => setCustomExtraPrice(e.target.value ? Number(e.target.value) : "")}
-                      className="h-8 text-xs font-mono w-24 bg-white"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={addCustomExtra}
-                      className="h-8 text-xs bg-amber-600 hover:bg-amber-700 text-white gap-1 px-3 shrink-0"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> เพิ่ม
-                    </Button>
+                    <div className="flex w-full gap-2 sm:w-auto">
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        placeholder="ราคา (฿)"
+                        value={customExtraPrice}
+                        onChange={(e) => setCustomExtraPrice(e.target.value ? Number(e.target.value) : "")}
+                        className="h-9 flex-1 bg-card text-xs tabular-nums sm:w-24 sm:flex-none"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={addCustomExtra}
+                        className="h-9 shrink-0 gap-1 bg-[#14532D] px-3 text-xs text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> เพิ่ม
+                      </Button>
+                    </div>
                   </div>
 
                   {/* Added Extra Lines Table */}
@@ -1006,51 +952,59 @@ export function DailyEntryClient({
                 </div>
 
                 {/* 4. Financial Breakdown & Payment Split (Transfer & Cash) */}
-                <div className="space-y-3 rounded-xl border border-teal-200 bg-teal-50/30 p-4">
-                  <div className="flex items-center justify-between border-b border-teal-100 pb-2">
-                    <Label className="text-xs font-bold text-teal-950 flex items-center gap-1.5">
-                      <Wallet className="h-3.5 w-3.5 text-teal-700" /> สรุปยอดเงินและวิธีชำระ (เงินโอน / เงินสด / ยอดรับจริง)
+                <div className="space-y-3.5 rounded-xl border border-border bg-muted/35 p-4">
+                  <div className="flex items-center justify-between border-b border-border pb-2">
+                    <Label className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Wallet className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" /> สรุปยอดเงินและวิธีชำระ
                     </Label>
                   </div>
 
                   {/* Summary Totals Bar */}
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-white p-2 border border-slate-200 shadow-2xs">
-                      <div className="text-[10px] text-slate-500 font-semibold">ยอดก่อนลด</div>
-                      <div className="text-xs sm:text-sm font-bold text-slate-800">{grossTotal.toLocaleString()} ฿</div>
+                    <div className="rounded-lg border border-border bg-card p-2.5">
+                      <div className="text-[11px] font-medium text-muted-foreground">ยอดก่อนลด</div>
+                      <div className="mt-0.5 text-xs font-semibold tabular-nums text-foreground sm:text-sm">
+                        ฿{grossTotal.toLocaleString()}
+                      </div>
                     </div>
-                    <div className="rounded-lg bg-white p-2 border border-slate-200 shadow-2xs">
-                      <div className="text-[10px] text-amber-700 font-semibold">ส่วนลดรวม</div>
-                      <div className="text-xs sm:text-sm font-bold text-amber-700">-{(Number(discount || 0)).toLocaleString()} ฿</div>
+                    <div className="rounded-lg border border-border bg-card p-2.5">
+                      <div className="text-[11px] font-medium text-amber-700 dark:text-amber-400">ส่วนลด</div>
+                      <div className="mt-0.5 text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-400 sm:text-sm">
+                        −฿{(Number(discount || 0)).toLocaleString()}
+                      </div>
                     </div>
-                    <div className="rounded-lg bg-teal-700 p-2 text-white shadow-2xs">
-                      <div className="text-[10px] text-teal-100 font-semibold">ยอดสุทธิที่ต้องรับ</div>
-                      <div className="text-xs sm:text-sm font-black text-white">{netTotal.toLocaleString()} ฿</div>
+                    <div className="rounded-lg bg-[#14532D] p-2.5 text-white dark:bg-emerald-600">
+                      <div className="text-[11px] font-medium text-white/80">ยอดสุทธิ</div>
+                      <div className="mt-0.5 text-xs font-bold tabular-nums text-white sm:text-sm">
+                        ฿{netTotal.toLocaleString()}
+                      </div>
                     </div>
                   </div>
 
                   {/* Discount Input */}
                   <div className="space-y-1">
-                    <Label className="text-xs font-semibold text-slate-700">ส่วนลดรวม (บาท)</Label>
+                    <Label className="text-xs font-medium text-muted-foreground">ส่วนลดรวม (บาท)</Label>
                     <Input
                       type="number"
+                      inputMode="decimal"
                       min="0"
                       step="any"
                       value={discount || ""}
                       placeholder="0.00"
                       onChange={(e) => setDiscount(parseFloat(e.target.value) || 0)}
-                      className="text-xs h-8 font-mono bg-white"
+                      className="h-9 bg-card text-xs tabular-nums"
                     />
                   </div>
 
                   {/* Transfer & Cash Inputs */}
                   <div className="grid grid-cols-2 gap-3 pt-1">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-bold text-blue-900 flex items-center gap-1">
-                        <Smartphone className="h-3.5 w-3.5 text-blue-600" /> ยอดเงินโอน (บาท)
+                      <Label className="flex items-center gap-1 text-xs font-semibold text-sky-800 dark:text-sky-300">
+                        <Smartphone className="h-3.5 w-3.5" /> ยอดเงินโอน (บาท)
                       </Label>
                       <Input
                         type="number"
+                        inputMode="decimal"
                         min="0"
                         step="any"
                         value={transferAmount || ""}
@@ -1059,16 +1013,17 @@ export function DailyEntryClient({
                           setTransferAmount(parseFloat(e.target.value) || 0);
                           setPaymentStatusManual(null);
                         }}
-                        className="text-xs h-9 font-mono font-bold text-blue-900 bg-white border-blue-300"
+                        className="h-10 bg-card text-sm font-semibold tabular-nums"
                       />
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-bold text-emerald-900 flex items-center gap-1">
-                        <Wallet className="h-3.5 w-3.5 text-emerald-600" /> ยอดเงินสด (บาท)
+                      <Label className="flex items-center gap-1 text-xs font-semibold text-[#14532D] dark:text-emerald-300">
+                        <Wallet className="h-3.5 w-3.5" /> ยอดเงินสด (บาท)
                       </Label>
                       <Input
                         type="number"
+                        inputMode="decimal"
                         min="0"
                         step="any"
                         value={cashAmount || ""}
@@ -1077,125 +1032,125 @@ export function DailyEntryClient({
                           setCashAmount(parseFloat(e.target.value) || 0);
                           setPaymentStatusManual(null);
                         }}
-                        className="text-xs h-9 font-mono font-bold text-emerald-900 bg-white border-emerald-300"
+                        className="h-10 bg-card text-sm font-semibold tabular-nums"
                       />
                     </div>
                   </div>
 
                   {/* Quick Fill Buttons */}
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[11px] font-semibold text-slate-500 mr-1">กรอกด่วน:</span>
+                    <span className="mr-1 text-[11px] font-medium text-muted-foreground">กรอกด่วน:</span>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={autoFillTransferAll}
-                      className="h-7 text-[11px] bg-blue-50 hover:bg-blue-100 text-blue-800 border-blue-200 px-2"
+                      className="h-8 rounded-lg px-2.5 text-xs"
                     >
-                      ⚡ โอนทั้งหมด ({netTotal.toLocaleString()}฿)
+                      โอนทั้งหมด (฿{netTotal.toLocaleString()})
                     </Button>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={autoFillCashAll}
-                      className="h-7 text-[11px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200 px-2"
+                      className="h-8 rounded-lg px-2.5 text-xs"
                     >
-                      💵 เงินสดทั้งหมด ({netTotal.toLocaleString()}฿)
+                      เงินสดทั้งหมด
                     </Button>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={autoFillHalfSplit}
-                      className="h-7 text-[11px] bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 px-2"
+                      className="h-8 rounded-lg px-2.5 text-xs"
                     >
-                      🌓 แบ่ง 50/50
+                      แบ่ง 50/50
                     </Button>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       onClick={autoFillPendingAll}
-                      className="h-7 text-[11px] bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200 px-2"
+                      className="h-8 rounded-lg border-rose-200 bg-rose-50/70 px-2.5 text-xs text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"
                     >
-                      ⏳ ค้างชำระ
+                      ค้างชำระ
                     </Button>
                   </div>
 
                   {/* Actual Received & Outstanding Card */}
-                  <div className="rounded-xl border border-teal-300/80 bg-white p-3.5 shadow-xs space-y-2">
+                  <div className="space-y-2 rounded-xl border border-border bg-card p-3.5">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-slate-700 flex items-center gap-1.5">
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" /> ยอดที่ได้รับจริง (Amount Paid):
+                      <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+                        <CheckCircle2 className="h-4 w-4 text-[#14532D] dark:text-emerald-400" /> ยอดที่ได้รับจริง
                       </span>
-                      <span className="text-sm font-extrabold text-teal-900 font-mono">
-                        {actualReceived.toLocaleString()} บาท
+                      <span className="text-sm font-bold tabular-nums text-foreground">
+                        ฿{actualReceived.toLocaleString()}
                       </span>
                     </div>
 
                     {outstandingAmount > 0 ? (
-                      <div className="flex items-center justify-between text-xs border-t border-rose-100 pt-2 text-rose-700">
-                        <span className="font-bold flex items-center gap-1.5">
-                          <AlertCircle className="h-4 w-4 text-rose-500" /> ยอดค้างชำระ (Outstanding):
+                      <div className="flex items-center justify-between border-t border-border pt-2 text-xs text-rose-700 dark:text-rose-400">
+                        <span className="flex items-center gap-1.5 font-semibold">
+                          <AlertCircle className="h-4 w-4" /> ยอดค้างชำระ
                         </span>
-                        <span className="text-sm font-black font-mono text-rose-600">
-                          {outstandingAmount.toLocaleString()} บาท
+                        <span className="text-sm font-bold tabular-nums">
+                          ฿{outstandingAmount.toLocaleString()}
                         </span>
                       </div>
                     ) : (
-                      <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1 border-t border-emerald-100 pt-1.5">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> รับชำระครบถ้วน ไม่มียอดค้างชำระ
+                      <div className="flex items-center gap-1.5 border-t border-border pt-1.5 text-[11px] font-medium text-[#14532D] dark:text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> รับชำระครบถ้วน ไม่มียอดค้างชำระ
                       </div>
                     )}
                   </div>
 
                   {/* Payment Status Selector (Strictly 2 States: ชำระครบ vs ค้างชำระ) */}
                   <div className="space-y-1.5 pt-1">
-                    <Label className="text-xs font-bold text-slate-700">สถานะการชำระเงิน</Label>
+                    <Label className="text-xs font-semibold text-foreground">สถานะการชำระเงิน</Label>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setPaymentStatusManual("ชำระครบ")}
-                        className={`rounded-lg border py-2 px-3 text-xs font-bold text-center transition-all ${
+                        className={`h-10 rounded-lg border px-3 text-xs font-semibold text-center transition-colors ${
                           currentPaymentStatus === "ชำระครบ"
-                            ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                            ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                            : "border-border bg-card text-muted-foreground hover:bg-muted"
                         }`}
                       >
-                        ✓ ชำระครบ
+                        ชำระครบ
                       </button>
                       <button
                         type="button"
                         onClick={() => setPaymentStatusManual("ค้างชำระ")}
-                        className={`rounded-lg border py-2 px-3 text-xs font-bold text-center transition-all ${
+                        className={`h-10 rounded-lg border px-3 text-xs font-semibold text-center transition-colors ${
                           currentPaymentStatus === "ค้างชำระ"
-                            ? "bg-rose-600 text-white border-rose-600 shadow-xs"
-                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                            ? "border-rose-600 bg-rose-600 text-white"
+                            : "border-border bg-card text-muted-foreground hover:bg-muted"
                         }`}
                       >
-                        ⏳ ค้างชำระ
+                        ค้างชำระ
                       </button>
                     </div>
                   </div>
                 </div>
 
                 {/* Form Action Buttons */}
-                <div className="flex items-center gap-3 pt-2">
+                <div className="flex items-center gap-3 pt-1">
                   {editingId && (
                     <Button
                       type="button"
                       variant="outline"
                       onClick={handleReset}
-                      className="h-10 text-xs font-bold text-slate-600 border-slate-300"
+                      className="h-11 text-xs font-semibold"
                     >
-                      <RotateCcw className="h-3.5 w-3.5 mr-1" /> ยกเลิกแก้ไข
+                      <RotateCcw className="mr-1 h-3.5 w-3.5" /> ยกเลิกแก้ไข
                     </Button>
                   )}
                   <Button
                     type="submit"
                     disabled={isPending}
-                    className="h-10 flex-1 bg-teal-700 hover:bg-emerald-600 text-white font-bold text-sm shadow-md gap-2"
+                    className="h-11 flex-1 gap-2 rounded-xl bg-[#14532D] text-sm font-semibold text-white shadow-xs hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610] dark:hover:bg-emerald-400"
                   >
                     {isPending ? (
                       "กำลังบันทึกข้อมูล..."
@@ -1213,42 +1168,46 @@ export function DailyEntryClient({
         </div>
 
         {/* ── RIGHT COLUMN: Historical Log, AR & View Analytics (6 Cols) ── */}
-        <div className="lg:col-span-6 space-y-6">
-          {records.some(record => record.legacy_unallocated > 0) && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">มีเงินรับเก่าที่ยังจับคู่ยอดขายไม่ได้ ระบบจะกันรับเพิ่มในวันที่เกี่ยวข้องไว้ก่อน กรุณาส่งชุดสำนักงานบัญชีจากหน้ารายงานเพื่อตรวจหลักฐาน</p>}
-          <Card className="border-slate-200 shadow-sm">
-            <CardHeader className="p-4 bg-slate-50 border-b border-slate-200 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="lg:col-span-6 space-y-5">
+          {records.some(record => record.legacy_unallocated > 0) && (
+            <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              มีเงินรับเก่าที่ยังจับคู่ยอดขายไม่ได้ ระบบจะกันรับเพิ่มในวันที่เกี่ยวข้องไว้ก่อน กรุณาส่งชุดสำนักงานบัญชีจากหน้ารายงานเพื่อตรวจหลักฐาน
+            </p>
+          )}
+          <Card className="border-border">
+            <CardHeader className="space-y-3 border-b border-border bg-muted/40 p-4">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                    <BarChart3 className="h-4 w-4 text-teal-700" />
+                  <CardTitle className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <BarChart3 className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
                     สรุปยอดขาย ({filteredRecords.length} รายการ)
                   </CardTitle>
-                  <CardDescription className="text-xs text-slate-500">
-                    รวม {viewStats.pairs} คู่ | ยอดขายรวม {viewStats.revenue.toLocaleString()} ฿ | ค้างชำระ {viewStats.outstanding.toLocaleString()} ฿
+                  <CardDescription className="mt-0.5 text-xs tabular-nums text-muted-foreground">
+                    แพ็กเกจ {viewStats.pairs} · ยอดรวม ฿{viewStats.revenue.toLocaleString()} · ค้าง ฿{viewStats.outstanding.toLocaleString()}
                   </CardDescription>
                 </div>
 
-                <div className="relative">
-                  <Search className="h-3.5 w-3.5 absolute left-2.5 top-2 text-slate-400" />
+                <div className="relative w-full sm:w-48">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                   <Input
                     type="text"
                     placeholder="ค้นหาวันที่ / บริการ..."
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="h-8 text-xs pl-8 w-44 bg-white"
+                    className="h-9 bg-card pl-8 text-xs"
                   />
                 </div>
               </div>
 
-              {/* Filter Tabs (Strictly 2 Status Filters: ชำระครบ vs ค้างชำระ) */}
-              <div className="flex items-center gap-1.5 border-t border-slate-200/80 pt-2">
+              {/* Filter Tabs */}
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-border pt-2.5">
                 <button
                   type="button"
                   onClick={() => setStatusTab("all")}
-                  className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     statusTab === "all"
-                      ? "bg-teal-800 text-white shadow-2xs"
-                      : "bg-white text-slate-600 hover:bg-slate-200/70"
+                      ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                      : "border border-border bg-card text-muted-foreground hover:text-foreground"
                   }`}
                 >
                   ทั้งหมด ({filteredRecords.length})
@@ -1256,71 +1215,198 @@ export function DailyEntryClient({
                 <button
                   type="button"
                   onClick={() => setStatusTab("outstanding")}
-                  className={`rounded-lg px-3 py-1 text-xs font-bold flex items-center gap-1 transition-all ${
+                  className={`flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     statusTab === "outstanding"
-                      ? "bg-rose-600 text-white shadow-2xs"
-                      : "bg-white text-rose-800 border border-rose-200 hover:bg-rose-50"
+                      ? "bg-rose-600 text-white"
+                      : "border border-rose-200 bg-card text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300"
                   }`}
                 >
-                  <Clock className="h-3 w-3" /> ⏳ ค้างชำระ ({viewStats.outstandingCount})
+                  <Clock className="h-3.5 w-3.5" /> ค้างชำระ ({viewStats.outstandingCount})
                 </button>
                 <button
                   type="button"
                   onClick={() => setStatusTab("completed")}
-                  className={`rounded-lg px-3 py-1 text-xs font-bold transition-all ${
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                     statusTab === "completed"
-                      ? "bg-emerald-700 text-white shadow-2xs"
-                      : "bg-white text-slate-600 hover:bg-slate-200/70"
+                      ? "bg-foreground text-background"
+                      : "border border-border bg-card text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  ✓ ชำระครบแล้ว
+                  ชำระครบแล้ว
                 </button>
               </div>
             </CardHeader>
 
-            <CardContent className="p-4 space-y-4">
+            <CardContent className="space-y-4 p-4">
               {/* Stat Summary Cards for Current View */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                <div className="rounded-lg bg-blue-50 border border-blue-200 p-2.5">
-                  <div className="text-[10px] text-blue-700 font-bold">📱 เงินโอน (Transfer)</div>
-                  <div className="font-black text-blue-950 font-mono text-sm">
-                    {viewStats.transfer.toLocaleString()} ฿
+              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                <div className="rounded-xl border border-border bg-background p-2.5">
+                  <div className="text-[11px] font-medium text-muted-foreground">เงินโอน</div>
+                  <div className="mt-0.5 text-sm font-semibold tabular-nums text-sky-700 dark:text-sky-400">
+                    ฿{viewStats.transfer.toLocaleString()}
                   </div>
                 </div>
-                <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5">
-                  <div className="text-[10px] text-emerald-700 font-bold">💵 เงินสด (Cash)</div>
-                  <div className="font-black text-emerald-950 font-mono text-sm">
-                    {viewStats.cash.toLocaleString()} ฿
+                <div className="rounded-xl border border-border bg-background p-2.5">
+                  <div className="text-[11px] font-medium text-muted-foreground">เงินสด</div>
+                  <div className="mt-0.5 text-sm font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                    ฿{viewStats.cash.toLocaleString()}
                   </div>
                 </div>
-                <div className="rounded-lg bg-teal-50 border border-teal-200 p-2.5">
-                  <div className="text-[10px] text-teal-800 font-bold">💰 รับชำระจริงรวม</div>
-                  <div className="font-black text-teal-950 font-mono text-sm">
-                    {viewStats.totalPaid.toLocaleString()} ฿
+                <div className="rounded-xl border border-border bg-background p-2.5">
+                  <div className="text-[11px] font-medium text-muted-foreground">รับชำระจริง</div>
+                  <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+                    ฿{viewStats.totalPaid.toLocaleString()}
                   </div>
                 </div>
-                <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5">
-                  <div className="text-[10px] text-rose-700 font-bold">⏳ ยอดค้างชำระ</div>
-                  <div className="font-black text-rose-950 font-mono text-sm">
-                    {viewStats.outstanding.toLocaleString()} ฿
+                <div className="rounded-xl border border-border bg-background p-2.5">
+                  <div className="text-[11px] font-medium text-muted-foreground">ค้างชำระ</div>
+                  <div className={`mt-0.5 text-sm font-semibold tabular-nums ${viewStats.outstanding > 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground"}`}>
+                    ฿{viewStats.outstanding.toLocaleString()}
                   </div>
                 </div>
               </div>
 
-              {/* Records Table */}
-              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+              {/* Mobile Card View (< sm) */}
+              <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:hidden">
+                {filteredRecords.map((record) => {
+                  const recPairs =
+                    (record.size_s || 0) +
+                    (record.size_m || 0) +
+                    (record.size_l || 0) +
+                    (record.size_xl || 0);
+                  const hasPayments = (record.payments || []).length > 0;
+                  const isExpanded = expandedRecordId === record.id;
+                  const isPendingRow = record.outstanding > 0 || record.payment_status === "ค้างชำระ";
+
+                  return (
+                    <div
+                      key={record.id}
+                      className={`space-y-2.5 p-3.5 ${isPendingRow ? "bg-rose-50/30 dark:bg-rose-950/15" : ""}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-semibold tabular-nums text-foreground">{record.date}</span>
+                            {hasPayments && (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedRecordId(isExpanded ? null : record.id)}
+                                className="rounded p-1 text-muted-foreground hover:text-foreground"
+                                title="ดูประวัติรับชำระเพิ่ม"
+                              >
+                                {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                              </button>
+                            )}
+                          </div>
+                          <div className="text-xs text-muted-foreground tabular-nums">
+                            แพ็กเกจ {recPairs} (S:{record.size_s || 0} M:{record.size_m || 0} L:{record.size_l || 0} XL:{record.size_xl || 0})
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <div className="text-sm font-semibold tabular-nums text-foreground">
+                            ฿{record.total_paid.toLocaleString()}
+                          </div>
+                          {record.outstanding > 0 ? (
+                            <Badge variant="outline" className="mt-0.5 border-rose-300 bg-rose-50 text-[11px] font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
+                              ค้าง ฿{record.outstanding.toLocaleString()}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="mt-0.5 border-[#D5E6DA] bg-[#EEF5F0] text-[11px] text-[#14532D] dark:border-emerald-800/50 dark:bg-emerald-950/50 dark:text-emerald-300">
+                              ชำระครบ
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+
+                      {record.extra_items && (
+                        <div className="rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-foreground/90">
+                          {record.extra_items}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                        <span>
+                          โอน ฿{Number(record.transfer_amount || 0).toLocaleString()} · สด ฿{Number(record.cash_amount || 0).toLocaleString()}
+                          {record.total_ar_paid > 0 ? ` · รับเพิ่ม +฿${record.total_ar_paid.toLocaleString()}` : ""}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {record.outstanding > 0 && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => openCollectModal(record)}
+                              className="h-8 gap-1 bg-[#14532D] px-2.5 text-xs text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+                            >
+                              <DollarSign className="h-3.5 w-3.5" /> รับชำระ
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleEdit(record)}
+                            className="h-8 w-8 p-0"
+                            title="แก้ไข"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDelete(record.id)}
+                            className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
+                            title="ลบ"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      {isExpanded && hasPayments && (
+                        <div className="space-y-1 rounded-lg border border-border bg-background p-2.5 text-xs">
+                          <div className="font-semibold text-foreground">ประวัติรับชำระภายหลัง</div>
+                          {record.payments.map((p) => (
+                            <div key={p.id} className="flex items-center justify-between border-t border-border pt-1">
+                              <span className="tabular-nums text-muted-foreground">
+                                {p.received_date}: <strong className="text-foreground">฿{Number(p.amount).toLocaleString()}</strong> ({p.pay_method})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteArPayment(p.id, record.date, Number(p.amount))}
+                                className="p-1 text-rose-600 hover:text-rose-700"
+                                title="ลบรายการรับเงินนี้"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {filteredRecords.length === 0 && (
+                  <div className="px-4 py-10 text-center text-xs text-muted-foreground">
+                    ไม่พบรายการยอดขายในช่วงเวลาที่เลือก
+                  </div>
+                )}
+              </div>
+
+              {/* Desktop Records Table (>= sm) */}
+              <div className="hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
                 <div className="max-h-[580px] overflow-y-auto">
                   <table className="w-full text-xs">
-                    <thead className="sticky top-0 bg-slate-100/90 backdrop-blur-xs text-slate-700 font-bold border-b border-slate-200 z-10">
+                    <thead className="sticky top-0 z-10 border-b border-border bg-muted/80 backdrop-blur-xs font-semibold text-muted-foreground">
                       <tr>
-                        <th className="px-3 py-2.5 text-left">วันที่</th>
-                        <th className="px-2 py-2.5 text-center">แพ็กเกจ (S/M/L/XL)</th>
-                        <th className="px-2.5 py-2.5 text-right">เงินโอน / เงินสด / ยอดรับ</th>
-                        <th className="px-2.5 py-2.5 text-center">สถานะ / ค้างชำระ</th>
+                        <th className="px-3 py-2.5 text-left">วันที่ / รายการ</th>
+                        <th className="px-2 py-2.5 text-center">แพ็กเกจ</th>
+                        <th className="px-2.5 py-2.5 text-right">ยอดรับ</th>
+                        <th className="px-2.5 py-2.5 text-center">สถานะ</th>
                         <th className="px-2 py-2.5 text-center">จัดการ</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-200">
+                    <tbody className="divide-y divide-border">
                       {filteredRecords.map((record) => {
                         const recPairs =
                           (record.size_s || 0) +
@@ -1336,17 +1422,17 @@ export function DailyEntryClient({
                           <tr
                             key={record.id}
                             className={`transition-colors ${
-                              isPendingRow ? "bg-rose-50/30 hover:bg-rose-50/70" : "hover:bg-slate-50/80"
+                              isPendingRow ? "bg-rose-50/30 hover:bg-rose-50/60 dark:bg-rose-950/15" : "hover:bg-muted/40"
                             }`}
                           >
-                            <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap">
-                              <div className="flex items-center gap-1.5">
+                            <td className="px-3 py-2.5 font-semibold text-foreground whitespace-nowrap">
+                              <div className="flex items-center gap-1.5 tabular-nums">
                                 <span>{record.date}</span>
                                 {hasPayments && (
                                   <button
                                     type="button"
                                     onClick={() => setExpandedRecordId(isExpanded ? null : record.id)}
-                                    className="rounded p-0.5 text-slate-400 hover:text-teal-700"
+                                    className="rounded p-0.5 text-muted-foreground hover:text-foreground"
                                     title="ดูประวัติการรับชำระเงิน"
                                   >
                                     {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -1354,23 +1440,22 @@ export function DailyEntryClient({
                                 )}
                               </div>
                               {record.extra_items && (
-                                <div className="text-[10px] text-amber-700 font-normal truncate max-w-[140px]" title={record.extra_items}>
+                                <div className="max-w-[160px] truncate text-[11px] font-normal text-muted-foreground" title={record.extra_items}>
                                   + {record.extra_items}
                                 </div>
                               )}
-                              {/* Expanded Payment History */}
                               {isExpanded && hasPayments && (
-                                <div className="mt-2 p-2 rounded bg-white border border-teal-200 text-[10px] text-slate-700 space-y-1">
-                                  <div className="font-bold text-teal-900">ประวัติการรับชำระเงินภายหลัง:</div>
+                                <div className="mt-2 space-y-1 rounded-lg border border-border bg-background p-2 text-[11px] font-normal text-muted-foreground">
+                                  <div className="font-semibold text-foreground">ประวัติรับชำระภายหลัง:</div>
                                   {record.payments.map((p) => (
-                                    <div key={p.id} className="flex items-center justify-between border-b border-slate-100 pb-0.5">
-                                      <span>
-                                        📅 {p.received_date}: <strong>{Number(p.amount).toLocaleString()} ฿</strong> ({p.pay_method})
+                                    <div key={p.id} className="flex items-center justify-between border-t border-border pt-1">
+                                      <span className="tabular-nums">
+                                        {p.received_date}: <strong className="text-foreground">฿{Number(p.amount).toLocaleString()}</strong> ({p.pay_method})
                                       </span>
                                       <button
                                         type="button"
                                         onClick={() => handleDeleteArPayment(p.id, record.date, Number(p.amount))}
-                                        className="text-rose-500 hover:text-rose-700"
+                                        className="text-rose-600 hover:text-rose-700"
                                         title="ลบรายการรับเงินนี้"
                                       >
                                         <Trash2 className="h-3 w-3" />
@@ -1381,24 +1466,24 @@ export function DailyEntryClient({
                               )}
                             </td>
 
-                            <td className="px-2 py-2.5 text-center">
-                              <div className="font-bold text-teal-900 font-mono">{recPairs} คู่</div>
-                              <div className="text-[10px] text-slate-500 font-mono">
+                            <td className="px-2 py-2.5 text-center tabular-nums">
+                              <div className="font-semibold text-foreground">{recPairs} คู่/ชิ้น</div>
+                              <div className="text-[11px] text-muted-foreground">
                                 S:{record.size_s || 0} M:{record.size_m || 0} L:{record.size_l || 0} XL:{record.size_xl || 0}
                               </div>
                             </td>
 
-                            <td className="px-2.5 py-2.5 text-right font-mono whitespace-nowrap">
-                              <div className="font-black text-slate-900">รับ: {record.total_paid.toLocaleString()} ฿</div>
-                              <div className="text-[10px] text-blue-700 font-semibold">
-                                📱 โอน: {Number(record.transfer_amount || 0).toLocaleString()} ฿
+                            <td className="px-2.5 py-2.5 text-right tabular-nums whitespace-nowrap">
+                              <div className="font-semibold text-foreground">฿{record.total_paid.toLocaleString()}</div>
+                              <div className="text-[11px] text-sky-700 dark:text-sky-400">
+                                โอน ฿{Number(record.transfer_amount || 0).toLocaleString()}
                               </div>
-                              <div className="text-[10px] text-emerald-700 font-semibold">
-                                💵 สด: {Number(record.cash_amount || 0).toLocaleString()} ฿
+                              <div className="text-[11px] text-[#14532D] dark:text-emerald-400">
+                                สด ฿{Number(record.cash_amount || 0).toLocaleString()}
                               </div>
                               {record.total_ar_paid > 0 && (
-                                <div className="text-[10px] text-teal-800 font-bold">
-                                  (รับเพิ่ม +{record.total_ar_paid.toLocaleString()}฿)
+                                <div className="text-[11px] font-medium text-muted-foreground">
+                                  รับเพิ่ม +฿{record.total_ar_paid.toLocaleString()}
                                 </div>
                               )}
                             </td>
@@ -1406,23 +1491,23 @@ export function DailyEntryClient({
                             <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                               {record.outstanding > 0 ? (
                                 <div className="space-y-1">
-                                  <Badge variant="outline" className="bg-rose-100 text-rose-900 border-rose-300 font-bold text-[10px]">
-                                    ⏳ ค้าง {record.outstanding.toLocaleString()} ฿
+                                  <Badge variant="outline" className="border-rose-300 bg-rose-50 text-[11px] font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300">
+                                    ค้าง ฿{record.outstanding.toLocaleString()}
                                   </Badge>
                                   <div>
                                     <Button
                                       type="button"
                                       size="sm"
                                       onClick={() => openCollectModal(record)}
-                                      className="h-6 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2 gap-1 shadow-2xs"
+                                      className="h-7 gap-1 bg-[#14532D] px-2 text-[11px] font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
                                     >
                                       <DollarSign className="h-3 w-3" /> รับชำระ
                                     </Button>
                                   </div>
                                 </div>
                               ) : (
-                                <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-[10px]">
-                                  ✓ ชำระครบ
+                                <Badge variant="outline" className="border-[#D5E6DA] bg-[#EEF5F0] text-[11px] text-[#14532D] dark:border-emerald-800/50 dark:bg-emerald-950/50 dark:text-emerald-300">
+                                  ชำระครบ
                                 </Badge>
                               )}
                             </td>
@@ -1434,7 +1519,7 @@ export function DailyEntryClient({
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => handleEdit(record)}
-                                  className="h-7 w-7 p-0 text-slate-600 hover:text-teal-700"
+                                  className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
                                 >
                                   <Edit2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -1443,7 +1528,7 @@ export function DailyEntryClient({
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => handleDelete(record.id)}
-                                  className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600"
+                                  className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -1455,7 +1540,7 @@ export function DailyEntryClient({
 
                       {filteredRecords.length === 0 && (
                         <tr>
-                          <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
+                          <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
                             ไม่พบรายการยอดขายในช่วงเวลาที่เลือก
                           </td>
                         </tr>

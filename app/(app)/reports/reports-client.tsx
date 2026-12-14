@@ -579,7 +579,7 @@ export function ReportsClient({
                 รายงานต้นทุนวัสดุที่ใช้ไป (COGS) รายเดือน
               </CardTitle>
               <CardDescription className="text-xs text-slate-500">
-                สรุปบัญชีต้นทุนคลังสินค้าตามช่วงเดือนที่เลือก (DD-Management)
+                สรุปบัญชีต้นทุนคลังสินค้าตามช่วงเดือนที่เลือก (DD Care Studio)
               </CardDescription>
             </div>
             <div className="flex items-center gap-3">

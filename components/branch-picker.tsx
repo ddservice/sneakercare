@@ -70,11 +70,11 @@ export function BranchPicker({
         aria-label="สาขาที่กำลังดู"
         className={
           fullWidth
-            ? "h-9 w-full max-w-none gap-2 rounded-xl border-slate-200 bg-white px-2.5 shadow-sm hover:bg-slate-50 data-[size=default]:h-9 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-800/80"
-            : "h-9 max-w-[11rem] gap-2 rounded-full border-slate-200 bg-white px-2.5 shadow-sm hover:bg-slate-50 data-[size=default]:h-9 sm:max-w-[18rem] dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-800/80"
+            ? "h-10 w-full max-w-none gap-2 rounded-xl border-border bg-background px-2.5 shadow-xs hover:bg-muted data-[size=default]:h-10"
+            : "h-9 max-w-[11rem] gap-2 rounded-full border-border bg-background/80 px-2.5 shadow-xs hover:bg-muted data-[size=default]:h-9 sm:max-w-[18rem]"
         }
       >
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/60 dark:text-emerald-300">
           {pending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (

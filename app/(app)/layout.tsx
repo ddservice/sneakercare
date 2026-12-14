@@ -9,8 +9,11 @@ import { Toaster } from "@/components/ui/sonner";
 import { BranchPicker, type BranchOption } from "@/components/branch-picker";
 import { MainNav } from "@/components/main-nav";
 import { MobileNav } from "@/components/mobile-nav";
+import { MobileBottomNav } from "@/components/mobile-bottom-nav";
+import { PwaProvider } from "@/components/pwa-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Footprints, LogOut, UserCircle } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
+import { LogOut, UserCircle } from "lucide-react";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -49,13 +52,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const alerts = { inventory: lowStockCount };
 
   return (
-    <div id="app-shell" className="flex min-h-svh max-w-full flex-col overflow-x-clip bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased">
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-        <div className="mx-auto flex h-14 max-w-7xl min-w-0 items-center gap-3 px-3 sm:px-6">
+    <div
+      id="app-shell"
+      className="flex min-h-svh max-w-full flex-col overflow-x-clip bg-[#F7F6F2] text-[#1C1917] antialiased dark:bg-[#111312] dark:text-[#F5F5F0]"
+    >
+      <PwaProvider />
+      <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur-md print:hidden">
+        <div className="mx-auto flex h-15 max-w-7xl min-w-0 items-center gap-2.5 px-3 sm:gap-3 sm:px-6">
           <MobileNav
             items={mainNav}
             alerts={alerts}
-            brandName="DD-Management"
+            brandName="DD Care Studio"
             roleBadge={ROLE_LABEL[profile.role]}
             displayName={profile.display_name}
             branchPicker={
@@ -69,31 +76,34 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             }
           />
 
-          <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white">
-              <Footprints className="h-4 w-4" />
-            </span>
-            <span className="truncate text-sm font-semibold text-slate-900 dark:text-white">
-              DD-Management
+          <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5 group">
+            <BrandMark size="md" />
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold tracking-tight text-foreground">
+                DD Care Studio
+              </span>
+              <span className="hidden sm:block truncate text-[10px] leading-3 text-muted-foreground">
+                Shoes · Bags · Hats · Luxury
+              </span>
             </span>
           </Link>
 
-          <div className="hidden min-w-0 flex-1 lg:block">
+          <div className="hidden min-w-0 flex-1 pl-2 lg:block">
             <MainNav items={mainNav} alerts={alerts} />
           </div>
 
           <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             {branchPicker ? <div className="hidden lg:block">{branchPicker}</div> : null}
 
-            <div className="hidden md:flex items-center gap-2 rounded-md border border-slate-200 bg-white py-0.5 pr-2.5 pl-0.5 dark:border-slate-700 dark:bg-slate-900">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-teal-700 text-[11px] font-semibold text-white">
+            <div className="hidden md:flex items-center gap-2 rounded-lg border border-border bg-background/70 py-1 pr-2.5 pl-1">
+              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#14532D] text-[11px] font-semibold text-white dark:bg-emerald-600">
                 {avatarLetter}
               </span>
               <span className="min-w-0 text-left">
-                <span className="block max-w-36 truncate text-xs font-medium leading-4 text-slate-800 dark:text-slate-100">
+                <span className="block max-w-36 truncate text-xs font-medium leading-4 text-foreground">
                   {profile.display_name}
                 </span>
-                <span className="block text-[11px] leading-4 text-slate-500 dark:text-slate-400">
+                <span className="block text-[11px] leading-4 text-muted-foreground">
                   {ROLE_LABEL[profile.role]}
                 </span>
               </span>
@@ -102,7 +112,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <Link
               href="/account"
               title="บัญชีของฉัน (เปลี่ยนรหัสผ่าน)"
-              className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <UserCircle className="h-4 w-4" />
             </Link>
@@ -114,7 +124,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 type="submit"
                 variant="ghost"
                 size="sm"
-                className="h-8 w-8 p-0 rounded-md text-slate-400 dark:text-slate-500 hover:bg-rose-50 dark:hover:bg-rose-900/20 hover:text-rose-500 dark:hover:text-rose-400 transition-colors"
+                className="h-9 w-9 p-0 rounded-lg text-muted-foreground hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
                 title="ออกจากระบบ"
               >
                 <LogOut className="h-4 w-4" />
@@ -124,11 +134,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
 
-      {/* ── Main Content ── */}
-      <main className="min-w-0 flex-1 overflow-x-clip px-3 py-4 sm:px-6 sm:py-5">
+      {/* ── Main Content (extra bottom space on mobile for MobileBottomNav) ── */}
+      <main className="min-w-0 flex-1 overflow-x-clip px-3 py-4 pb-24 sm:px-6 sm:py-6 lg:pb-8">
         <div className="mx-auto min-w-0 max-w-7xl">{children}</div>
       </main>
 
+      <MobileBottomNav items={mainNav} alerts={alerts} />
       <Toaster />
     </div>
   );

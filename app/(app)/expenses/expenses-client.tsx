@@ -686,13 +686,19 @@ export function ExpensesClient({
         actions={
           <>
             <Button
+              onClick={() => setShowAddExpenseModal(true)}
+              className="h-9 gap-1.5 rounded-lg bg-[#14532D] text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+            >
+              <Plus className="h-4 w-4" /> บันทึกค่าใช้จ่าย
+            </Button>
+            <Button
               variant="outline"
               onClick={() => {
                 document.getElementById("rental-income")?.scrollIntoView({ behavior: "smooth", block: "start" });
               }}
-              className="text-xs gap-1.5 h-9 border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+              className="h-9 gap-1.5 text-xs"
             >
-              <Building2 className="h-4 w-4" /> รายรับค่าเช่าห้อง
+              <Building2 className="h-4 w-4" /> ค่าเช่าห้อง
             </Button>
             <Button
               variant="outline"
@@ -700,45 +706,39 @@ export function ExpensesClient({
                 resetPayeeBookForm();
                 setShowPayeeBook(true);
               }}
-              className="text-xs gap-1.5 h-9"
+              className="h-9 gap-1.5 text-xs"
             >
-              <Contact className="h-4 w-4" /> สมุดคู่ค้า / ผู้รับเงิน
-            </Button>
-            <Button
-              onClick={() => setShowAddExpenseModal(true)}
-              className="text-xs gap-1.5 h-9"
-            >
-              <Plus className="h-4 w-4" /> บันทึกค่าใช้จ่ายใหม่
+              <Contact className="h-4 w-4" /> สมุดคู่ค้า
             </Button>
             <Button
               variant="outline"
               onClick={() => setShowAddStaffModal(true)}
-              className="text-xs gap-1.5 h-9"
+              className="h-9 gap-1.5 text-xs"
             >
-              <UserPlus className="h-4 w-4" /> เพิ่มพนักงานใหม่
+              <UserPlus className="h-4 w-4" /> เพิ่มพนักงาน
             </Button>
           </>
         }
       />
 
-      {/* ── HIGH-END PROFESSIONAL ACCOUNTING MONTH SELECTOR TOOLBAR ── */}
-      <Card className="border-slate-200 bg-slate-50/70 shadow-xs print:hidden dark:border-slate-800 dark:bg-slate-900/40">
-        <CardContent className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* ── Accounting Month Selector Toolbar ── */}
+      <Card className="border-border bg-card print:hidden">
+        <CardContent className="space-y-3 p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             {/* Left: Month Dropdown */}
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-900 text-white shadow-xs dark:bg-slate-100 dark:text-slate-900">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#14532D] text-white dark:bg-emerald-600">
                   <Calendar className="h-4 w-4" />
                 </div>
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">เลือกงวดบัญชี</span>
+                <span className="text-xs font-semibold text-foreground">เลือกงวดบัญชี</span>
               </div>
 
               <select
                 value={selectedMonth}
                 onChange={(e) => handleSelectMonth(e.target.value)}
                 disabled={isPending}
-                className="h-9 min-w-[240px] cursor-pointer rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-900 shadow-xs focus:outline-none focus:ring-2 focus:ring-slate-400/30 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+                className="h-9 w-full cursor-pointer rounded-lg border border-border bg-background px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 sm:w-auto sm:min-w-[240px]"
               >
                 {AVAILABLE_MONTHS.map((m) => (
                   <option key={m.value} value={m.value}>
@@ -756,10 +756,10 @@ export function ExpensesClient({
                 variant="outline"
                 disabled={isPending || selectedMonth === "all" || currentMonthIndex >= AVAILABLE_MONTHS.length - 2}
                 onClick={() => handleShiftMonth(1)}
-                className="h-8 text-xs font-semibold gap-1 bg-white border-teal-200 text-teal-900 hover:bg-teal-100"
+                className="h-8 gap-1 text-xs font-medium"
                 title="ย้อนกลับไปงวดเดือนก่อนหน้า"
               >
-                <ChevronLeft className="h-4 w-4" /> เดือนก่อนหน้า
+                <ChevronLeft className="h-4 w-4" /> ก่อนหน้า
               </Button>
 
               <Button
@@ -768,10 +768,10 @@ export function ExpensesClient({
                 variant="outline"
                 disabled={isPending || selectedMonth === "all" || currentMonthIndex <= 0}
                 onClick={() => handleShiftMonth(-1)}
-                className="h-8 text-xs font-semibold gap-1 bg-white border-teal-200 text-teal-900 hover:bg-teal-100"
+                className="h-8 gap-1 text-xs font-medium"
                 title="ไปยังงวดเดือนถัดไป"
               >
-                เดือนถัดไป <ChevronRight className="h-4 w-4" />
+                ถัดไป <ChevronRight className="h-4 w-4" />
               </Button>
 
               <Button
@@ -779,9 +779,9 @@ export function ExpensesClient({
                 size="sm"
                 onClick={() => handleSelectMonth(LATEST_MONTH_VALUE)}
                 disabled={isPending || selectedMonth === LATEST_MONTH_VALUE}
-                className="h-8 text-xs font-medium"
+                className="h-8 bg-[#14532D] text-xs font-medium text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
               >
-                🎯 งวดล่าสุด ({LATEST_MONTH_SHORT_LABEL})
+                งวดล่าสุด ({LATEST_MONTH_SHORT_LABEL})
               </Button>
 
               <Button
@@ -791,55 +791,54 @@ export function ExpensesClient({
                 onClick={() => handleSelectMonth("all")}
                 disabled={isPending}
                 className={`h-8 text-xs font-medium ${
-                  selectedMonth === "all" ? "bg-slate-900 text-white" : "bg-white text-slate-700 border-slate-300"
+                  selectedMonth === "all" ? "bg-foreground text-background" : ""
                 }`}
               >
-                🌐 รวมสะสมทุกงวด
+                สะสมทุกงวด
               </Button>
             </div>
           </div>
 
           {/* Active Period Status Bar */}
-          <div className="flex items-center justify-between border-t border-slate-200 pt-2 text-xs font-medium text-slate-700 dark:border-slate-700 dark:text-slate-300">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-2">
               <span>กำลังแสดงงวด</span>
-              <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-semibold text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+              <span className="rounded-md border border-border bg-background px-2 py-0.5 font-semibold text-foreground">
                 {currentMonthMeta.monthName}
               </span>
               {isPending && (
-                <span className="flex items-center gap-1 text-[11px] text-teal-700 font-bold animate-pulse">
+                <span className="flex items-center gap-1 text-xs font-medium text-[#14532D] dark:text-emerald-400">
                   <RefreshCw className="h-3 w-3 animate-spin" /> กำลังโหลดข้อมูล...
                 </span>
               )}
             </div>
-            <div className="text-slate-500 text-[11px]">
-              บันทึกค่าใช้จ่าย {data.opexList.length} รายการ · พนักงาน {data.payslips.length} ท่าน
+            <div className="text-xs tabular-nums">
+              ค่าใช้จ่าย {data.opexList.length} รายการ · พนักงาน {data.payslips.length} ท่าน
             </div>
           </div>
         </CardContent>
       </Card>
 
-      {/* ── Rental Income — แยกออกจากค่าใช้จ่ายโดยเจตนา (แก้บั๊ก 2026-09-02: เดิมถูกนับปนเป็น
-          "ค่าดำเนินการ" เพราะ filter เช็คชื่อ category ผิด ทำให้รายรับกลายเป็นรายจ่ายในตัวเลขรวม) ── */}
+      {/* ── Rental Income — แยกออกจากค่าใช้จ่ายโดยเจตนา ── */}
       <div
         id="rental-income"
-        className="scroll-mt-4 rounded-xl border-2 border-emerald-400 bg-emerald-50/70 dark:bg-emerald-900/20 dark:border-emerald-700 px-4 py-3 print:hidden space-y-3"
+        className="scroll-mt-16 space-y-3 rounded-xl border border-[#14532D]/30 bg-[#EEF5F0]/55 px-4 py-3.5 print:hidden dark:border-emerald-800/50 dark:bg-emerald-950/20"
       >
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="rounded-lg bg-emerald-100 dark:bg-emerald-900/40 p-2 text-emerald-700 dark:text-emerald-300">
+              <div className="sc-icon-badge-primary shrink-0">
                 <Building2 className="h-4 w-4" />
               </div>
               <div>
-                <div className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
-                  กรอกตรงนี้ — รายรับค่าเช่าห้องจากพนักงาน
+                <div className="text-sm font-semibold text-foreground">
+                  รายรับค่าเช่าห้องจากพนักงาน
                 </div>
-                <div className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80">
-                  ระบุชื่อผู้จ่ายได้ · ลงบัญชียอดเต็ม · ถ้าผู้เช่าหักภาษีไว้ กรอกช่องถูกหัก (เงินเข้าจริงน้อยกว่า แต่รายได้ไม่ลด)
+                <div className="text-xs text-muted-foreground">
+                  ระบุชื่อผู้จ่ายและภาษีหัก ณ ที่จ่ายได้ · ลงบัญชียอดเต็มแยกจากค่าใช้จ่าย
                 </div>
               </div>
             </div>
-            <div className="text-lg font-semibold tabular-nums text-emerald-700 dark:text-emerald-300 shrink-0">
+            <div className="shrink-0 text-lg font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
               +฿{data.totalRentalIncome.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
             </div>
           </div>
@@ -981,10 +980,11 @@ export function ExpensesClient({
                 <div className="text-[10px] text-emerald-800">ยอดค่าเช่า *</div>
                 <Input
                   type="number"
+                  inputMode="decimal"
                   step="any"
                   value={newRentAmount || ""}
                   onChange={(e) => setNewRentAmount(parseFloat(e.target.value) || 0)}
-                  className="h-8 text-xs font-mono"
+                  className="h-8 bg-card text-xs tabular-nums"
                 />
               </div>
               <div className="space-y-0.5">
@@ -1028,65 +1028,65 @@ export function ExpensesClient({
         </div>
 
       {/* ── Top Level Metric Summary Cards ── */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
-        <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-medium text-slate-500">ยอดขายบริการ</span>
-              <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-4">
+            <div className="min-w-0 space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">ยอดขายบริการ</span>
+              <div className="text-xl font-semibold tabular-nums text-foreground">
                 ฿{data.totalMonthlySales.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
               </div>
-              <div className="text-[10px] text-slate-400">ฐานคำนวณค่าคอมมิชชั่น</div>
+              <div className="text-[11px] text-muted-foreground">ฐานคำนวณค่าคอมมิชชั่น</div>
             </div>
-            <div className="rounded-xl bg-teal-50 p-2.5 text-teal-700">
+            <div className="sc-icon-badge-primary shrink-0">
               <Receipt className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-indigo-200 shadow-xs">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-medium text-slate-500">ค่าแรงและเงินเดือนรวม</span>
-              <div className="text-xl font-semibold tabular-nums text-indigo-700">
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-4">
+            <div className="min-w-0 space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">ค่าแรงและเงินเดือนรวม</span>
+              <div className="text-xl font-semibold tabular-nums text-foreground">
                 ฿{data.totalPayroll.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
               </div>
-              <div className="text-[10px] text-slate-400">พนักงาน {data.payslips.length} ท่าน</div>
+              <div className="text-[11px] text-muted-foreground">พนักงาน {data.payslips.length} ท่าน</div>
             </div>
-            <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-700">
+            <div className="sc-icon-badge-blue shrink-0">
               <Users className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-medium text-slate-500">ค่าดำเนินการ</span>
-              <div className="text-xl font-semibold tabular-nums text-amber-700">
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-4">
+            <div className="min-w-0 space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">ค่าดำเนินการ</span>
+              <div className="text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-400">
                 ฿{data.totalOpex.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
               </div>
-              <div className="text-[10px] text-slate-400">สาธารณูปโภค, ค่าเช่า, การตลาด, ฯลฯ</div>
+              <div className="text-[11px] text-muted-foreground">สาธารณูปโภค · ค่าเช่า · การตลาด</div>
             </div>
-            <div className="rounded-xl bg-amber-50 p-2.5 text-amber-700">
+            <div className="sc-icon-badge-amber shrink-0">
               <Building2 className="h-5 w-5" />
             </div>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
-          <CardContent className="p-4 flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-xs font-medium text-slate-500">รวมค่าใช้จ่ายทั้งหมด</span>
-              <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+        <Card className="border-border">
+          <CardContent className="flex items-start justify-between gap-3 p-4">
+            <div className="min-w-0 space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">รวมค่าใช้จ่ายทั้งหมด</span>
+              <div className="text-xl font-semibold tabular-nums text-foreground">
                 ฿{data.netExpenses.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
               </div>
-              <div className="text-[10px] text-slate-400">
+              <div className="text-[11px] text-muted-foreground">
                 เงินเดือน + ค่าดำเนินการ
-                {data.totalPartnerShare > 0 && " (รวมส่วนแบ่งหุ้นส่วนแล้ว)"}
+                {data.totalPartnerShare > 0 && " (รวมส่วนแบ่งแล้ว)"}
               </div>
             </div>
-            <div className="rounded-xl bg-slate-50 p-2.5 text-slate-700">
+            <div className="sc-icon-badge-slate shrink-0">
               <Wallet className="h-5 w-5" />
             </div>
           </CardContent>
@@ -1392,11 +1392,12 @@ export function ExpensesClient({
                         <div className="flex items-center gap-2">
                           <Input
                             type="number"
+                            inputMode="decimal"
                             value={draft.daysWorked}
                             onChange={(e) =>
                               updateStaffDraft(p.employeeName, "daysWorked", parseFloat(e.target.value) || 0)
                             }
-                            className="h-8 bg-white font-mono text-xs"
+                            className="h-9 bg-card tabular-nums text-xs"
                           />
                           <span className="text-[11px] text-slate-500 shrink-0">วัน x {p.dailyWage || 350}฿</span>
                         </div>
@@ -1406,23 +1407,25 @@ export function ExpensesClient({
                     {/* Diligence & OT */}
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <Label className="text-[11px] font-bold text-emerald-700">เบี้ยขยัน (บาท):</Label>
+                        <Label className="text-[11px] font-semibold text-[#14532D] dark:text-emerald-400">เบี้ยขยัน (บาท)</Label>
                         <Input
                           type="number"
+                          inputMode="decimal"
                           value={draft.diligence}
                           onChange={(e) =>
                             updateStaffDraft(p.employeeName, "diligence", parseFloat(e.target.value) || 0)
                           }
-                          className="h-8 font-mono text-xs border-emerald-300"
+                          className="h-9 bg-card tabular-nums text-xs"
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-[11px] font-bold text-emerald-700">ค่าล่วงเวลา OT (บาท):</Label>
+                        <Label className="text-[11px] font-semibold text-[#14532D] dark:text-emerald-400">ค่าล่วงเวลา OT (บาท)</Label>
                         <Input
                           type="number"
+                          inputMode="decimal"
                           value={draft.ot}
                           onChange={(e) => updateStaffDraft(p.employeeName, "ot", parseFloat(e.target.value) || 0)}
-                          className="h-8 font-mono text-xs border-emerald-300"
+                          className="h-9 bg-card tabular-nums text-xs"
                         />
                       </div>
                     </div>
@@ -1595,7 +1598,7 @@ export function ExpensesClient({
               <Button
                 size="sm"
                 onClick={() => setShowAddExpenseModal(true)}
-                className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs gap-1.5 h-8 shadow-xs"
+                className="h-8 gap-1.5 rounded-lg bg-[#14532D] text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
               >
                 <Plus className="h-3.5 w-3.5" /> บันทึกค่าใช้จ่ายใหม่
               </Button>
@@ -1603,44 +1606,96 @@ export function ExpensesClient({
           </CardHeader>
 
           <CardContent className="p-0">
-            <div className="max-h-[500px] overflow-y-auto">
+            {/* Mobile Card View (< sm) */}
+            <div className="divide-y divide-border sm:hidden">
+              {filteredOpexList.map((item) => {
+                const catKey = classifyExpenseCategory(item.category, item.name);
+                const catMeta = EXPENSE_CATEGORIES[catKey] || EXPENSE_CATEGORIES.admin_general;
+                return (
+                  <div key={item.id} className="space-y-2 p-3.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${catMeta.colorClass.badge}`}>
+                            <span>{catMeta.icon}</span> {catMeta.shortLabel}
+                          </span>
+                          <span className="text-[11px] tabular-nums text-muted-foreground">{item.month}</span>
+                        </div>
+                        <div className="text-sm font-semibold text-foreground">{item.name}</div>
+                        {item.whtAmount ? (
+                          <div className="text-[11px] text-rose-700 dark:text-rose-400">
+                            หัก ณ ที่จ่าย {item.whtRate}% ฿{item.whtAmount.toLocaleString()}
+                            {item.payeeName ? ` · ${item.payeeName}` : ""} · โอนสุทธิ ฿{item.netPayment?.toLocaleString()}
+                          </div>
+                        ) : null}
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="text-sm font-semibold tabular-nums text-foreground">
+                          ฿{item.amount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">{item.payMethod}</div>
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleDeleteExpense(item.id, item.name)}
+                        className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> ลบ
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+              {filteredOpexList.length === 0 && (
+                <div className="px-4 py-10 text-center text-xs text-muted-foreground">
+                  ไม่พบรายการค่าใช้จ่ายในงวดนี้
+                </div>
+              )}
+            </div>
+
+            {/* Desktop Table View (>= sm) */}
+            <div className="hidden max-h-[500px] overflow-y-auto sm:block">
               <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-slate-100 text-slate-700 font-bold border-b border-slate-200 z-10">
+                <thead className="sticky top-0 z-10 border-b border-border bg-muted/80 backdrop-blur-xs font-semibold text-muted-foreground">
                   <tr>
                     <th className="px-4 py-2.5 text-left">งวดเดือน</th>
-                    <th className="px-3 py-2.5 text-left">หมวดหมู่มาตรฐาน</th>
+                    <th className="px-3 py-2.5 text-left">หมวดหมู่</th>
                     <th className="px-3 py-2.5 text-left">ชื่อรายการค่าใช้จ่าย</th>
                     <th className="px-3 py-2.5 text-left">ช่องทางชำระ</th>
                     <th className="px-4 py-2.5 text-right">จำนวนเงิน (บาท)</th>
                     <th className="px-3 py-2.5 text-center">จัดการ</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
+                <tbody className="divide-y divide-border">
                   {filteredOpexList.map((item) => {
                     const catKey = classifyExpenseCategory(item.category, item.name);
                     const catMeta = EXPENSE_CATEGORIES[catKey] || EXPENSE_CATEGORIES.admin_general;
 
                     return (
-                      <tr key={item.id} className="hover:bg-slate-50/80">
-                        <td className="px-4 py-2.5 font-mono text-slate-600">{item.month}</td>
+                      <tr key={item.id} className="transition-colors hover:bg-muted/40">
+                        <td className="px-4 py-2.5 tabular-nums text-muted-foreground">{item.month}</td>
                         <td className="px-3 py-2.5">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold border ${catMeta.colorClass.badge}`}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${catMeta.colorClass.badge}`}
                           >
                             <span>{catMeta.icon}</span> {catMeta.shortLabel}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 font-bold text-slate-900 dark:text-slate-100">
+                        <td className="px-3 py-2.5 font-semibold text-foreground">
                           {item.name}
                           {item.whtAmount ? (
-                            <div className="text-[10px] font-medium text-rose-700">
+                            <div className="text-[11px] font-medium text-rose-700 dark:text-rose-400">
                               หัก ณ ที่จ่าย {item.whtRate}% ฿{item.whtAmount.toLocaleString()}
                               {item.payeeName ? ` · ${item.payeeName}` : ""} · โอนสุทธิ ฿{item.netPayment?.toLocaleString()}
                             </div>
                           ) : null}
                         </td>
-                        <td className="px-3 py-2.5 text-slate-600">{item.payMethod}</td>
-                        <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-950">
+                        <td className="px-3 py-2.5 text-muted-foreground">{item.payMethod}</td>
+                        <td className="px-4 py-2.5 text-right font-semibold tabular-nums text-foreground">
                           ฿{item.amount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                         </td>
                         <td className="px-3 py-2.5 text-center">
@@ -1649,7 +1704,7 @@ export function ExpensesClient({
                             variant="ghost"
                             size="sm"
                             onClick={() => handleDeleteExpense(item.id, item.name)}
-                            className="h-7 w-7 p-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                            className="h-8 w-8 p-0 text-muted-foreground hover:bg-rose-50 hover:text-rose-600"
                             title="ลบรายการค่าใช้จ่าย"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1661,7 +1716,7 @@ export function ExpensesClient({
 
                   {filteredOpexList.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                      <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
                         ไม่พบรายการค่าใช้จ่ายในงวดนี้
                       </td>
                     </tr>

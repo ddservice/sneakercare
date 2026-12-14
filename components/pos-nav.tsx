@@ -1,11 +1,11 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Calendar, Footprints } from "lucide-react";
+import { Calendar, Sparkles } from "lucide-react";
 import { UnderlineNav } from "@/components/underline-nav";
 
 const ITEMS = [
-  { id: "/pos", label: "รับงาน", href: "/pos", icon: Footprints },
+  { id: "/pos", label: "รับงานบริการ", href: "/pos", icon: Sparkles },
   { id: "/pos/daily-entry", label: "ยอดสรุปรายวัน", href: "/pos/daily-entry", icon: Calendar },
 ] as const;
 

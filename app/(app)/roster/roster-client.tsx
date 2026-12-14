@@ -289,6 +289,11 @@ export function RosterClient({
   const [isCustomModalOpen, setIsCustomModalOpen] = useState<boolean>(false);
   const [workersPerDay, setWorkersPerDay] = useState(() => Math.max(1, initialStaff.length - 1));
   const [generating, setGenerating] = useState(false);
+  const [mobileScope, setMobileScope] = useState<"upcoming" | "month">("upcoming");
+  const todayStr = useMemo(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  }, []);
 
   const holidays = useMemo(
     () => thaiPublicHolidaysRange(currentYear - 1, currentYear + 1),
@@ -596,7 +601,7 @@ export function RosterClient({
       "หมายเหตุวันหยุดแรงงาน": d.holiday || "",
     }));
 
-    const fileName = `DD-Management_Roster_${MONTH_NAMES_THAI[currentMonth]}_${currentYear + 543}.xlsx`;
+    const fileName = `DD-Care-Studio_Roster_${MONTH_NAMES_THAI[currentMonth]}_${currentYear + 543}.xlsx`;
     downloadJsonWorkbook(fileName, [
       { name: "สรุปพนักงานและเงินเดือน", rows: staffSummaryData },
       { name: `ตารางกะ_${MONTH_NAMES_THAI[currentMonth]}`, rows: dailyScheduleData },
@@ -653,12 +658,12 @@ export function RosterClient({
       />
 
       {/* ── Shift Preset Selector Bar (Hidden on Print) ── */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs print:hidden space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-teal-700" />
-            <span className="text-sm font-bold text-slate-900">รูปแบบเวลาเข้า-ออกงาน (Shift Timing):</span>
-            <Badge variant="outline" className="text-xs font-mono font-semibold text-teal-800 bg-teal-50 border-teal-200">
+      <div className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-[0_1px_2px_rgba(28,25,23,0.04)] print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Clock className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+            <span className="text-sm font-semibold text-foreground">รูปแบบเวลาเข้า-ออกงาน</span>
+            <Badge variant="outline" className="border-[#D5E6DA] bg-[#EEF5F0] text-xs font-medium tabular-nums text-[#14532D] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
               ร้านเปิด {shopHoursLabel} น.
             </Badge>
           </div>
@@ -666,28 +671,28 @@ export function RosterClient({
             variant="outline"
             size="sm"
             onClick={() => setIsCustomModalOpen(true)}
-            className="h-7 text-xs text-slate-600 font-semibold hover:text-teal-700"
+            className="h-8 text-xs font-medium"
           >
-            ⚙️ กำหนดเวลาเอง
+            กำหนดเวลาเอง
           </Button>
         </div>
 
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <button
             type="button"
             onClick={() => setSelectedPresetId("branch")}
-            className={`flex flex-col text-left rounded-xl p-3 border transition-all ${
+            className={`flex flex-col rounded-xl border p-3 text-left transition-colors ${
               selectedPresetId === "branch"
-                ? "bg-teal-50/70 border-teal-500 ring-2 ring-teal-500/20 shadow-2xs"
-                : "bg-slate-50/50 border-slate-200 hover:bg-slate-100/70 hover:border-slate-300"
+                ? "border-[#14532D] bg-[#EEF5F0]/70 ring-1 ring-[#14532D]/20 dark:border-emerald-500 dark:bg-emerald-950/40"
+                : "border-border bg-background hover:bg-muted/60"
             }`}
           >
-            <span className={`text-xs font-bold ${selectedPresetId === "branch" ? "text-teal-900" : "text-slate-800"}`}>
+            <span className={`text-xs font-semibold ${selectedPresetId === "branch" ? "text-[#14532D] dark:text-emerald-300" : "text-foreground"}`}>
               ตามเวลาสาขานี้{shopHours.branchName ? ` (${shopHours.branchName})` : ""}
             </span>
-            <div className="mt-1.5 text-[11px] font-medium text-slate-600 flex flex-wrap items-center gap-2">
-              <span className="text-emerald-700 font-bold">เช้า {branchShifts.morning}</span>
-              <span className="text-indigo-800 font-bold">สาย {branchShifts.late}</span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium tabular-nums text-muted-foreground">
+              <span className="text-[#14532D] dark:text-emerald-400">เช้า {branchShifts.morning}</span>
+              <span className="text-sky-700 dark:text-sky-400">สาย {branchShifts.late}</span>
             </div>
           </button>
           {SHIFT_PRESETS.map((preset) => {
@@ -697,24 +702,24 @@ export function RosterClient({
                 key={preset.id}
                 type="button"
                 onClick={() => setSelectedPresetId(preset.id)}
-                className={`flex flex-col text-left rounded-xl p-3 border transition-all ${
+                className={`flex flex-col rounded-xl border p-3 text-left transition-colors ${
                   isSelected
-                    ? "bg-teal-50/70 border-teal-500 ring-2 ring-teal-500/20 shadow-2xs"
-                    : "bg-slate-50/50 border-slate-200 hover:bg-slate-100/70 hover:border-slate-300"
+                    ? "border-[#14532D] bg-[#EEF5F0]/70 ring-1 ring-[#14532D]/20 dark:border-emerald-500 dark:bg-emerald-950/40"
+                    : "border-border bg-background hover:bg-muted/60"
                 }`}
               >
-                <div className="flex items-center justify-between w-full">
-                  <span className={`text-xs font-bold ${isSelected ? "text-teal-900" : "text-slate-800"}`}>
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className={`text-xs font-semibold ${isSelected ? "text-[#14532D] dark:text-emerald-300" : "text-foreground"}`}>
                     {preset.name}
                   </span>
                   {isSelected && (
-                    <span className="flex h-2 w-2 rounded-full bg-teal-600" />
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-[#14532D] dark:bg-emerald-400" />
                   )}
                 </div>
-                <div className="mt-1.5 text-[11px] font-medium text-slate-600 flex items-center gap-2">
-                  <span className="text-emerald-700 font-bold">เช้า {preset.morningTime}</span>
-                  <span className="text-slate-300">|</span>
-                  <span className="text-indigo-800 font-bold">สาย {preset.lateTime}</span>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] font-medium tabular-nums text-muted-foreground">
+                  <span className="text-[#14532D] dark:text-emerald-400">เช้า {preset.morningTime}</span>
+                  <span>·</span>
+                  <span className="text-sky-700 dark:text-sky-400">สาย {preset.lateTime}</span>
                 </div>
               </button>
             );
@@ -724,24 +729,25 @@ export function RosterClient({
 
       {/* ── Employee Shift Rules Summary Cards ── */}
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <h3 className="text-sm font-semibold text-slate-900">พนักงาน ({staff.length} คน)</h3>
+        <h3 className="text-sm font-semibold text-foreground">พนักงาน ({staff.length} คน)</h3>
         <div className="flex flex-wrap items-center gap-2">
           {canGenerate && staff.length > 0 && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1">
-              <label className="text-[11px] text-slate-500 whitespace-nowrap">คนอยู่ร้าน/วัน</label>
+            <div className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1">
+              <label className="whitespace-nowrap text-xs text-muted-foreground">คนอยู่ร้าน/วัน</label>
               <input
                 type="number"
+                inputMode="numeric"
                 min={1}
                 max={Math.max(1, staff.length)}
                 value={workersPerDay}
                 onChange={(e) => setWorkersPerDay(Math.max(1, Number(e.target.value) || 1))}
-                className="h-7 w-12 rounded border border-slate-200 px-1 text-center text-xs"
+                className="h-7 w-12 rounded-md border border-border bg-background px-1 text-center text-xs tabular-nums"
               />
               <Button
                 size="sm"
                 disabled={generating}
                 onClick={handleAutoGenerate}
-                className="h-7 text-[11px]"
+                className="h-7 bg-[#14532D] text-xs text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
               >
                 {generating ? "กำลังจัด..." : "จัดเวรอัตโนมัติ"}
               </Button>
@@ -751,71 +757,72 @@ export function RosterClient({
             variant="outline"
             size="sm"
             onClick={() => setIsStaffSettingsOpen(true)}
-            className="h-7 text-xs font-semibold text-slate-600 hover:text-teal-700"
+            className="h-8 text-xs font-medium"
           >
             ตั้งค่ากะ/วันหยุด
           </Button>
         </div>
       </div>
       {staff.length === 0 && (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500 print:hidden">
+        <div className="rounded-xl border border-dashed border-border bg-muted/40 p-6 text-center text-xs text-muted-foreground print:hidden">
           ยังไม่มีพนักงานในระบบ — เพิ่มพนักงานได้ที่หน้า{" "}
-          <a href="/expenses" className="font-bold text-teal-700 underline">
+          <a href="/expenses" className="font-semibold text-[#14532D] underline dark:text-emerald-400">
             /expenses
           </a>{" "}
           ก่อน แล้วกลับมาตั้งค่ากะที่นี่
         </div>
       )}
-      <div className="grid gap-4 md:grid-cols-3 print:hidden">
+      <div className="grid gap-3.5 md:grid-cols-3 print:hidden">
         {staff.map((emp) => {
           const isDaily = emp.employmentType === "probation_daily";
           const workDays = monthlyStats.workDaysByEmployee[emp.nickname] ?? 0;
           const s = monthlyStats.dailyStatsByEmployee[emp.nickname];
           const pairBonus = Math.round((s?.totalPairs ?? 0) * emp.bonusPerPair);
           return (
-            <Card key={emp.id} className="border-slate-200 shadow-2xs overflow-hidden">
-              <CardHeader className="p-4 bg-slate-50 border-b border-slate-100">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                    <Users className="h-4 w-4 text-teal-700" />
+            <Card key={emp.id} className="overflow-hidden border-border">
+              <CardHeader className="border-b border-border bg-muted/40 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <Users className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
                     {emp.nickname}
                   </CardTitle>
                   <Badge
+                    variant="outline"
                     className={
                       !isDaily
-                        ? "bg-emerald-500 text-white font-semibold text-[10px]"
-                        : "bg-amber-500 text-slate-950 font-bold text-[10px]"
+                        ? "border-[#D5E6DA] bg-[#EEF5F0] text-[11px] font-medium text-[#14532D] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        : "border-amber-300 bg-amber-50 text-[11px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
                     }
                   >
-                    {!isDaily ? "พนักงานประจำ" : `ทดลองงาน ${emp.wage.toLocaleString()}฿/วัน`}
+                    {!isDaily ? "พนักงานประจำ" : `ทดลองงาน ฿${emp.wage.toLocaleString()}/วัน`}
                   </Badge>
                 </div>
-                <CardDescription className="text-xs text-slate-500">{emp.name} · {emp.position}</CardDescription>
+                <CardDescription className="text-xs text-muted-foreground">{emp.name} · {emp.position}</CardDescription>
               </CardHeader>
-              <CardContent className="p-4 space-y-2 text-xs">
-                <div className="flex justify-between items-center py-1 border-b border-slate-100">
-                  <span className="text-slate-500">วันหยุดประจำตัว:</span>
-                  <span className="font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md">
-                    {emp.defaultDayOff !== null ? `❌ หยุด${DAY_NAMES_THAI[emp.defaultDayOff]}` : "ยังไม่ได้ตั้งค่า"}
+              <CardContent className="space-y-2 p-4 text-xs">
+                <div className="flex items-center justify-between border-b border-border py-1">
+                  <span className="text-muted-foreground">วันหยุดประจำ</span>
+                  <span className="rounded-md bg-rose-50 px-2 py-0.5 font-semibold text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                    {emp.defaultDayOff !== null ? `หยุด${DAY_NAMES_THAI[emp.defaultDayOff]}` : "ยังไม่ได้ตั้งค่า"}
                   </span>
                 </div>
-                <div className="flex justify-between items-center py-1">
-                  <span className="text-slate-500">วันทำงานเดือนนี้:</span>
-                  <span className="font-semibold text-slate-700">{workDays} วัน</span>
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-muted-foreground">วันทำงานเดือนนี้</span>
+                  <span className="font-semibold tabular-nums text-foreground">{workDays} วัน</span>
                 </div>
                 {isDaily && (
-                  <div className="rounded-lg bg-amber-50 p-2 border border-amber-200/80 text-[11px] text-amber-900 font-medium">
-                    💡 เดือนนี้ทำงาน {workDays} วัน = ประมาณการค่าจ้าง ฿{(workDays * emp.wage).toLocaleString()} บาท
+                  <div className="rounded-lg border border-amber-200/80 bg-amber-50/70 p-2 text-[11px] font-medium text-amber-900 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-200">
+                    เดือนนี้ทำงาน {workDays} วัน ≈ ประมาณการค่าจ้าง ฿{(workDays * emp.wage).toLocaleString()}
                   </div>
                 )}
                 {s && (s.absentDays > 0 || s.leaveDays > 0 || s.lateDays > 0) && (
-                  <div className="rounded-lg bg-rose-50 p-2 border border-rose-200/80 text-[11px] text-rose-900 font-medium">
-                    📋 ขาด {s.absentDays} · ลา {s.leaveDays} · มาสาย {s.lateDays} ครั้ง (จากบันทึกจริง)
+                  <div className="rounded-lg border border-rose-200/80 bg-rose-50/70 p-2 text-[11px] font-medium text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-200">
+                    ขาด {s.absentDays} · ลา {s.leaveDays} · มาสาย {s.lateDays} ครั้ง (จากบันทึกจริง)
                   </div>
                 )}
                 {emp.bonusPerPair > 0 && (
-                  <div className="rounded-lg bg-teal-50 p-2 border border-teal-200/80 text-[11px] text-teal-900 font-medium">
-                    👟 ทำแล้ว {s?.totalPairs ?? 0} คู่ × {emp.bonusPerPair}฿ = โบนัส ฿{pairBonus.toLocaleString()}
+                  <div className="rounded-lg border border-[#D5E6DA] bg-[#EEF5F0]/70 p-2 text-[11px] font-medium text-[#14532D] dark:border-emerald-800/50 dark:bg-emerald-950/30 dark:text-emerald-300">
+                    ทำแล้ว {s?.totalPairs ?? 0} ชิ้น × ฿{emp.bonusPerPair} = โบนัส ฿{pairBonus.toLocaleString()}
                   </div>
                 )}
               </CardContent>
@@ -825,43 +832,43 @@ export function RosterClient({
       </div>
 
       {/* ── Month Selector & Calendar Header ── */}
-      <Card className="printable-area border-slate-200 shadow-sm">
-        <CardHeader className="p-4 bg-slate-50 border-b border-slate-200">
+      <Card className="printable-area border-border">
+        <CardHeader className="border-b border-border bg-muted/40 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-teal-800 p-2 text-white">
+              <div className="rounded-xl bg-[#14532D] p-2 text-white dark:bg-emerald-600">
                 <Clock className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                <h3 className="text-base font-semibold text-foreground">
                   ตารางงานประจำเดือน {MONTH_NAMES_THAI[currentMonth]} {currentYear + 543}
                 </h3>
-                <p className="text-xs text-slate-500">
-                  [กะเช้า: {currentShiftTimes.morning} น.] · [กะสาย: {currentShiftTimes.late} น.] (ร้านเปิด {shopHoursLabel} น.)
+                <p className="text-xs text-muted-foreground">
+                  กะเช้า {currentShiftTimes.morning} น. · กะสาย {currentShiftTimes.late} น. (ร้านเปิด {shopHoursLabel} น.)
                 </p>
               </div>
             </div>
 
             {/* Prev / Next Month Controls (Hidden on Print) */}
-            <div className="flex items-center gap-2 print:hidden">
+            <div className="flex items-center gap-1.5 print:hidden">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handlePrevMonth}
-                className="h-8 gap-1 text-xs font-semibold"
+                className="h-8 gap-1 text-xs font-medium"
               >
-                <ChevronLeft className="h-4 w-4" /> เดือนก่อนหน้า
+                <ChevronLeft className="h-4 w-4" /> ก่อนหน้า
               </Button>
-              <div className="rounded-lg bg-white px-3 py-1.5 text-xs font-bold border border-slate-200 font-mono">
+              <div className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold tabular-nums text-foreground">
                 {MONTH_NAMES_THAI[currentMonth]} {currentYear + 543}
               </div>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleNextMonth}
-                className="h-8 gap-1 text-xs font-semibold"
+                className="h-8 gap-1 text-xs font-medium"
               >
-                เดือนถัดไป <ChevronRight className="h-4 w-4" />
+                ถัดไป <ChevronRight className="h-4 w-4" />
               </Button>
             </div>
           </div>
@@ -982,59 +989,141 @@ export function RosterClient({
           </div>
           </div>
 
-          <div className="space-y-2 print:hidden sm:hidden">
-            {calendarDays
-              .filter((day): day is NonNullable<typeof day> => day !== null)
-              .map((day) => (
-                <button
-                  key={day.dateStr}
-                  type="button"
-                  onClick={() => setSelectedDayDetail(day)}
-                  className={`w-full rounded-xl border p-3 text-left text-xs space-y-1 ${
-                    day.holiday
-                      ? "border-rose-300 bg-rose-50"
-                      : day.isCustomized
-                      ? "border-teal-300 bg-teal-50"
-                      : "border-slate-200 bg-white"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-slate-900">
-                      {day.dayNum} {DAY_NAMES_THAI[day.dayOfWeek]}
-                    </span>
-                    {day.holiday ? (
-                      <span className="text-[10px] font-semibold text-rose-700">{day.holiday}</span>
-                    ) : null}
+          <div className="space-y-3 print:hidden sm:hidden">
+            {(() => {
+              const allMonthDays = calendarDays.filter(
+                (day): day is NonNullable<typeof day> => day !== null
+              );
+              const todayIdx = allMonthDays.findIndex((d) => d.dateStr === todayStr);
+              const upcomingDays =
+                todayIdx >= 0 ? allMonthDays.slice(todayIdx, todayIdx + 7) : [];
+              const canFilterUpcoming = upcomingDays.length > 0;
+              const visibleMobileDays =
+                canFilterUpcoming && mobileScope === "upcoming"
+                  ? upcomingDays
+                  : allMonthDays;
+
+              return (
+                <>
+                  {canFilterUpcoming && (
+                    <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-muted p-1">
+                      <button
+                        type="button"
+                        onClick={() => setMobileScope("upcoming")}
+                        className={`h-8 rounded-lg text-xs font-semibold transition-colors ${
+                          mobileScope === "upcoming"
+                            ? "bg-card text-foreground shadow-2xs"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        วันนี้ &amp; 7 วันข้างหน้า
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMobileScope("month")}
+                        className={`h-8 rounded-lg text-xs font-semibold transition-colors ${
+                          mobileScope === "month"
+                            ? "bg-card text-foreground shadow-2xs"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        ทั้งเดือน ({allMonthDays.length} วัน)
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    {visibleMobileDays.map((day) => {
+                      const isToday = day.dateStr === todayStr;
+                      return (
+                        <button
+                          key={day.dateStr}
+                          type="button"
+                          onClick={() => setSelectedDayDetail(day)}
+                          className={`w-full space-y-1.5 rounded-xl border p-3.5 text-left text-xs transition-colors ${
+                            isToday
+                              ? "border-[#14532D] bg-[#EEF5F0]/70 ring-1 ring-[#14532D]/20 dark:border-emerald-500 dark:bg-emerald-950/35"
+                              : day.holiday
+                                ? "border-rose-300 bg-rose-50/70 dark:border-rose-900 dark:bg-rose-950/30"
+                                : day.isCustomized
+                                  ? "border-[#14532D]/40 bg-card"
+                                  : "border-border bg-card"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                              <span className="tabular-nums">{day.dayNum}</span>
+                              <span>{DAY_NAMES_THAI[day.dayOfWeek]}</span>
+                              {isToday && (
+                                <span className="rounded-full bg-[#14532D] px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-emerald-500 dark:text-[#0C1610]">
+                                  วันนี้
+                                </span>
+                              )}
+                              {day.isCustomized && (
+                                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  ปรับแล้ว
+                                </span>
+                              )}
+                            </span>
+                            {day.holiday ? (
+                              <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                                {day.holiday}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="grid grid-cols-1 gap-1 pt-0.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-muted-foreground">กะเช้า ({currentShiftTimes.morning.split(" - ")[0]})</span>
+                              <span className="font-medium text-[#14532D] dark:text-emerald-400">
+                                {day.morning.join(", ") || "—"}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-muted-foreground">กะสาย ({currentShiftTimes.late.split(" - ")[0]})</span>
+                              <span className="font-medium text-sky-700 dark:text-sky-400">
+                                {day.late.join(", ") || "—"}
+                              </span>
+                            </div>
+                            {day.off.length > 0 && (
+                              <div className="flex items-center justify-between gap-2 border-t border-border/70 pt-1">
+                                <span className="text-muted-foreground">หยุด</span>
+                                <span className="font-medium text-rose-600 dark:text-rose-400">
+                                  {day.off.join(", ")}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div className="text-emerald-700">เช้า: {day.morning.join(", ") || "—"}</div>
-                  <div className="text-indigo-800">สาย: {day.late.join(", ") || "—"}</div>
-                  <div className="text-slate-500">หยุด: {day.off.join(", ") || "—"}</div>
-                </button>
-              ))}
+                </>
+              );
+            })()}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-2 border-t border-slate-100 print:hidden">
-            <span className="flex items-center gap-1.5">
-              💡 <strong>วิธีใช้งาน:</strong> สามารถคลิกที่วันใดก็ได้บนปฏิทิน เพื่อสลับกะหรือเปลี่ยนวันหยุดพนักงานได้ทันที
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-xs text-muted-foreground print:hidden">
+            <span>
+              <strong>วิธีใช้งาน:</strong> แตะที่วันใดก็ได้เพื่อสลับกะ ปรับวันหยุด หรือบันทึกขาด/ลา/สาย
             </span>
             <Button
               variant="ghost"
               size="sm"
               onClick={resetMonthOverrides}
-              className="h-6 text-[11px] text-slate-400 hover:text-rose-600 font-medium"
+              className="h-7 text-xs font-medium text-muted-foreground hover:text-rose-600"
             >
-              🔄 รีเซ็ตตารางเดือนนี้เป็นค่ามาตรฐาน
+              รีเซ็ตตารางเดือนนี้เป็นค่ามาตรฐาน
             </Button>
           </div>
         </CardContent>
       </Card>
 
       {/* ── Thai Labor Law & Shop Notice Footer ── */}
-      <div className="rounded-2xl bg-teal-900 p-6 text-white space-y-3 print:bg-white print:text-slate-900 print:border print:border-slate-300">
-        <div className="flex items-center gap-2 text-teal-300 font-bold text-sm">
-          <Info className="h-4 w-4" /> หมายเหตุและแนวทางปฏิบัติตามกฎหมายแรงงานไทย (DD-Management Shop Policy)
+      <div className="space-y-2.5 rounded-xl border border-[#14532D]/20 bg-[#14532D] p-5 text-[#F7F6F2] dark:border-emerald-900/60 dark:bg-[#13291E] print:border print:border-slate-300 print:bg-white print:text-slate-900">
+        <div className="flex items-center gap-2 text-sm font-semibold text-emerald-200 print:text-slate-900">
+          <Info className="h-4 w-4" /> หมายเหตุและแนวทางปฏิบัติตามกฎหมายแรงงานไทย (DD Care Studio Shop Policy)
         </div>
-        <ul className="text-xs text-teal-100 space-y-1.5 list-disc list-inside print:text-slate-700">
+        <ul className="list-inside list-disc space-y-1.5 text-xs text-white/85 print:text-slate-700">
           <li>
             <strong>เวลาทำการร้าน:</strong> {shopHoursLabel} น.{shopHours.branchName ? ` (สาขา ${shopHours.branchName})` : ""} โดยจัดกะทำงาน 2 กะ (เช้า {currentShiftTimes.morning} น. และ สาย {currentShiftTimes.late} น.) ชั่วโมงทำงานมาตรฐาน 8 ชั่วโมง/วัน (พัก 1 ชั่วโมง)
           </li>

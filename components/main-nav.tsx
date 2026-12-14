@@ -133,10 +133,10 @@ function NavGroupMenu({
         aria-haspopup="menu"
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] font-medium leading-5 transition-colors xl:px-3 xl:text-sm",
+          "inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-medium leading-5 transition-colors xl:px-3 xl:text-sm",
           childActive || open
-            ? "bg-teal-50 text-teal-800 dark:bg-teal-950/50 dark:text-teal-200"
-            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+            ? "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/60 dark:text-emerald-300"
+            : "text-muted-foreground hover:bg-muted hover:text-foreground"
         )}
       >
         {group.label}
@@ -150,7 +150,7 @@ function NavGroupMenu({
       {open ? (
         <div
           role="menu"
-          className="absolute left-0 top-full z-50 mt-1 min-w-44 rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900"
+          className="absolute left-0 top-full z-50 mt-1.5 min-w-48 rounded-xl border border-border bg-popover py-1.5 shadow-lg"
         >
           {group.items.map((item) => (
             <NavItem
@@ -194,16 +194,16 @@ export function NavItem({
         onClick={onNavClick}
         className={cn(
           "flex items-center gap-3 text-sm font-medium transition-colors",
-          variant === "menu" ? "rounded-none px-3 py-2" : "rounded-xl px-3 py-2.5",
+          variant === "menu" ? "mx-1.5 rounded-lg px-2.5 py-2" : "rounded-xl px-3 py-2.5",
           isActive
-            ? "bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-200"
-            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            ? "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/60 dark:text-emerald-300"
+            : "text-muted-foreground hover:bg-muted hover:text-foreground"
         )}
       >
         <Icon
           className={cn(
             "h-4 w-4 shrink-0",
-            isActive ? "text-teal-700 dark:text-teal-300" : "text-slate-400 dark:text-slate-500"
+            isActive ? "text-[#14532D] dark:text-emerald-300" : "text-muted-foreground/75"
           )}
         />
         <span className="flex-1 leading-5">{label}</span>
@@ -222,10 +222,10 @@ export function NavItem({
       prefetch
       onClick={onNavClick}
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[13px] font-medium leading-5 transition-colors xl:px-3 xl:text-sm",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-medium leading-5 transition-colors xl:px-3 xl:text-sm",
         isActive
-          ? "bg-teal-50 text-teal-800 dark:bg-teal-950/50 dark:text-teal-200"
-          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+          ? "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/60 dark:text-emerald-300"
+          : "text-muted-foreground hover:bg-muted hover:text-foreground"
       )}
     >
       <span>{label}</span>

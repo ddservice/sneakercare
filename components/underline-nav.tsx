@@ -28,7 +28,7 @@ export function UnderlineNav({
     <nav
       aria-label={ariaLabel}
       className={cn(
-        "flex gap-1 overflow-x-auto border-b border-slate-200 pb-px scrollbar-none dark:border-slate-800",
+        "flex gap-1 overflow-x-auto border-b border-border pb-px scrollbar-none",
         className
       )}
     >
@@ -38,8 +38,8 @@ export function UnderlineNav({
         const classNameInner = cn(
           "inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
           active
-            ? "border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-300"
-            : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+            ? "border-[#14532D] text-[#14532D] dark:border-emerald-400 dark:text-emerald-300"
+            : "border-transparent text-muted-foreground hover:text-foreground"
         );
         const body = (
           <>

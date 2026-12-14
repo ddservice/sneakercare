@@ -1,12 +1,14 @@
 {
-  "name": "Sneaker Care — ระบบบริหารจัดการ",
-  "short_name": "SneakerCare",
-  "description": "ระบบบริหารจัดการร้านซักรองเท้าและควบคุมคลังสินค้าอัจฉริยะ",
+  "id": "/",
+  "name": "DD Care Studio — ระบบบริหารงานดูแลรองเท้า กระเป๋า หมวก และแบรนด์เนม",
+  "short_name": "DD Care Studio",
+  "description": "ระบบบริหารจัดการงานบริการ สปา ซ่อมแซม บัญชี และคลังสินค้าครบวงจร",
   "start_url": "/dashboard",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#090d16",
-  "theme_color": "#0f766e",
+  "background_color": "#F7F6F2",
+  "theme_color": "#14532D",
   "lang": "th",
   "icons": [
     {
@@ -22,6 +24,25 @@
       "purpose": "any maskable"
     }
   ],
-  "screenshots": [],
+  "shortcuts": [
+    {
+      "name": "รับงานบริการ",
+      "short_name": "รับงาน",
+      "url": "/pos",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "ยอดขายรายวัน",
+      "short_name": "ยอดรายวัน",
+      "url": "/pos/daily-entry",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "คลังสินค้า",
+      "short_name": "คลัง",
+      "url": "/inventory",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
   "categories": ["business", "productivity"]
 }

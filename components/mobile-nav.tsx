@@ -4,8 +4,10 @@ import { useState, useEffect, useCallback } from "react";
 import { useIsMounted } from "@/lib/use-is-mounted";
 import { createPortal } from "react-dom";
 import { usePathname } from "next/navigation";
-import { Menu, X, Footprints } from "lucide-react";
+import { Menu, X } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 import { NavItem } from "@/components/main-nav";
+import { PwaInstallCard } from "@/components/pwa-install-card";
 import { navGroupsFor } from "@/lib/nav-groups";
 import type { AppModule } from "@/lib/permissions";
 
@@ -25,7 +27,7 @@ interface MobileNavProps {
 export function MobileNav({
   items,
   alerts = {},
-  brandName = "DD-Management",
+  brandName = "DD Care Studio",
   roleBadge,
   displayName,
   branchPicker,
@@ -88,25 +90,23 @@ export function MobileNav({
             role="dialog"
             aria-modal="true"
             aria-label="เมนูหลัก"
-            className={`fixed inset-y-0 left-0 z-50 flex w-[min(18rem,100%)] max-w-full flex-col bg-white dark:bg-slate-900 shadow-2xl border-r border-slate-200 dark:border-slate-800 transition-transform duration-300 ease-in-out lg:hidden ${
+            className={`fixed inset-y-0 left-0 z-50 flex w-[min(19rem,88vw)] max-w-full flex-col bg-card shadow-2xl border-r border-border transition-transform duration-300 ease-in-out lg:hidden ${
               open ? "translate-x-0" : "-translate-x-full"
             }`}
-            style={{ paddingTop: "env(safe-area-inset-top)" }}
+            style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
           >
             {/* Drawer header */}
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-4 py-3.5">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white">
-                  <Footprints className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
+            <div className="flex items-center justify-between border-b border-border px-4 py-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <BrandMark size="md" />
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-foreground leading-tight">
                     {brandName}
                   </div>
                   {(roleBadge || displayName) && (
-                    <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+                    <div className="truncate text-[11px] text-muted-foreground mt-0.5">
                       {roleBadge && (
-                        <span className="font-semibold text-teal-700 dark:text-teal-400">{roleBadge}</span>
+                        <span className="font-semibold text-[#14532D] dark:text-emerald-400">{roleBadge}</span>
                       )}
                       {roleBadge && displayName && <span className="mx-1">·</span>}
                       {displayName}
@@ -118,15 +118,15 @@ export function MobileNav({
                 type="button"
                 onClick={close}
                 aria-label="ปิดเมนู"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {branchPicker ? (
-              <div className="border-b border-slate-100 px-3 py-3 dark:border-slate-800">
-                <p className="mb-2 px-1 text-[11px] font-medium text-slate-400">สาขาที่กำลังดู</p>
+              <div className="border-b border-border px-3 py-3">
+                <p className="mb-2 px-1 text-[11px] font-medium text-muted-foreground">สาขาที่กำลังดู</p>
                 {branchPicker}
               </div>
             ) : null}
@@ -154,6 +154,8 @@ export function MobileNav({
                 </div>
               ))}
             </nav>
+
+            <PwaInstallCard />
           </aside>
         </>,
         document.body
@@ -168,7 +170,7 @@ export function MobileNav({
         onClick={() => setOpen(true)}
         aria-label="เปิดเมนู"
         aria-expanded={open}
-        className="lg:hidden flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-sm"
+        className="lg:hidden flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-background text-foreground hover:bg-muted transition-colors"
       >
         <Menu className="h-5 w-5" />
       </button>

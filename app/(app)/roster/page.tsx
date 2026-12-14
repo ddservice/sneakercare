@@ -4,8 +4,8 @@ import { canWrite } from "@/lib/permissions";
 import { RosterClient } from "./roster-client";
 
 export const metadata = {
-  title: "ตารางการทำงาน & ปฏิทินกะพนักงาน | DD-Management",
-  description: "ระบบจัดตารางงาน กะเช้า กะสาย วันหยุดประจำสัปดาห์ และวันหยุดตามกฎหมายแรงงาน DD-Management",
+  title: "ตารางการทำงาน & ปฏิทินกะพนักงาน | DD Care Studio",
+  description: "ระบบจัดตารางงาน กะเช้า กะสาย วันหยุดประจำสัปดาห์ และวันหยุดตามกฎหมายแรงงาน DD Care Studio",
 };
 
 export default async function RosterPage() {

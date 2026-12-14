@@ -128,7 +128,7 @@ export function StatisticsClient({ initialData }: { initialData: AnalyticsDashbo
             <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
               <CardContent className="p-5 flex items-center justify-between">
                 <div className="space-y-1">
-                  <span className="text-xs font-semibold text-slate-500">จำนวนรองเท้าที่รับ</span>
+                  <span className="text-xs font-semibold text-muted-foreground">ปริมาณงานแพ็กเกจหลักที่รับ</span>
                   <div className="text-2xl font-semibold tabular-nums text-slate-900">
                     {totalShoes.toLocaleString()} คู่
                   </div>
@@ -439,7 +439,7 @@ export function StatisticsClient({ initialData }: { initialData: AnalyticsDashbo
                 <CardDescription className="text-xs">
                   {statInventoryFilter === "low_stock"
                     ? "กรองเฉพาะสินค้าที่ต้องสั่งซื้อเพิ่มเร่งด่วน"
-                    : "รายการน้ำยา สี กาว และอุปกรณ์ในระบบ DD-Management"}
+                    : "รายการน้ำยา สี กาว และอุปกรณ์ในระบบ DD Care Studio"}
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2">

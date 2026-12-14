@@ -42,11 +42,11 @@ export function InventoryShell({
       <header className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
+            <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
               {title}
             </h1>
             {description ? (
-              <p className="mt-1 max-w-xl text-sm text-slate-500 dark:text-slate-400">
+              <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
                 {description}
               </p>
             ) : null}
@@ -58,7 +58,7 @@ export function InventoryShell({
 
         <nav
           aria-label="เมนูคลังสินค้า"
-          className="flex gap-1 overflow-x-auto border-b border-slate-200 pb-px scrollbar-none dark:border-slate-800"
+          className="flex gap-1 overflow-x-auto border-b border-border pb-px scrollbar-none"
         >
           {items.map((item) => {
             const active = item.exact
@@ -72,8 +72,8 @@ export function InventoryShell({
                 className={cn(
                   "inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
                   active
-                    ? "border-emerald-600 text-emerald-700 dark:border-emerald-400 dark:text-emerald-300"
-                    : "border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    ? "border-[#14532D] text-[#14532D] dark:border-emerald-400 dark:text-emerald-300"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Icon className="h-4 w-4" />

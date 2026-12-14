@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useRef } from "react";
+import { useState, useTransition, useRef, useMemo } from "react";
 import { newRequestId } from "@/lib/idempotency";
 import { createServiceOrder, updateOrderStatus } from "@/app/actions/pos";
 import { Button } from "@/components/ui/button";
@@ -17,17 +17,33 @@ import { PageHeader } from "@/components/page-header";
 import { PosNav } from "@/components/pos-nav";
 import type { ShopService } from "@/app/actions/services";
 import {
+  ITEM_TYPES,
+  categoryLabel,
+  encodeItemModel,
+  getItemTypeConfig,
+  parseItemModel,
+  type ItemTypeKey,
+} from "@/lib/service-categories";
+import {
   Sparkles,
   Plus,
   Trash2,
   Phone,
   User,
   Footprints,
+  ShoppingBag,
+  Crown,
+  Tag,
   Clock,
   CheckCircle2,
   Receipt,
   Search,
   Calendar,
+  Banknote,
+  Smartphone,
+  CreditCard,
+  Hourglass,
+  PackageCheck,
 } from "lucide-react";
 
 export type OrderItem = {
@@ -53,6 +69,11 @@ const LEGACY_T1_SERVICES: ShopService[] = [
   { id: "pkg_m", name: "Package M — ทำความสะอาดมาตรฐาน", category: "package", code: "pkg_m", basePrice: 400, isActive: true },
   { id: "pkg_l", name: "Package L — สปาแบบพรีเมียม", category: "package", code: "pkg_l", basePrice: 600, isActive: true },
   { id: "pkg_xl", name: "Package XL — บูรณะฟูลเซ็ตครบวงจร", category: "package", code: "pkg_xl", basePrice: 800, isActive: true },
+  { id: "bag_spa_s", name: "สปากระเป๋า Size S / Mini", category: "bag_spa", code: "bag_spa_s", basePrice: 1200, isActive: true },
+  { id: "bag_spa_m", name: "สปากระเป๋า Size M", category: "bag_spa", code: "bag_spa_m", basePrice: 1800, isActive: true },
+  { id: "bag_repair_edge", name: "ซ่อมขอบยาแนว / เก็บสีมุมกระเป๋า", category: "bag_repair", code: "bag_repair_edge", basePrice: 1500, isActive: true },
+  { id: "hat_spa", name: "สปาหมวก + ดัดทรง + ขจัดคราบเหงื่อ", category: "hat_care", code: "hat_spa", basePrice: 350, isActive: true },
+  { id: "slg_spa", name: "สปาเครื่องหนัง / แบรนด์เนมขนาดเล็ก", category: "brandname", code: "slg_spa", basePrice: 800, isActive: true },
   { id: "opt_express", name: "บริการเสริม: ซักด่วน", category: "addon", code: "opt_express", basePrice: 100, isActive: true },
   { id: "opt_unyellow", name: "บริการเสริม: แก้เหลือง", category: "addon", code: "opt_unyellow", basePrice: 150, isActive: true },
   { id: "opt_deepclean", name: "บริการเสริม: ซักละเอียด + ฆ่าเชื้อ", category: "addon", code: "opt_deepclean", basePrice: 100, isActive: true },
@@ -60,15 +81,42 @@ const LEGACY_T1_SERVICES: ShopService[] = [
   { id: "opt_repair", name: "บริการเสริม: ซ่อมพื้น / ติดกาว", category: "addon", code: "opt_repair", basePrice: 200, isActive: true },
   { id: "opt_repaint", name: "บริการเสริม: ทำสี / Repaint", category: "addon", code: "opt_repaint", basePrice: 350, isActive: true },
 ];
-const POPULAR_BRANDS = ["Nike", "Adidas", "Jordan", "New Balance", "Converse", "Vans", "On Cloud", "Asics"];
-const SIZES = ["6", "7", "8", "9", "10", "11", "12", "อื่นๆ"];
+
+const ITEM_TYPE_ICONS: Record<ItemTypeKey, React.ElementType> = {
+  shoes: Footprints,
+  bag: ShoppingBag,
+  hat: Tag,
+  brandname: Crown,
+};
 
 const STATUS_CONFIG = {
-  received: { label: "รับงานแล้ว", color: "bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-900/50 dark:text-blue-300" },
-  in_progress: { label: "กำลังดำเนินการ", color: "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-900/50 dark:text-amber-300" },
-  ready: { label: "พร้อมส่งมอบ", color: "bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-900/50 dark:text-emerald-300" },
-  delivered: { label: "ส่งมอบแล้ว", color: "bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300" },
-  cancelled: { label: "ยกเลิก", color: "bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-900/50 dark:text-rose-300" },
+  received: {
+    label: "รับงานแล้ว",
+    color: "bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800/50",
+  },
+  in_progress: {
+    label: "กำลังดำเนินการ",
+    color: "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/50",
+  },
+  ready: {
+    label: "พร้อมส่งมอบ",
+    color: "bg-[#EEF5F0] text-[#14532D] border-[#D5E6DA] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/50",
+  },
+  delivered: {
+    label: "ส่งมอบแล้ว",
+    color: "bg-muted text-muted-foreground border-border",
+  },
+  cancelled: {
+    label: "ยกเลิก",
+    color: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/50",
+  },
+};
+
+const PAYMENT_LABEL: Record<OrderItem["payment_method"], string> = {
+  cash: "เงินสด",
+  transfer: "โอนเงิน",
+  credit: "บัตรเครดิต",
+  unpaid: "จ่ายตอนรับ",
 };
 
 type PaymentMethod = "cash" | "transfer" | "credit" | "unpaid";
@@ -89,20 +137,29 @@ export function PosClient({
   const orderRequestId = useRef(newRequestId());
   const orderForm = useRef<HTMLFormElement>(null);
   const allowFormReset = useRef(false);
-  const catalogSource =
-    services.length > 0 ? services : allowLegacyCatalog ? LEGACY_T1_SERVICES : [];
-  const catalog = catalogSource.filter((s) => s.isActive).map((s) => ({
-    id: s.id,
-    name: s.name,
-    price: s.basePrice,
-    category: s.category,
-  }));
+
+  const catalog = useMemo(() => {
+    const source = services.length > 0 ? services : allowLegacyCatalog ? LEGACY_T1_SERVICES : [];
+    return source
+      .filter((s) => s.isActive)
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        price: s.basePrice,
+        category: s.category,
+      }));
+  }, [services, allowLegacyCatalog]);
+
   const [orders, setOrders] = useState<OrderItem[]>(initialOrders);
+  const [itemType, setItemType] = useState<ItemTypeKey>("shoes");
+  const [selectedBrand, setSelectedBrand] = useState("Nike");
+  const [customBrand, setCustomBrand] = useState("");
+  const [selectedSize, setSelectedSize] = useState("8");
+  const [serviceCatFilter, setServiceCatFilter] = useState<string>("all");
+
   const [selectedServices, setSelectedServices] = useState<{ id: string; name: string; price: number }[]>(() =>
     catalog.slice(0, 1)
   );
-  const [selectedBrand, setSelectedBrand] = useState("Nike");
-  const [selectedSize, setSelectedSize] = useState("8");
   const [discount, setDiscount] = useState<number>(0);
   const [customServiceName, setCustomServiceName] = useState("");
   const [customServicePrice, setCustomServicePrice] = useState<number>(0);
@@ -111,6 +168,40 @@ export function PosClient({
   const [searchTerm, setSearchTerm] = useState("");
   const [isPending, startTransition] = useTransition();
   const [receivedDate, setReceivedDate] = useState(() => localYmd());
+
+  const itemCfg = getItemTypeConfig(itemType);
+  const effectiveBrand = selectedBrand === "อื่นๆ" && customBrand.trim() ? customBrand.trim() : selectedBrand;
+
+  // Categories actually present in catalog
+  const availableCategories = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const s of catalog) {
+      if (!seen.has(s.category)) {
+        seen.add(s.category);
+        list.push(s.category);
+      }
+    }
+    return list;
+  }, [catalog]);
+
+  const visibleCatalog = useMemo(() => {
+    if (serviceCatFilter === "all") return catalog;
+    if (serviceCatFilter === "recommended") {
+      const matched = catalog.filter((s) => itemCfg.serviceCategories.includes(s.category));
+      return matched.length > 0 ? matched : catalog;
+    }
+    return catalog.filter((s) => s.category === serviceCatFilter);
+  }, [catalog, serviceCatFilter, itemCfg.serviceCategories]);
+
+  function handleSelectItemType(next: ItemTypeKey) {
+    setItemType(next);
+    const nextCfg = getItemTypeConfig(next);
+    setSelectedBrand(nextCfg.defaultBrand);
+    setCustomBrand("");
+    setSelectedSize(nextCfg.defaultSize);
+    setServiceCatFilter("recommended");
+  }
 
   // Price calculations
   const grossAmount = selectedServices.reduce((sum, s) => sum + s.price, 0);
@@ -142,8 +233,12 @@ export function PosClient({
 
   async function handleSubmitOrder(formData: FormData) {
     startTransition(async () => {
+      const rawModel = String(formData.get("shoe_model") ?? "");
+      const encodedModel = encodeItemModel(itemType, rawModel);
+
       formData.set("request_id", orderRequestId.current);
-      formData.set("shoe_brand", selectedBrand);
+      formData.set("shoe_brand", effectiveBrand);
+      formData.set("shoe_model", encodedModel);
       formData.set("shoe_size", selectedSize);
       formData.set("gross_amount", String(grossAmount));
       formData.set("discount_amount", String(discount));
@@ -158,13 +253,17 @@ export function PosClient({
         formData.set("transfer_amount", String(netAmount));
       }
 
-      // Add selected services
       selectedServices.forEach((s) => {
         formData.append("service_items", JSON.stringify(s));
       });
 
       const res = await createServiceOrder(undefined, formData);
-      if (res?.success) { orderRequestId.current = newRequestId(); allowFormReset.current = true; orderForm.current?.reset(); allowFormReset.current = false; }
+      if (res?.success) {
+        orderRequestId.current = newRequestId();
+        allowFormReset.current = true;
+        orderForm.current?.reset();
+        allowFormReset.current = false;
+      }
       if (res?.error) {
         toast.error(res.error);
       } else if (res?.success) {
@@ -173,17 +272,16 @@ export function PosClient({
             ? `บันทึกรับงานและลงยอดขายแล้ว ${res.orderNo} — อย่ากรอกงานนี้ซ้ำที่ยอดขายรายวัน`
             : `บันทึกรับงานสำเร็จ ${res.orderNo} (ยังไม่ลงบัญชี จนกว่าจะเลือกชำระ)`
         );
-        // Reset form
         setSelectedServices(catalog.slice(0, 1));
         setDiscount(0);
-        // Refresh orders locally
+        setCustomBrand("");
         const newOrder: OrderItem = {
           id: res.orderId!,
           order_no: res.orderNo!,
           customer_name: String(formData.get("customer_name") ?? ""),
           customer_phone: String(formData.get("customer_phone") ?? ""),
-          shoe_brand: selectedBrand,
-          shoe_model: String(formData.get("shoe_model") ?? ""),
+          shoe_brand: effectiveBrand,
+          shoe_model: encodedModel,
           shoe_color: String(formData.get("shoe_color") ?? ""),
           shoe_size: selectedSize,
           status: "received",
@@ -203,7 +301,9 @@ export function PosClient({
     try {
       const result = await updateOrderStatus(orderId, newStatus);
       toast.success("อัปเดตสถานะสำเร็จ");
-      if (result.accountingReview) toast.warning("ยกเลิกงานแล้ว แต่ยังไม่คืนเงินหรือกลับยอดขาย กรุณาบันทึกการคืนเงินจริงและส่งหลักฐานให้สำนักงานบัญชี");
+      if (result.accountingReview) {
+        toast.warning("ยกเลิกงานแล้ว แต่ยังไม่คืนเงินหรือกลับยอดขาย กรุณาบันทึกการคืนเงินจริงและส่งหลักฐานให้สำนักงานบัญชี");
+      }
       setOrders(orders.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o)));
     } catch (err) {
       toast.error(errorMessage(err, "เกิดข้อผิดพลาด"));
@@ -212,45 +312,58 @@ export function PosClient({
 
   const filteredOrders = orders.filter((o) => {
     const matchesStatus = filterStatus === "all" || o.status === filterStatus;
+    const term = searchTerm.toLowerCase();
     const matchesSearch =
-      searchTerm === "" ||
-      o.order_no.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      o.customer_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      term === "" ||
+      o.order_no.toLowerCase().includes(term) ||
+      o.customer_name.toLowerCase().includes(term) ||
       o.customer_phone.includes(searchTerm) ||
-      (o.shoe_brand && o.shoe_brand.toLowerCase().includes(searchTerm.toLowerCase()));
+      (o.shoe_brand && o.shoe_brand.toLowerCase().includes(term)) ||
+      (o.shoe_model && o.shoe_model.toLowerCase().includes(term));
     return matchesStatus && matchesSearch;
   });
+
+  const ItemIcon = ITEM_TYPE_ICONS[itemType];
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="งานบริการ"
-        description="บันทึกรับงาน คำนวณราคา และติดตามสถานะ — ถ้าเลือกชำระแล้วระบบลงยอดขายให้ อย่ากรอกซ้ำที่ยอดขายรายวัน"
+        title="รับงานบริการ"
+        description="รองรับงานดูแลรองเท้า สปากระเป๋า ซ่อมกระเป๋า หมวก และสินค้าแบรนด์เนม — เลือกชำระแล้วระบบลงยอดขายให้อัตโนมัติ"
       />
       <PosNav />
 
-      <div className="grid gap-8 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-12">
         {/* ── LEFT COLUMN: POS RECEIVING FORM (7 COLS) ── */}
         <div className="lg:col-span-7">
-          <Card className="border-slate-200 shadow-sm dark:border-slate-800">
-            <CardHeader className="bg-slate-50/50 pb-4 border-b border-slate-100 dark:border-slate-800/60 dark:bg-slate-900/50">
-              <CardTitle className="text-lg font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
-                <Footprints className="h-5 w-5 text-teal-600 dark:text-teal-400" />
-                ฟอร์มรับงาน
+          <Card className="border-border">
+            <CardHeader className="border-b border-border bg-muted/40 pb-4">
+              <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <ItemIcon className="h-4.5 w-4.5 text-[#14532D] dark:text-emerald-400" />
+                ใบรับงานบริการใหม่
               </CardTitle>
-              <CardDescription>กรอกข้อมูลลูกค้าแล้วเลือกบริการของกิจการนี้</CardDescription>
+              <CardDescription className="text-xs">
+                เลือกประเภทสิ่งของ กรอกข้อมูลลูกค้า และแตะเลือกรายการบริการ
+              </CardDescription>
             </CardHeader>
 
-            <CardContent className="p-6">
-              <form ref={orderForm} onReset={event => { if (!allowFormReset.current) event.preventDefault(); }} action={handleSubmitOrder} className="space-y-6">
-                {/* 1. Customer Information */}
+            <CardContent className="p-4 sm:p-6">
+              <form
+                ref={orderForm}
+                onReset={(event) => {
+                  if (!allowFormReset.current) event.preventDefault();
+                }}
+                action={handleSubmitOrder}
+                className="space-y-6"
+              >
+                {/* 1. Customer & Date */}
                 <div className="space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                    <User className="h-3.5 w-3.5 text-teal-600" /> ข้อมูลลูกค้า
+                  <h4 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground">
+                    <User className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" /> 1. ข้อมูลลูกค้าและวันที่รับงาน
                   </h4>
-                  <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <Label htmlFor="customer_name" className="text-xs font-semibold">
+                      <Label htmlFor="customer_name" className="text-xs font-medium">
                         ชื่อลูกค้า <span className="text-rose-500">*</span>
                       </Label>
                       <Input
@@ -258,100 +371,140 @@ export function PosClient({
                         name="customer_name"
                         placeholder="ชื่อ-นามสกุล หรือ ชื่อเล่น"
                         required
-                        className="bg-white dark:bg-slate-900"
+                        className="h-10 bg-background"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="customer_phone" className="text-xs font-semibold">
+                      <Label htmlFor="customer_phone" className="text-xs font-medium">
                         เบอร์โทรศัพท์ <span className="text-rose-500">*</span>
                       </Label>
                       <div className="relative">
-                        <Phone className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <Phone className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                         <Input
                           id="customer_phone"
                           name="customer_phone"
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
                           placeholder="0812345678"
                           required
-                          className="pl-9 bg-white dark:bg-slate-900"
+                          className="h-10 bg-background pl-9"
                         />
                       </div>
                     </div>
                   </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="received_date" className="flex items-center gap-1.5 text-xs font-medium">
+                      <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                      วันที่รับงาน <span className="text-rose-500">*</span>
+                    </Label>
+                    <Input
+                      id="received_date"
+                      name="received_date"
+                      type="date"
+                      required
+                      value={receivedDate}
+                      onChange={(e) => setReceivedDate(e.target.value)}
+                      className="h-10 max-w-xs bg-background"
+                    />
+                  </div>
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="received_date" className="text-xs font-semibold flex items-center gap-1.5">
-                    <Calendar className="h-3.5 w-3.5 text-teal-600" />
-                    วันที่รับงาน / กรอกข้อมูล <span className="text-rose-500">*</span>
-                  </Label>
-                  <Input
-                    id="received_date"
-                    name="received_date"
-                    type="date"
-                    required
-                    value={receivedDate}
-                    onChange={(e) => setReceivedDate(e.target.value)}
-                    className="bg-white dark:bg-slate-900 max-w-xs"
-                  />
-                  <p className="text-[11px] text-slate-500">
-                    วันที่นี้ถูกบันทึกเป็นวันที่รับงานจริง และอยู่ใน audit log ทุกครั้งที่สร้างหรือเปลี่ยนสถานะ
-                  </p>
-                </div>
+                <hr className="border-border" />
 
-                <hr className="border-slate-100 dark:border-slate-800" />
-
-                {/* 2. Shoe Details */}
-                <div className="space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                    <Footprints className="h-3.5 w-3.5 text-teal-600" /> ข้อมูลรองเท้า
+                {/* 2. Item Category & Details */}
+                <div className="space-y-4">
+                  <h4 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground">
+                    <ItemIcon className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" /> 2. ประเภทและรายละเอียดสิ่งของ
                   </h4>
+
+                  {/* Quick Item-Type Switcher */}
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {ITEM_TYPES.map((cfg) => {
+                      const Icon = ITEM_TYPE_ICONS[cfg.key];
+                      const active = itemType === cfg.key;
+                      return (
+                        <button
+                          key={cfg.key}
+                          type="button"
+                          onClick={() => handleSelectItemType(cfg.key)}
+                          className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                            active
+                              ? "border-[#14532D] bg-[#14532D] text-white shadow-xs dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                              : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate">{cfg.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
                   {/* Quick Brand Pills */}
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold">ยี่ห้อ / แบรนด์</Label>
+                    <Label className="text-xs font-medium">{itemCfg.brandLabel}</Label>
                     <div className="flex flex-wrap gap-1.5">
-                      {POPULAR_BRANDS.map((b) => (
+                      {itemCfg.popularBrands.map((b) => (
                         <button
                           key={b}
                           type="button"
                           onClick={() => setSelectedBrand(b)}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
+                          className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
                             selectedBrand === b
-                              ? "bg-teal-600 text-white shadow-xs"
-                              : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                              ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                              : "border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
                           }`}
                         >
                           {b}
                         </button>
                       ))}
                     </div>
+                    {selectedBrand === "อื่นๆ" && (
+                      <Input
+                        value={customBrand}
+                        onChange={(e) => setCustomBrand(e.target.value)}
+                        placeholder="ระบุชื่อแบรนด์..."
+                        className="mt-1.5 h-9 max-w-xs bg-background text-xs"
+                      />
+                    )}
                   </div>
 
                   <div className="grid gap-3 sm:grid-cols-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="shoe_model" className="text-xs font-semibold">
-                        รุ่นรองเท้า (Model)
+                      <Label htmlFor="shoe_model" className="text-xs font-medium">
+                        {itemCfg.modelLabel}
                       </Label>
-                      <Input id="shoe_model" name="shoe_model" placeholder="Air Force 1, Samba ฯลฯ" />
+                      <Input
+                        id="shoe_model"
+                        name="shoe_model"
+                        placeholder={itemCfg.modelPlaceholder}
+                        className="h-10 bg-background"
+                      />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="shoe_color" className="text-xs font-semibold">
-                        สีรองเท้า
+                      <Label htmlFor="shoe_color" className="text-xs font-medium">
+                        สี / วัสดุ
                       </Label>
-                      <Input id="shoe_color" name="shoe_color" placeholder="ขาวล้วน, ดำ-แดง ฯลฯ" />
+                      <Input
+                        id="shoe_color"
+                        name="shoe_color"
+                        placeholder={itemCfg.colorPlaceholder}
+                        className="h-10 bg-background"
+                      />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">ขนาด</Label>
+                      <Label className="text-xs font-medium">{itemCfg.sizeLabel}</Label>
                       <div className="grid grid-cols-4 gap-1">
-                        {SIZES.map((s) => (
+                        {itemCfg.sizes.map((s) => (
                           <button
                             key={s}
                             type="button"
                             onClick={() => setSelectedSize(s)}
-                            className={`rounded-md py-1.5 text-center text-xs font-semibold transition-all ${
+                            className={`rounded-md py-1.5 text-center text-[11px] font-semibold transition-colors ${
                               selectedSize === s
-                                ? "bg-teal-600 text-white shadow-xs"
-                                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                                ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                                : "border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
                             }`}
                           >
                             {s}
@@ -362,86 +515,148 @@ export function PosClient({
                   </div>
                 </div>
 
-                <hr className="border-slate-100 dark:border-slate-800" />
+                <hr className="border-border" />
 
                 {/* 3. Service Selection */}
                 <div className="space-y-3">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-teal-600" /> เลือกบริการหลัก & บริการเสริม
-                  </h4>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground">
+                      <Sparkles className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" /> 3. เลือกรายการบริการ
+                    </h4>
+                  </div>
+
                   <ServiceCatalogManager services={services} canManage={canManageServices} />
-                  {catalog.length === 0 ? (
-                    <p className="text-sm text-slate-500">
-                      ยังไม่มีบริการของกิจการนี้ — เพิ่มด้านบนได้เลย ไม่ใช้แพ็กเกจของสาขาแรก
-                    </p>
-                  ) : (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {catalog.map((s) => {
-                      const isSelected = selectedServices.some((item) => item.id === s.id);
-                      return (
-                        <div
-                          key={s.id}
-                          onClick={() => toggleService(s)}
-                          className={`flex cursor-pointer items-center justify-between rounded-xl border p-3 transition-all ${
-                            isSelected
-                              ? "border-teal-500 bg-teal-50/70 ring-1 ring-teal-500 dark:bg-teal-950/40"
-                              : "border-slate-200 bg-white hover:border-teal-300 dark:border-slate-800 dark:bg-slate-900"
+
+                  {/* Category Filter Pills */}
+                  {availableCategories.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setServiceCatFilter("all")}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          serviceCatFilter === "all"
+                            ? "bg-foreground text-background"
+                            : "border border-border bg-background text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        ทั้งหมด ({catalog.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setServiceCatFilter("recommended")}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                          serviceCatFilter === "recommended"
+                            ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                            : "border border-border bg-background text-muted-foreground hover:bg-muted"
+                        }`}
+                      >
+                        เหมาะกับ{itemCfg.shortLabel}
+                      </button>
+                      {availableCategories.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setServiceCatFilter(cat)}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            serviceCatFilter === cat
+                              ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                              : "border border-border bg-background text-muted-foreground hover:bg-muted"
                           }`}
                         >
-                          <div className="space-y-0.5 min-w-0">
-                            <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">{s.name}</div>
-                            <div className="text-[11px] text-teal-700 font-bold dark:text-teal-400">
-                              {s.price.toLocaleString()} ฿
-                            </div>
-                          </div>
-                          <div
-                            className={`h-4 w-4 rounded-full border flex items-center justify-center ${
-                              isSelected ? "border-teal-600 bg-teal-600 text-white" : "border-slate-300 bg-white"
+                          {categoryLabel(cat)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {catalog.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-border bg-muted/30 p-4 text-center text-xs text-muted-foreground">
+                      ยังไม่มีบริการของกิจการนี้ — กดจัดการรายการบริการด้านบนเพื่อเพิ่มหรือใช้ชุดบริการแนะนำได้เลย
+                    </p>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {visibleCatalog.map((s) => {
+                        const isSelected = selectedServices.some((item) => item.id === s.id);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => toggleService(s)}
+                            className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition-all ${
+                              isSelected
+                                ? "border-[#14532D] bg-[#EEF5F0]/80 ring-1 ring-[#14532D]/30 dark:border-emerald-500 dark:bg-emerald-950/40 dark:ring-emerald-500/30"
+                                : "border-border bg-background hover:border-[#14532D]/40 hover:bg-muted/40"
                             }`}
                           >
-                            {isSelected && <CheckCircle2 className="h-3.5 w-3.5" />}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5">
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  {categoryLabel(s.category)}
+                                </span>
+                              </div>
+                              <div className="text-xs font-semibold text-foreground">{s.name}</div>
+                              <div className="text-xs font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                                ฿{s.price.toLocaleString()}
+                              </div>
+                            </div>
+                            <div
+                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                                isSelected
+                                  ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                                  : "border-border bg-card"
+                              }`}
+                            >
+                              {isSelected && <CheckCircle2 className="h-3.5 w-3.5" />}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   )}
 
                   {/* Add Custom Service */}
-                  <div className="flex gap-2 pt-2">
+                  <div className="flex flex-wrap gap-2 pt-1 sm:flex-nowrap">
                     <Input
-                      placeholder="เพิ่มบริการอื่นๆ (เช่น เปลี่ยนเชือก, ดัดทรง)"
+                      placeholder="เพิ่มรายการอื่น (เช่น ซ่อมสายกระเป๋า, เปลี่ยนเชือก, อบโอโซน)"
                       value={customServiceName}
                       onChange={(e) => setCustomServiceName(e.target.value)}
-                      className="text-xs"
+                      className="h-9 flex-1 bg-background text-xs"
                     />
-                    <Input
-                      type="number"
-                      placeholder="ราคา (฿)"
-                      value={customServicePrice || ""}
-                      onChange={(e) => setCustomServicePrice(Number(e.target.value))}
-                      className="w-28 text-xs"
-                    />
-                    <Button type="button" variant="outline" size="sm" onClick={addCustomService} className="gap-1 text-xs">
-                      <Plus className="h-3.5 w-3.5" /> เพิ่ม
-                    </Button>
+                    <div className="flex w-full gap-2 sm:w-auto">
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        placeholder="ราคา (฿)"
+                        value={customServicePrice || ""}
+                        onChange={(e) => setCustomServicePrice(Number(e.target.value))}
+                        className="h-9 flex-1 bg-background text-xs tabular-nums sm:w-28 sm:flex-none"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={addCustomService}
+                        className="h-9 shrink-0 gap-1 text-xs"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> เพิ่ม
+                      </Button>
+                    </div>
                   </div>
 
-                  {/* รายการที่เลือกไว้ — เดิมบริการที่พิมพ์เพิ่มเองไม่มีที่แสดงเลย เห็นแค่ยอดรวมขยับ
-                      ถ้าพิมพ์ผิดหรือกดเพิ่มซ้ำจะลบไม่ได้ ต้องล้างทั้งบิลแล้วเริ่มใหม่อย่างเดียว */}
+                  {/* Selected Service Chips */}
                   {selectedServices.length > 0 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {selectedServices.map((s) => (
                         <span
                           key={s.id}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-teal-300 bg-teal-50 py-1 pl-2.5 pr-1.5 text-[11px] font-semibold text-teal-900 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-200"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#D5E6DA] bg-[#EEF5F0] py-1 pl-2.5 pr-1.5 text-[11px] font-semibold text-[#14532D] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
                         >
-                          {s.name} · {s.price.toLocaleString()} ฿
+                          {s.name} · ฿{s.price.toLocaleString()}
                           <button
                             type="button"
                             onClick={() => removeService(s.id)}
                             aria-label={`เอา ${s.name} ออกจากบิล`}
-                            className="flex h-4 w-4 items-center justify-center rounded-full text-teal-700 hover:bg-teal-200 hover:text-teal-900 dark:text-teal-300 dark:hover:bg-teal-800"
+                            className="flex h-4 w-4 items-center justify-center rounded-full hover:bg-[#14532D]/15 dark:hover:bg-emerald-800"
                           >
                             <Trash2 className="h-3 w-3" />
                           </button>
@@ -451,83 +666,96 @@ export function PosClient({
                   )}
                 </div>
 
-                <hr className="border-slate-100 dark:border-slate-800" />
+                <hr className="border-border" />
 
                 {/* 4. Payment and Totals Summary */}
-                <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-900/80 space-y-4 border border-slate-200/80 dark:border-slate-800">
+                <div className="space-y-4 rounded-xl border border-border bg-muted/40 p-4">
                   <div className="grid gap-3 sm:grid-cols-3">
                     <div>
-                      <Label className="text-xs font-semibold text-slate-500">ยอดรวมบริการ</Label>
-                      <div className="text-lg font-bold text-slate-700 dark:text-slate-300">
-                        {grossAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })} ฿
+                      <Label className="text-xs font-medium text-muted-foreground">ยอดรวมบริการ</Label>
+                      <div className="mt-0.5 text-lg font-semibold tabular-nums text-foreground">
+                        ฿{grossAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                       </div>
                     </div>
                     <div>
-                      <Label htmlFor="discount" className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                      <Label htmlFor="discount" className="text-xs font-medium text-amber-700 dark:text-amber-400">
                         ส่วนลดรวม (บาท)
                       </Label>
                       <Input
                         id="discount"
                         type="number"
+                        inputMode="decimal"
                         min="0"
                         value={discount || ""}
                         onChange={(e) => setDiscount(Number(e.target.value))}
                         placeholder="0"
-                        className="h-8 text-sm border-amber-300"
+                        className="mt-0.5 h-9 bg-card text-sm tabular-nums"
                       />
                     </div>
                     <div>
-                      <Label className="text-xs font-bold text-teal-800 dark:text-teal-300">ยอดสุทธิที่ต้องชำระ</Label>
-                      <div className="text-xl font-extrabold text-teal-700 dark:text-teal-400">
-                        {netAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })} ฿
+                      <Label className="text-xs font-semibold text-[#14532D] dark:text-emerald-400">
+                        ยอดสุทธิที่ต้องชำระ
+                      </Label>
+                      <div className="mt-0.5 text-xl font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
+                        ฿{netAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                       </div>
                     </div>
                   </div>
 
                   {/* Payment Method Selector */}
-                  <div className="space-y-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                  <div className="space-y-2 border-t border-border pt-3">
                     <Label className="text-xs font-semibold">วิธีชำระเงิน</Label>
-                    <p className="text-[11px] leading-5 text-slate-500 dark:text-slate-400">
-                      เงินสด / โอน / บัตร = ลงบัญชีทันที · จ่ายตอนรับ = ยังไม่นับรายได้ · เบิกของใช้ที่หน้าเบิกคลัง
+                    <p className="text-[11px] leading-5 text-muted-foreground">
+                      เงินสด / โอน / บัตร = ลงบัญชีทันที · จ่ายตอนรับ = ยังไม่นับรายได้
                     </p>
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {[
-                        { id: "cash", label: "💵 เงินสด" },
-                        { id: "transfer", label: "📱 โอนเงิน" },
-                        { id: "credit", label: "💳 บัตรเครดิต" },
-                        { id: "unpaid", label: "⏳ จ่ายตอนรับ" },
-                      ].map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setPaymentMethod(m.id as PaymentMethod)}
-                          className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
-                            paymentMethod === m.id
-                              ? "bg-emerald-500 text-white shadow-xs"
-                              : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
+                        { id: "cash", label: "เงินสด", icon: Banknote },
+                        { id: "transfer", label: "โอนเงิน", icon: Smartphone },
+                        { id: "credit", label: "บัตรเครดิต", icon: CreditCard },
+                        { id: "unpaid", label: "จ่ายตอนรับ", icon: Hourglass },
+                      ].map((m) => {
+                        const Icon = m.icon;
+                        const active = paymentMethod === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setPaymentMethod(m.id as PaymentMethod)}
+                            className={`flex h-10 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                              active
+                                ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                                : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                            {m.label}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="notes" className="text-xs font-semibold">
-                      หมายเหตุ / รายละเอียดเพิ่มเติม (เช่น ตำแหน่งรอยเลอะ, นัดรับวันไหน)
+                    <Label htmlFor="notes" className="text-xs font-medium">
+                      หมายเหตุ / ตำหนิเดิม / วันนัดรับ
                     </Label>
-                    <Input id="notes" name="notes" placeholder="หมายเหตุพิเศษ..." className="text-xs" />
+                    <Input
+                      id="notes"
+                      name="notes"
+                      placeholder="เช่น มีรอยถลอกมุมซ้าย, ขอนัดรับวันเสาร์..."
+                      className="h-9 bg-card text-xs"
+                    />
                   </div>
                 </div>
 
                 <Button
                   type="submit"
                   disabled={isPending || selectedServices.length === 0}
-                  className="w-full h-11 bg-teal-600 font-bold text-white hover:bg-emerald-600 shadow-sm text-sm gap-2"
+                  className="h-11 w-full gap-2 rounded-xl bg-[#14532D] text-sm font-semibold text-white shadow-xs hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610] dark:hover:bg-emerald-400"
                 >
                   <Receipt className="h-4 w-4" />
-                  {isPending ? "กำลังบันทึกข้อมูล..." : "บันทึกรับงานรองเท้า (สร้างรายการ)"}
+                  {isPending ? "กำลังบันทึกใบรับงาน..." : `บันทึกรับงาน${itemCfg.shortLabel} (฿${netAmount.toLocaleString()})`}
                 </Button>
               </form>
             </CardContent>
@@ -535,30 +763,30 @@ export function PosClient({
         </div>
 
         {/* ── RIGHT COLUMN: ORDERS TRACKING & LIST (5 COLS) ── */}
-        <div className="lg:col-span-5 space-y-4">
-          <Card className="border-slate-200 shadow-sm dark:border-slate-800">
-            <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800/60">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base font-bold flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-teal-600" />
-                  รายการงานในระบบ ({filteredOrders.length})
+        <div className="space-y-4 lg:col-span-5">
+          <Card className="border-border">
+            <CardHeader className="border-b border-border pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                  <Clock className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+                  คิวงานในระบบ ({filteredOrders.length})
                 </CardTitle>
                 <div className="text-xs text-muted-foreground">{rangeLabel(pageInfo)}</div>
               </div>
 
               {/* Filters & Search */}
-              <div className="flex flex-col gap-2 pt-2">
+              <div className="flex flex-col gap-2.5 pt-2">
                 <div className="relative">
-                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                   <Input
-                    placeholder="ค้นหาชื่อ, เบอร์โทร, เลขที่บิล..."
+                    placeholder="ค้นหาชื่อ, เบอร์โทร, แบรนด์, เลขที่ใบงาน..."
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    className="h-8 pl-8 text-xs bg-slate-50 dark:bg-slate-900"
+                    className="h-9 bg-background pl-8 text-xs"
                   />
                 </div>
 
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {[
                     { id: "all", label: "ทั้งหมด" },
                     { id: "received", label: "รับงาน" },
@@ -568,11 +796,12 @@ export function PosClient({
                   ].map((st) => (
                     <button
                       key={st.id}
+                      type="button"
                       onClick={() => setFilterStatus(st.id)}
-                      className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all ${
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                         filterStatus === st.id
-                          ? "bg-teal-600 text-white"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                          ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                          : "bg-muted text-muted-foreground hover:text-foreground"
                       }`}
                     >
                       {st.label}
@@ -582,60 +811,82 @@ export function PosClient({
               </div>
             </CardHeader>
 
-            <CardContent className="p-0 divide-y divide-slate-100 dark:divide-slate-800 max-h-[680px] overflow-y-auto">
+            <CardContent className="max-h-[720px] divide-y divide-border overflow-y-auto p-0">
               {filteredOrders.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-400">
-                  <Footprints className="mx-auto h-8 w-8 text-slate-300 mb-2" />
+                <div className="p-10 text-center text-sm text-muted-foreground">
+                  <ShoppingBag className="mx-auto mb-2.5 h-8 w-8 text-muted-foreground/40" />
                   ยังไม่มีรายการงานที่ตรงกับเงื่อนไข
                 </div>
               ) : (
                 filteredOrders.map((order) => {
                   const cfg = STATUS_CONFIG[order.status] || STATUS_CONFIG.received;
+                  const parsed = parseItemModel(order.shoe_model);
+                  const RowIcon = ITEM_TYPE_ICONS[parsed.itemType];
+
                   return (
-                    <div key={order.id} className="p-4 hover:bg-slate-50/80 dark:hover:bg-slate-900/50 transition-all space-y-2">
+                    <div
+                      key={order.id}
+                      className="space-y-2.5 p-4 transition-colors hover:bg-muted/35"
+                    >
                       <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-xs text-teal-800 dark:text-teal-300">{order.order_no}</span>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                              {order.order_no}
+                            </span>
                             <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${cfg.color}`}>
                               {cfg.label}
                             </span>
                           </div>
-                          <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                            {order.customer_name} <span className="text-xs text-slate-400 font-normal">({order.customer_phone})</span>
+                          <div className="mt-0.5 truncate text-sm font-semibold text-foreground">
+                            {order.customer_name}{" "}
+                            <span className="text-xs font-normal text-muted-foreground">
+                              ({order.customer_phone})
+                            </span>
                           </div>
                         </div>
-                        <div className="text-right">
-                          <div className="text-sm font-bold text-teal-700 dark:text-teal-400">
-                            {order.net_amount.toLocaleString()} ฿
+                        <div className="shrink-0 text-right">
+                          <div className="text-sm font-semibold tabular-nums text-foreground">
+                            ฿{order.net_amount.toLocaleString()}
                           </div>
-                          <div className="text-[10px] text-slate-400 uppercase">{order.payment_method}</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            {PAYMENT_LABEL[order.payment_method] ?? order.payment_method}
+                          </div>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/50 rounded-lg p-2">
-                        <span>
-                          👟 {order.shoe_brand} {order.shoe_model} ({order.shoe_size})
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/50 px-2.5 py-2 text-xs text-muted-foreground">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-card px-1.5 py-0.5 text-[10px] font-semibold text-foreground">
+                            <RowIcon className="h-3 w-3 text-[#14532D] dark:text-emerald-400" />
+                            {parsed.typeLabel}
+                          </span>
+                          <span className="truncate text-foreground/90">
+                            {order.shoe_brand} {parsed.cleanModel}
+                            {order.shoe_size ? ` (${order.shoe_size})` : ""}
+                          </span>
                         </span>
-                        <span>{new Date(order.received_at).toLocaleDateString("th-TH")}</span>
+                        <span className="shrink-0 text-[11px] tabular-nums">
+                          {new Date(order.received_at).toLocaleDateString("th-TH")}
+                        </span>
                       </div>
 
                       {order.notes && (
-                        <div className="text-[11px] text-slate-500 italic bg-amber-50/50 dark:bg-amber-950/20 px-2 py-1 rounded">
-                          📝 {order.notes}
+                        <div className="rounded-lg border border-amber-200/70 bg-amber-50/60 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-200">
+                          หมายเหตุ: {order.notes}
                         </div>
                       )}
 
                       {/* Status Action Buttons */}
-                      <div className="flex items-center gap-1.5 pt-1">
+                      <div className="flex items-center gap-1.5 pt-0.5">
                         {order.status === "received" && (
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => handleStatusChange(order.id, "in_progress")}
-                            className="h-7 text-[11px] bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+                            className="h-8 border-amber-300 bg-amber-50 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
                           >
-                            เริ่มทำความสะอาด
+                            เริ่มดำเนินการ
                           </Button>
                         )}
                         {order.status === "in_progress" && (
@@ -643,19 +894,18 @@ export function PosClient({
                             size="sm"
                             variant="outline"
                             onClick={() => handleStatusChange(order.id, "ready")}
-                            className="h-7 text-[11px] bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                            className="h-8 border-[#D5E6DA] bg-[#EEF5F0] text-xs font-medium text-[#14532D] hover:bg-[#DFECE3] dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
                           >
-                            ✓ ซักเสร็จแล้ว (พร้อมรับ)
+                            <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> เสร็จแล้ว (พร้อมรับ)
                           </Button>
                         )}
                         {order.status === "ready" && (
                           <Button
                             size="sm"
-                            variant="outline"
                             onClick={() => handleStatusChange(order.id, "delivered")}
-                            className="h-7 text-[11px] bg-teal-600 text-white hover:bg-emerald-600"
+                            className="h-8 bg-[#14532D] text-xs font-medium text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
                           >
-                            📦 ส่งมอบให้ลูกค้าแล้ว
+                            <PackageCheck className="mr-1 h-3.5 w-3.5" /> ส่งมอบให้ลูกค้าแล้ว
                           </Button>
                         )}
                       </div>
@@ -665,13 +915,11 @@ export function PosClient({
               )}
             </CardContent>
 
-            {/* แบ่งหน้าฝั่งเซิร์ฟเวอร์ — ของเดิมใช้ .limit(50) ตายตัว พองานเกิน 50 ใบ
-                รายการเก่าจะหายไปเงียบๆ โดยผู้ใช้ไม่มีทางรู้ */}
-            <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-3">
+            <div className="border-t border-border px-4 py-3">
               <Pagination info={pageInfo} basePath="/pos" />
               {(pageInfo.total ?? 0) > pageInfo.pageSize && (
                 <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
-                  ⚠️ ช่องค้นหาและปุ่มกรองสถานะด้านบนกรองเฉพาะรายการในหน้านี้
+                  ช่องค้นหาและปุ่มกรองสถานะด้านบนกรองเฉพาะรายการในหน้านี้
                 </p>
               )}
             </div>
