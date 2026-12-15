@@ -41,7 +41,7 @@ export default async function InventoryHubPage() {
   let costQuery = supabase.from("item_stock").select("item_id, avg_unit_cost");
   if (selectedBranchId) costQuery = costQuery.eq("branch_id", selectedBranchId);
 
-  let itemsQuery = supabase.from("items").select("*").order("name");
+  let itemsQuery = supabase.from("items").select("*").eq("is_active", true).order("sku", { ascending: true, nullsFirst: false }).order("name");
   if (tenantId) itemsQuery = itemsQuery.eq("tenant_id", tenantId);
 
   const [{ data: rawItems }, { data: stockRows }, { data: costRows }] = await Promise.all([
@@ -65,11 +65,13 @@ export default async function InventoryHubPage() {
     return {
       id: item.id,
       item_id: item.id,
+      sku: item.sku ?? null,
       name: text(item.name),
       item_type: item.item_type || "inventory",
       category: text(item.category, "ทั่วไป"),
       base_unit: text(item.base_unit, "ชิ้น"),
       purchase_unit: text(item.purchase_unit || item.base_unit, "ชิ้น"),
+      purchase_unit_qty: num(item.purchase_unit_qty ?? 1),
       current_qty: currentQty,
       min_stock_level: minStock,
       avg_unit_cost: unitCost,

@@ -2,10 +2,16 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { requireProfile, requireModuleWrite, type Profile } from "@/lib/auth";
+import { requireProfile, requireAdmin, requireModuleWrite, type Profile } from "@/lib/auth";
 import { assertWritableBranch } from "@/lib/branch";
 import { canRecordWaste, canWrite } from "@/lib/permissions";
-import { validatePurchase, type PurchaseData } from "@/lib/purchase-receipts";
+import {
+  validatePurchase,
+  validatePurchaseUpdate,
+  type PurchaseData,
+  type PurchaseReceipt,
+  type PurchaseUpdateInput,
+} from "@/lib/purchase-receipts";
 import { purchaseRpcError } from "@/lib/purchase-rpc-error";
 import { stockWriteError } from "@/lib/stock-errors";
 
@@ -255,4 +261,67 @@ export async function approveAdjustment(txnId: string, approve: boolean) {
   revalidatePath("/adjustments");
   revalidatePath("/dashboard");
   revalidatePath("/history");
+}
+
+export async function updatePurchaseReceipt(
+  receiptId: string,
+  input: PurchaseUpdateInput
+): Promise<{ success: boolean; error?: string; receipt?: PurchaseReceipt }> {
+  const profile = await requireProfile();
+  requireAdmin(profile);
+  if (profile.role !== "super_admin") {
+    return { success: false, error: "เฉพาะ Super Admin เท่านั้นที่แก้ไขประวัติการซื้อได้" };
+  }
+  if (!receiptId) return { success: false, error: "ไม่พบรหัสรายการซื้อ" };
+
+  const validationError = validatePurchaseUpdate(input);
+  if (validationError) return { success: false, error: validationError };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("inv_fn_update_purchase_receipt", {
+    p_receipt_id: receiptId,
+    p_data: {
+      supplier_name: input.supplier_name.trim(),
+      purchase_date: input.purchase_date,
+      purchase_unit: input.purchase_unit.trim(),
+      pack_count: input.pack_count,
+      units_per_pack: input.units_per_pack,
+      goods_amount: input.goods_amount,
+      shipping_amount: input.shipping_amount,
+      discount_amount: input.discount_amount,
+      reference_note: input.reference_note.trim(),
+    },
+  });
+
+  if (error) {
+    return { success: false, error: purchaseRpcError(error) };
+  }
+
+  revalidateStock(["/stock-in", "/stock-in/prices", "/inventory"]);
+  return { success: true, receipt: data as unknown as PurchaseReceipt };
+}
+
+export async function deletePurchaseReceipt(
+  receiptId: string,
+  reason = ""
+): Promise<{ success: boolean; error?: string }> {
+  const profile = await requireProfile();
+  requireAdmin(profile);
+  if (profile.role !== "super_admin") {
+    return { success: false, error: "เฉพาะ Super Admin เท่านั้นที่ลบประวัติการซื้อได้" };
+  }
+  if (!receiptId) return { success: false, error: "ไม่พบรหัสรายการซื้อ" };
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("inv_fn_delete_purchase_receipt", {
+    p_receipt_id: receiptId,
+    p_reason: reason.trim(),
+  });
+
+  if (error) {
+    return { success: false, error: purchaseRpcError(error) };
+  }
+
+  revalidateStock(["/stock-in", "/stock-in/prices", "/inventory"]);
+  return { success: true };
 }

@@ -10,14 +10,17 @@ import { canSeeCost } from "@/lib/permissions";
 
 export type InventoryItemInput = {
   id?: string;
+  sku?: string | null;
   name: string;
   category?: string;
   item_type?: string;
   base_unit: string;
   purchase_unit?: string;
+  purchase_unit_qty?: number;
   current_qty: number;
   avg_unit_cost?: number;
   min_stock_level: number;
+  alert_muted?: boolean;
 };
 
 /**
@@ -76,14 +79,24 @@ export async function updateInventoryItem(data: InventoryItemInput) {
     return { success: false, error: "ไม่พบรหัสสินค้าที่ต้องการแก้ไข" };
   }
 
+  const cleanSku = data.sku?.trim() ? data.sku.trim().toUpperCase() : null;
+  const cleanItemType = data.item_type === "consumable" ? "consumable" : data.item_type === "inventory" ? "inventory" : undefined;
+  const cleanPurchaseQty =
+    typeof data.purchase_unit_qty === "number" && Number.isFinite(data.purchase_unit_qty) && data.purchase_unit_qty > 0
+      ? data.purchase_unit_qty
+      : undefined;
+
   // 1. Update items table
   // ⚠️ .eq("tenant_id", ...) กัน id ของ tenant อื่นถูกแก้ข้ามฝั่ง (ใช้ service_role bypass RLS)
   const { error: itemError } = await supabase.from("items")
     .update({
+      ...(data.sku !== undefined ? { sku: cleanSku } : {}),
       name: data.name.trim(),
       category: data.category?.trim() || "ทั่วไป",
+      ...(cleanItemType ? { item_type: cleanItemType } : {}),
       base_unit: data.base_unit.trim() || "ชิ้น",
       purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
+      ...(cleanPurchaseQty ? { purchase_unit_qty: cleanPurchaseQty } : {}),
       default_min_stock_level: Number(data.min_stock_level || 0),
     })
     .eq("id", data.id)
@@ -174,15 +187,23 @@ export async function createInventoryItem(data: InventoryItemInput) {
   const supabase = createAdminClient();
   const tenantId = await requireTenantId(profile);
 
+  const cleanSku = data.sku?.trim() ? data.sku.trim().toUpperCase() : null;
+  const cleanPurchaseQty =
+    typeof data.purchase_unit_qty === "number" && Number.isFinite(data.purchase_unit_qty) && data.purchase_unit_qty > 0
+      ? data.purchase_unit_qty
+      : 1;
+
   // 1. Insert item
   const { data: newItem, error: itemError } = await supabase.from("items")
     .insert({
+      sku: cleanSku,
       name: data.name.trim(),
       category: data.category?.trim() || "ทั่วไป",
       item_type: (data.item_type === "consumable" ? "consumable" : "inventory"),
       base_unit: data.base_unit.trim() || "ชิ้น",
       purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
-      default_min_stock_level: Number(data.min_stock_level || 1),
+      purchase_unit_qty: cleanPurchaseQty,
+      default_min_stock_level: Number(data.min_stock_level || 0),
       is_active: true,
       tenant_id: tenantId,
     })
@@ -202,7 +223,8 @@ export async function createInventoryItem(data: InventoryItemInput) {
     branch_id: branchId || null,
     current_qty: initialQty,
     avg_unit_cost: unitCost,
-    min_stock_level: Number(data.min_stock_level || 1),
+    min_stock_level: Number(data.min_stock_level || 0),
+    alert_muted: Boolean(data.alert_muted ?? data.item_type === "inventory"),
     tenant_id: tenantId,
   });
 

@@ -35,11 +35,43 @@ export function validatePurchase(data: PurchaseData, today = bangkokToday()): st
 
 export type PurchaseReceipt = {
   id: string; branch_id: string; item_id: string; item_name: string; base_unit: string;
+  item_sku?: string | null; item_category?: string | null; item_type?: string | null;
   purchase_date: string; supplier_name: string; purchase_unit: string;
   pack_count: number; units_per_pack: number; base_quantity: number;
   goods_amount: number; shipping_amount: number; discount_amount: number; paid_amount: number;
   reference_note: string; created_at: string; stock_transaction_id: string;
 };
+
+export type PurchaseUpdateInput = {
+  supplier_name: string;
+  purchase_date: string;
+  purchase_unit: string;
+  pack_count: number;
+  units_per_pack: number;
+  goods_amount: number;
+  shipping_amount: number;
+  discount_amount: number;
+  reference_note: string;
+};
+
+export function validatePurchaseUpdate(data: PurchaseUpdateInput, today = bangkokToday()): string | null {
+  return validatePurchase({
+    item_id: 'existing',
+    new_item_name: '',
+    new_item_category: '',
+    new_item_unit: '',
+    new_min_stock: 0,
+    supplier_name: data.supplier_name,
+    purchase_date: data.purchase_date,
+    purchase_unit: data.purchase_unit,
+    purchase_qty: data.pack_count,
+    units_per_pack: data.units_per_pack,
+    goods_amount: data.goods_amount,
+    shipping_amount: data.shipping_amount,
+    discount_amount: data.discount_amount,
+    reference_note: data.reference_note,
+  }, today);
+}
 
 /** Compare one SKU only. Sum money / sum units, never average invoice prices. */
 export function summarizePurchases(rows: readonly PurchaseReceipt[]) {

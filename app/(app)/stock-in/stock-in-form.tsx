@@ -33,7 +33,7 @@ function PurchaseForm({ items, branchId, requestId, onNext }: Props & { requestI
   const field = (key: string, label: string, options: { type?: string; min?: string; step?: string; maxLength?: number; placeholder?: string; required?: boolean } = {}) => (
     <div className="space-y-1.5">
       <Label htmlFor={key}>{label}</Label>
-      <Input id={key} name={key} value={values[key]} onChange={e => update(key,e.target.value)} className={inventoryInput} required={options.required ?? true} {...options} />
+      <Input id={key} name={key} value={values[key]} onChange={e => update(key,e.target.value)} className={inventoryInput} required={options.required ?? true} inputMode={options.type === "number" ? "decimal" : undefined} {...options} />
     </div>
   );
   return (

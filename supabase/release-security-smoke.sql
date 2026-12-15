@@ -12,6 +12,12 @@ do $$ begin
  or has_table_privilege('authenticated','public.sc_wht_certificates','delete') or has_table_privilege('authenticated','public.user_branch_access','insert')
  or has_table_privilege('authenticated','public.user_branch_access','delete') or has_function_privilege('authenticated','public.rrs_create_expense(uuid,uuid,text,jsonb)','execute')
  or has_function_privilege('anon','public.rrs_delete_expense(uuid,uuid,text,jsonb)','execute') then raise exception 'Expense command boundary missing';end if;
+ if has_function_privilege('anon','public.inv_fn_update_purchase_receipt(uuid,jsonb)','execute')
+   or has_function_privilege('anon','public.inv_fn_delete_purchase_receipt(uuid,text)','execute')
+   or has_table_privilege('authenticated','public.inv_purchase_receipts','update')
+   or has_table_privilege('authenticated','public.inv_purchase_receipts','delete') then
+   raise exception 'Purchase receipt mutation boundary missing';
+ end if;
  if not exists(select 1 from pg_trigger where tgrelid='public.profiles'::regclass and tgname='rrs_guard_profile') then raise exception 'Profile guard missing'; end if;
 end $$;
 do $$ declare actor uuid; begin
@@ -30,6 +36,11 @@ do $$ begin
  if exists(select 1 from public.inv_v_item_stock v where not public.fn_can_access_branch(v.branch_id)) then
   raise exception 'Cross-tenant inventory view rows remain';
  end if;
+ begin
+  perform public.inv_fn_delete_purchase_receipt(gen_random_uuid(),'smoke');
+  raise exception 'Non-super-admin purchase delete was permitted';
+ exception when insufficient_privilege then null;
+ end;
 end $$;
 reset role;
 do $$ begin

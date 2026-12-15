@@ -2095,6 +2095,12 @@ isOneToOne: false
 "inv_fn_receive_purchase":
 { Args: { "p_branch_id": string,"p_data": Json,"p_request_id": string }; Returns: string
                            },
+"inv_fn_update_purchase_receipt":
+{ Args: { "p_receipt_id": string,"p_data": Json }; Returns: Json
+                           },
+"inv_fn_delete_purchase_receipt":
+{ Args: { "p_receipt_id": string,"p_reason"?: string }; Returns: Json
+                           },
 "inv_fn_set_alert_muted":
 { Args: { "p_branch_id": string,"p_item_id": string,"p_muted": boolean }; Returns: undefined
                            },

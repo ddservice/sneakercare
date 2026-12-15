@@ -24,6 +24,9 @@ import {
   Bell,
   BellOff,
   ArrowUpFromLine,
+  Layers,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import Link from "next/link";
 import { ModalBackdrop } from "@/components/modal-shell";
@@ -33,21 +36,43 @@ import type { Role } from "@/lib/permissions";
 export type InventoryRow = {
   id: string;
   item_id: string;
+  sku?: string | null;
   name: string;
   item_type: string;
   category: string;
   base_unit: string;
   purchase_unit: string;
+  purchase_unit_qty?: number;
   current_qty: number;
   min_stock_level: number;
   avg_unit_cost: number;
   total_value: number;
   is_low_stock: boolean;
   is_active: boolean;
-  /** ปิดแจ้งเตือนสต๊อกต่ำเฉพาะรายการนี้ — เช่น ของใช้ภายในร้านที่ไม่ต้องเติมตามรอบ
-   * หรือของที่ตั้งใจสั่งทีละน้อยจนติดขั้นต่ำเป็นปกติ ไม่ใช่ของหมดจริง */
+  /** ปิดแจ้งเตือนสต๊อกต่ำเฉพาะรายการนี้ — เช่น ครุภัณฑ์ ของตกแต่ง หรือของที่ตั้งใจสั่งทีละน้อย */
   alert_muted: boolean;
 };
+
+const SUGGESTED_CATEGORIES = [
+  "น้ำยา/เคมีภัณฑ์ซัก",
+  "อุปกรณ์ซักและถนอม",
+  "ครุภัณฑ์/เครื่องใช้ไฟฟ้า",
+  "งานตกแต่ง/ก่อสร้างร้าน",
+  "บรรจุภัณฑ์",
+  "ทั่วไป",
+];
+
+function formatMoney(n: number) {
+  return n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatQty(n: number) {
+  return n.toLocaleString("th-TH", { maximumFractionDigits: 3 });
+}
+
+function itemTypeLabel(t: string) {
+  return t === "consumable" ? "วัสดุสิ้นเปลือง" : "ครุภัณฑ์/คงคลัง";
+}
 
 export function InventoryClient({
   initialItems,
@@ -66,28 +91,38 @@ export function InventoryClient({
   // Search & Filter State
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | "consumable" | "inventory">("all");
   const [filterLowStockOnly, setFilterLowStockOnly] = useState(false);
+  const [showCategorySummary, setShowCategorySummary] = useState(true);
 
   // Edit Modal State
   const [editingItem, setEditingItem] = useState<InventoryRow | null>(null);
+  const [editSku, setEditSku] = useState("");
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("");
+  const [editItemType, setEditItemType] = useState<"consumable" | "inventory">("consumable");
   const [editUnit, setEditUnit] = useState("");
-  const [editQty, setEditQty] = useState<number>(0);
-  const [editCost, setEditCost] = useState<number>(0);
-  const [editMin, setEditMin] = useState<number>(1);
+  const [editPurchaseUnit, setEditPurchaseUnit] = useState("");
+  const [editPurchaseQty, setEditPurchaseQty] = useState("1");
+  const [editQty, setEditQty] = useState("0");
+  const [editCost, setEditCost] = useState("0");
+  const [editMin, setEditMin] = useState("1");
   const [editMuted, setEditMuted] = useState<boolean>(false);
 
   // Create Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [newSku, setNewSku] = useState("");
   const [newName, setNewName] = useState("");
-  const [newCategory, setNewCategory] = useState("น้ำยาทำความสะอาด");
+  const [newCategory, setNewCategory] = useState("น้ำยา/เคมีภัณฑ์ซัก");
+  const [newItemType, setNewItemType] = useState<"consumable" | "inventory">("consumable");
   const [newUnit, setNewUnit] = useState("ขวด");
-  const [newQty, setNewQty] = useState<number>(0);
-  const [newCost, setNewCost] = useState<number>(0);
-  const [newMin, setNewMin] = useState<number>(5);
+  const [newPurchaseUnit, setNewPurchaseUnit] = useState("");
+  const [newPurchaseQty, setNewPurchaseQty] = useState("1");
+  const [newQty, setNewQty] = useState("0");
+  const [newCost, setNewCost] = useState("0");
+  const [newMin, setNewMin] = useState("2");
+  const [newMuted, setNewMuted] = useState(false);
 
-  // Categories list
   const categories = useMemo(() => {
     const set = new Set<string>();
     items.forEach((i) => {
@@ -96,40 +131,65 @@ export function InventoryClient({
     return Array.from(set);
   }, [items]);
 
-  // Filtered Items
+  const datalistCategories = useMemo(() => {
+    return Array.from(new Set([...categories, ...SUGGESTED_CATEGORIES]));
+  }, [categories]);
+
+  // Summary by Category (models Sheet 3: สรุปต้นทุนตามหมวดหมู่)
+  const categoryBreakdown = useMemo(() => {
+    const map = new Map<string, { category: string; count: number; totalUnits: number; totalValue: number }>();
+    for (const item of items) {
+      const cat = item.category || "ทั่วไป";
+      const cur = map.get(cat) ?? { category: cat, count: 0, totalUnits: 0, totalValue: 0 };
+      cur.count += 1;
+      cur.totalUnits += item.current_qty || 0;
+      cur.totalValue += item.total_value || 0;
+      map.set(cat, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.totalValue - a.totalValue || b.count - a.count);
+  }, [items]);
+
   const filteredItems = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
     return items.filter((item) => {
       const matchSearch =
-        item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (item.category && item.category.toLowerCase().includes(searchTerm.toLowerCase()));
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        (item.sku && item.sku.toLowerCase().includes(q)) ||
+        (item.category && item.category.toLowerCase().includes(q));
       const matchCat = categoryFilter === "all" || item.category === categoryFilter;
+      const matchType = typeFilter === "all" || item.item_type === typeFilter;
       const matchLow = !filterLowStockOnly || item.is_low_stock;
-      return matchSearch && matchCat && matchLow;
+      return matchSearch && matchCat && matchType && matchLow;
     });
-  }, [items, searchTerm, categoryFilter, filterLowStockOnly]);
+  }, [items, searchTerm, categoryFilter, typeFilter, filterLowStockOnly]);
 
   // Summary Metrics
-  const lowStockCount = items.filter((i) => i.is_low_stock).length;
+  const lowStockCount = items.filter((i) => i.is_low_stock && !i.alert_muted).length;
+  const totalUnits = items.reduce((acc, row) => acc + (row.current_qty || 0), 0);
   const totalValuation = items.reduce((acc, row) => acc + (row.total_value || 0), 0);
+  const filteredValuation = filteredItems.reduce((acc, row) => acc + (row.total_value || 0), 0);
+  const consumableCount = items.filter((i) => i.item_type === "consumable").length;
+  const assetCount = items.filter((i) => i.item_type !== "consumable").length;
 
-  // Open Edit Modal
   function handleOpenEdit(item: InventoryRow) {
     setEditingItem(item);
+    setEditSku(item.sku || "");
     setEditName(item.name);
     setEditCategory(item.category || "ทั่วไป");
+    setEditItemType(item.item_type === "consumable" ? "consumable" : "inventory");
     setEditUnit(item.base_unit || "ชิ้น");
-    setEditQty(item.current_qty);
-    setEditCost(item.avg_unit_cost);
-    setEditMin(item.min_stock_level);
+    setEditPurchaseUnit(item.purchase_unit || item.base_unit || "ชิ้น");
+    setEditPurchaseQty(String(item.purchase_unit_qty ?? 1));
+    setEditQty(String(item.current_qty));
+    setEditCost(String(item.avg_unit_cost));
+    setEditMin(String(item.min_stock_level));
     setEditMuted(item.alert_muted);
   }
 
-  // สลับสถานะ "ปิดแจ้งเตือน" แบบเร็ว — ไม่ต้องเปิด modal แก้ไขทั้งหมดถ้าแค่จะปิด/เปิดแจ้งเตือน
   function handleToggleMute(item: InventoryRow) {
     const nextMuted = !item.alert_muted;
-    setItems((prev) =>
-      prev.map((i) => (i.id === item.id ? { ...i, alert_muted: nextMuted } : i))
-    );
+    setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, alert_muted: nextMuted } : i)));
     startTransition(async () => {
       const res = await toggleItemAlertMute(item.item_id, nextMuted);
       if (res.success) {
@@ -139,10 +199,7 @@ export function InventoryClient({
             : `เปิดแจ้งเตือนสต๊อกต่ำของ "${item.name}" อีกครั้ง`
         );
       } else {
-        // ย้อนกลับถ้าบันทึกไม่สำเร็จ ไม่ให้ UI ค้างสถานะที่ยังไม่ได้บันทึกจริง
-        setItems((prev) =>
-          prev.map((i) => (i.id === item.id ? { ...i, alert_muted: item.alert_muted } : i))
-        );
+        setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, alert_muted: item.alert_muted } : i)));
         toast.error(res.error || "เปลี่ยนสถานะการแจ้งเตือนไม่สำเร็จ");
       }
     });
@@ -152,7 +209,6 @@ export function InventoryClient({
     setEditingItem(null);
   }
 
-  // Save Edit
   function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editingItem) return;
@@ -161,15 +217,25 @@ export function InventoryClient({
       return;
     }
 
+    const parsedQty = Number(editQty) || 0;
+    const parsedCost = Number(editCost) || 0;
+    const parsedMin = Number(editMin) || 0;
+    const parsedPurchaseQty = Math.max(0.001, Number(editPurchaseQty) || 1);
+    const cleanSku = editSku.trim() ? editSku.trim().toUpperCase() : null;
+
     startTransition(async () => {
       const res = await updateInventoryItem({
         id: editingItem.id,
+        sku: cleanSku,
         name: editName.trim(),
-        category: editCategory.trim(),
-        base_unit: editUnit.trim(),
-        current_qty: editQty,
-        ...(isCostVisible ? { avg_unit_cost: editCost } : {}),
-        min_stock_level: editMin,
+        category: editCategory.trim() || "ทั่วไป",
+        item_type: editItemType,
+        base_unit: editUnit.trim() || "ชิ้น",
+        purchase_unit: editPurchaseUnit.trim() || editUnit.trim() || "ชิ้น",
+        purchase_unit_qty: parsedPurchaseQty,
+        current_qty: parsedQty,
+        ...(isCostVisible ? { avg_unit_cost: parsedCost } : {}),
+        min_stock_level: parsedMin,
       });
 
       if (!res.success) {
@@ -177,7 +243,6 @@ export function InventoryClient({
         return;
       }
 
-      // สถานะแจ้งเตือนบันทึกแยกจากฟิลด์อื่น (คนละตาราง/action) — ยิงต่อเมื่อค่าเปลี่ยนจริงเท่านั้น
       let muteError: string | undefined;
       if (editMuted !== editingItem.alert_muted) {
         const muteRes = await toggleItemAlertMute(editingItem.item_id, editMuted);
@@ -185,20 +250,24 @@ export function InventoryClient({
       }
 
       if (!muteError) {
-        toast.success(`แก้ไขข้อมูล "${editName}" สำเร็จเรียบร้อย`);
+        toast.success(`แก้ไขข้อมูล "${editName.trim()}" เรียบร้อย`);
         setItems((prev) =>
           prev.map((i) =>
             i.id === editingItem.id
               ? {
                   ...i,
+                  sku: cleanSku,
                   name: editName.trim(),
-                  category: editCategory.trim(),
-                  base_unit: editUnit.trim(),
-                  current_qty: editQty,
-                  avg_unit_cost: isCostVisible ? editCost : i.avg_unit_cost,
-                  min_stock_level: editMin,
-                  total_value: editQty * (isCostVisible ? editCost : i.avg_unit_cost),
-                  is_low_stock: editQty <= editMin,
+                  category: editCategory.trim() || "ทั่วไป",
+                  item_type: editItemType,
+                  base_unit: editUnit.trim() || "ชิ้น",
+                  purchase_unit: editPurchaseUnit.trim() || editUnit.trim() || "ชิ้น",
+                  purchase_unit_qty: parsedPurchaseQty,
+                  current_qty: parsedQty,
+                  avg_unit_cost: isCostVisible ? parsedCost : i.avg_unit_cost,
+                  min_stock_level: parsedMin,
+                  total_value: parsedQty * (isCostVisible ? parsedCost : i.avg_unit_cost),
+                  is_low_stock: parsedQty <= parsedMin,
                   alert_muted: editMuted,
                 }
               : i
@@ -206,13 +275,11 @@ export function InventoryClient({
         );
         handleCloseEdit();
       } else {
-        // ข้อมูลสินค้าหลักบันทึกไปแล้ว แค่สถานะแจ้งเตือนล้มเหลว — บอกให้ชัดว่าอันไหนติด
         toast.error(muteError || "บันทึกข้อมูลสินค้าสำเร็จ แต่ตั้งค่าแจ้งเตือนไม่สำเร็จ");
       }
     });
   }
 
-  // Save Create
   function handleSaveCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!newName.trim()) {
@@ -220,51 +287,62 @@ export function InventoryClient({
       return;
     }
 
+    const parsedQty = Number(newQty) || 0;
+    const parsedCost = Number(newCost) || 0;
+    const parsedMin = Number(newMin) || 0;
+    const parsedPurchaseQty = Math.max(0.001, Number(newPurchaseQty) || 1);
+    const cleanSku = newSku.trim() ? newSku.trim().toUpperCase() : null;
+
     startTransition(async () => {
       const res = await createInventoryItem({
+        sku: cleanSku,
         name: newName.trim(),
-        category: newCategory.trim(),
-        base_unit: newUnit.trim(),
-        current_qty: newQty,
-        ...(isCostVisible ? { avg_unit_cost: newCost } : {}),
-        min_stock_level: newMin,
+        category: newCategory.trim() || "ทั่วไป",
+        item_type: newItemType,
+        base_unit: newUnit.trim() || "ชิ้น",
+        purchase_unit: newPurchaseUnit.trim() || newUnit.trim() || "ชิ้น",
+        purchase_unit_qty: parsedPurchaseQty,
+        current_qty: parsedQty,
+        ...(isCostVisible ? { avg_unit_cost: parsedCost } : {}),
+        min_stock_level: parsedMin,
+        alert_muted: newMuted,
       });
 
-      // id มาจาก view จึงเป็น nullable — ถ้าไม่มี id จะใช้เป็น key ของแถวไม่ได้
       if (res.success && res.item?.id) {
-        // เก็บ id ใส่ตัวแปรก่อน: TypeScript narrow ค่าข้าม closure ของ setItems ให้ไม่ได้
         const newItemId = res.item.id;
-        toast.success(`เพิ่มสินค้า "${newName}" เรียบร้อย`);
+        toast.success(`เพิ่มรายการ "${newName.trim()}" เรียบร้อย`);
         setItems((prev) => [
           {
             id: newItemId,
             item_id: newItemId,
+            sku: cleanSku,
             name: newName.trim(),
-            category: newCategory.trim(),
-            item_type: "inventory",
-            base_unit: newUnit.trim(),
-            purchase_unit: newUnit.trim(),
-            current_qty: newQty,
-            min_stock_level: newMin,
-            avg_unit_cost: newCost,
-            total_value: newQty * newCost,
-            is_low_stock: newQty <= newMin,
+            category: newCategory.trim() || "ทั่วไป",
+            item_type: newItemType,
+            base_unit: newUnit.trim() || "ชิ้น",
+            purchase_unit: newPurchaseUnit.trim() || newUnit.trim() || "ชิ้น",
+            purchase_unit_qty: parsedPurchaseQty,
+            current_qty: parsedQty,
+            min_stock_level: parsedMin,
+            avg_unit_cost: isCostVisible ? parsedCost : 0,
+            total_value: parsedQty * (isCostVisible ? parsedCost : 0),
+            is_low_stock: parsedQty <= parsedMin,
             is_active: true,
-            alert_muted: false,
+            alert_muted: newMuted,
           },
           ...prev,
         ]);
         setIsCreateOpen(false);
+        setNewSku("");
         setNewName("");
-        setNewQty(0);
-        setNewCost(0);
+        setNewQty("0");
+        setNewCost("0");
       } else {
         toast.error(res.error || "เกิดข้อผิดพลาดในการสร้างสินค้า");
       }
     });
   }
 
-  // Delete Item
   function handleDeleteItem(item: InventoryRow) {
     if (!confirm(`คุณต้องการลบ/ปิดการใช้งาน "${item.name}" ใช่หรือไม่?`)) return;
 
@@ -279,37 +357,53 @@ export function InventoryClient({
     });
   }
 
-  // Export to Excel
   function exportToExcel() {
-    const data = items.map((i, idx) => {
+    const stockSheet = items.map((i, idx) => {
       const row: Record<string, string | number> = {
         ลำดับ: idx + 1,
-        รายการสินค้า: i.name,
+        รหัสสินค้า: i.sku || "-",
         หมวดหมู่: i.category || "ทั่วไป",
+        ประเภท: itemTypeLabel(i.item_type),
+        รายการสินค้า: i.name,
         หน่วยนับ: i.base_unit,
         จำนวนคงเหลือ: i.current_qty,
         จุดสั่งซื้อขั้นต่ำ: i.min_stock_level,
-        สถานะ: i.is_low_stock ? "ใกล้หมด" : "ปกติ",
+        สถานะ: i.is_low_stock ? (i.alert_muted ? "ปิดแจ้งเตือน" : "ใกล้หมด") : "ปกติ",
       };
       if (isCostVisible) {
-        row["ราคาต้นทุนต่อหน่วย"] = i.avg_unit_cost;
-        row["มูลค่าสต๊อกรวม"] = i.total_value;
+        row["ต้นทุนเฉลี่ย/หน่วย (บาท)"] = i.avg_unit_cost;
+        row["มูลค่าคงเหลือ (บาท)"] = Number(i.total_value.toFixed(2));
       }
       return row;
     });
 
-    downloadJsonWorkbook(`DD-Management_Inventory_${new Date().toISOString().slice(0, 10)}.xlsx`, [
-      { name: "Inventory", rows: data },
-    ]);
+    const sheets: { name: string; rows: Record<string, string | number>[] }[] = [
+      { name: "ทะเบียนสต๊อกและต้นทุน", rows: stockSheet },
+    ];
+
+    if (isCostVisible && categoryBreakdown.length > 0) {
+      sheets.push({
+        name: "สรุปต้นทุนตามหมวดหมู่",
+        rows: categoryBreakdown.map((c) => ({
+          หมวดหมู่: c.category,
+          จำนวนรายการ: c.count,
+          จำนวนหน่วยรวม: c.totalUnits,
+          "มูลค่าสต๊อกสุทธิ (บาท)": Number(c.totalValue.toFixed(2)),
+          "สัดส่วน (%)": totalValuation > 0 ? Number(((c.totalValue / totalValuation) * 100).toFixed(1)) : 0,
+        })),
+      });
+    }
+
+    downloadJsonWorkbook(`DD-Care_Inventory_${new Date().toISOString().slice(0, 10)}.xlsx`, sheets);
     toast.success("ดาวน์โหลดไฟล์ Excel คลังสินค้าเรียบร้อย");
   }
 
   return (
     <InventoryShell
-      title="คลังสินค้า"
+      title="คลังสินค้าและต้นทุน"
       description={
         isCostVisible
-          ? "ดูยอดคงเหลือ จุดสั่งซื้อขั้นต่ำ และต้นทุนถัวเฉลี่ยของสาขาที่เลือก"
+          ? "ทะเบียนสต๊อกคงเหลือ ต้นทุนเฉลี่ยต่อหน่วย และสรุปต้นทุนแยกตามหมวดหมู่ของสาขาที่เลือก"
           : "ดูยอดคงเหลือและจุดสั่งซื้อขั้นต่ำของสาขาที่เลือก"
       }
       role={role}
@@ -317,7 +411,7 @@ export function InventoryClient({
         <>
           {canEdit && (
             <Button onClick={() => setIsCreateOpen(true)} className="h-9 gap-1.5 text-sm">
-              <PackagePlus className="h-4 w-4" /> เพิ่มสินค้า
+              <PackagePlus className="h-4 w-4" /> เพิ่มรายการ
             </Button>
           )}
           <Button variant="outline" onClick={exportToExcel} className="h-9 gap-1.5 text-sm">
@@ -326,371 +420,564 @@ export function InventoryClient({
         </>
       }
     >
-      <div className="space-y-5">
-
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <button
-          type="button"
-          onClick={() => {
-            setFilterLowStockOnly(false);
-            setCategoryFilter("all");
-            setSearchTerm("");
-          }}
-          className={`rounded-xl border bg-card p-4 text-left transition-colors ${
-            !filterLowStockOnly && categoryFilter === "all" && !searchTerm
-              ? "border-[#14532D]/45 ring-1 ring-[#14532D]/20 dark:border-emerald-500/50 dark:ring-emerald-500/20"
-              : "border-border hover:border-foreground/20"
-          }`}
-        >
-          <p className="text-xs text-muted-foreground">รายการทั้งหมด</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
-            {items.length}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            const nextState = !filterLowStockOnly;
-            setFilterLowStockOnly(nextState);
-            if (nextState) {
-              setCategoryFilter("all");
-              setSearchTerm("");
-            }
-          }}
-          className={`rounded-xl border bg-card p-4 text-left transition-colors ${
-            filterLowStockOnly
-              ? "border-rose-400 ring-1 ring-rose-300/60 dark:border-rose-700"
-              : "border-border hover:border-foreground/20"
-          }`}
-        >
-          <p className="text-xs text-muted-foreground">ใกล้หมด</p>
-          <p className={`mt-1 text-2xl font-semibold tabular-nums ${lowStockCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-[#14532D] dark:text-emerald-400"}`}>
-            {lowStockCount}
-          </p>
-        </button>
-
-        {isCostVisible ? (
-          <div className="col-span-2 rounded-xl border border-border bg-card p-4 sm:col-span-1">
-            <p className="text-xs text-muted-foreground">มูลค่าคลัง (ต้นทุน)</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
-              ฿{totalValuation.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
-            </p>
-          </div>
-        ) : (
-          <div className="hidden sm:block" />
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[12rem] flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="text"
-            placeholder="ค้นหาชื่อหรือหมวดหมู่"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="h-10 bg-card pl-9"
-          />
-        </div>
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="h-10 rounded-lg border border-border bg-card px-3 text-sm text-foreground"
-        >
-          <option value="all">ทุกหมวดหมู่</option>
-          {categories.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <Button
-          type="button"
-          variant={filterLowStockOnly ? "default" : "outline"}
-          onClick={() => {
-            const nextState = !filterLowStockOnly;
-            setFilterLowStockOnly(nextState);
-            if (nextState) {
-              setCategoryFilter("all");
-              setSearchTerm("");
-            }
-          }}
-          className={`h-10 gap-1.5 text-sm ${filterLowStockOnly ? "bg-rose-600 text-white hover:bg-rose-500" : ""}`}
-        >
-          <AlertTriangle className="h-4 w-4" />
-          ใกล้หมด
-        </Button>
-      </div>
-
-      {filterLowStockOnly && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
-          <span>แสดงเฉพาะรายการใกล้หมด · {filteredItems.length} รายการ</span>
+      <div className="space-y-4">
+        {/* KPI Summary Strip */}
+        <div className={`grid gap-3 ${isCostVisible ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2"}`}>
           <button
             type="button"
             onClick={() => {
               setFilterLowStockOnly(false);
               setCategoryFilter("all");
+              setTypeFilter("all");
               setSearchTerm("");
             }}
-            className="font-medium underline-offset-2 hover:underline"
+            className={`rounded-xl border bg-card p-4 text-left transition-colors ${
+              !filterLowStockOnly && categoryFilter === "all" && typeFilter === "all" && !searchTerm
+                ? "border-[#14532D]/45 ring-1 ring-[#14532D]/20 dark:border-emerald-500/50 dark:ring-emerald-500/20"
+                : "border-border hover:border-foreground/20"
+            }`}
           >
-            แสดงทั้งหมด
+            <p className="text-xs text-muted-foreground">รายการทั้งหมด</p>
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">{items.length}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
+              รวม {formatQty(totalUnits)} หน่วย
+            </p>
           </button>
-        </div>
-      )}
 
-      <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
-        {/* Mobile Card View (< sm) */}
-        <div className="divide-y divide-border sm:hidden">
-          {filteredItems.map((item) => (
-            <div
-              key={item.id}
-              className={`space-y-2.5 p-4 ${
-                item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
+          <button
+            type="button"
+            onClick={() => {
+              const nextState = !filterLowStockOnly;
+              setFilterLowStockOnly(nextState);
+              if (nextState) {
+                setCategoryFilter("all");
+                setTypeFilter("all");
+                setSearchTerm("");
+              }
+            }}
+            className={`rounded-xl border bg-card p-4 text-left transition-colors ${
+              filterLowStockOnly
+                ? "border-rose-400 ring-1 ring-rose-300/60 dark:border-rose-700"
+                : "border-border hover:border-foreground/20"
+            }`}
+          >
+            <p className="text-xs text-muted-foreground">ใกล้หมด (เปิดแจ้งเตือน)</p>
+            <p
+              className={`mt-1 text-2xl font-semibold tabular-nums ${
+                lowStockCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-[#14532D] dark:text-emerald-400"
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-semibold text-sm text-foreground">{item.name}</div>
-                  <div className="mt-0.5 text-xs text-muted-foreground">
-                    {item.category || "ทั่วไป"} · ขั้นต่ำ {item.min_stock_level} {item.base_unit}
-                  </div>
-                </div>
-                <div className="shrink-0 text-right">
-                  <div
-                    className={`text-base font-semibold tabular-nums ${
-                      item.is_low_stock ? "text-rose-600 dark:text-rose-400" : "text-foreground"
-                    }`}
-                  >
-                    {item.current_qty.toLocaleString()}{" "}
-                    <span className="text-xs font-normal text-muted-foreground">{item.base_unit}</span>
-                  </div>
-                  <div className="mt-0.5 flex items-center justify-end gap-1">
-                    {item.is_low_stock ? (
-                      <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                        ใกล้หมด
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-[11px] font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
-                        ปกติ
-                      </span>
-                    )}
-                    {item.alert_muted && (
-                      <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
-                        <BellOff className="h-3 w-3" />
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
+              {lowStockCount}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {lowStockCount > 0 ? "แตะเพื่อดูรายการที่ต้องเติม" : "สต๊อกเพียงพอทุกรายการ"}
+            </p>
+          </button>
 
-              {isCostVisible && (
-                <div className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground tabular-nums">
-                  <span>ต้นทุน ฿{item.avg_unit_cost.toLocaleString("th-TH", { minimumFractionDigits: 2 })}/{item.base_unit}</span>
-                  <span className="font-semibold text-foreground">
-                    รวม ฿{item.total_value.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <Link href="/stock-out">
-                  <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
-                    <ArrowUpFromLine className="h-3.5 w-3.5" /> เบิกใช้
-                  </Button>
-                </Link>
-                {canEdit && (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleToggleMute(item)}
-                      className={`h-8 w-8 p-0 ${item.alert_muted ? "text-amber-600" : "text-muted-foreground"}`}
-                      title={item.alert_muted ? "เปิดแจ้งเตือน" : "ปิดแจ้งเตือน"}
-                    >
-                      {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleOpenEdit(item)}
-                      className="h-8 gap-1 px-2.5 text-xs"
-                    >
-                      <Edit2 className="h-3.5 w-3.5" /> แก้ไข
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleDeleteItem(item)}
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
-                      title="ลบรายการ"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-          {filteredItems.length === 0 && (
-            <div className="px-4 py-12 text-center text-sm text-muted-foreground">
-              ไม่พบรายการที่ตรงกับคำค้นหา
+          {isCostVisible && (
+            <div className="col-span-2 rounded-xl border border-border bg-card p-4 sm:col-span-1">
+              <p className="text-xs text-muted-foreground">มูลค่าคลังและต้นทุนรวม</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                ฿{formatMoney(totalValuation)}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {categoryBreakdown.length} หมวดหมู่ · ต้นทุนสุทธิเฉลี่ย
+              </p>
             </div>
           )}
         </div>
 
-        {/* Desktop Table View (>= sm) */}
-        <div className="hidden overflow-x-auto sm:block">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                <th className="px-4 py-3 font-semibold">สินค้า</th>
-                <th className="px-3 py-3 font-semibold">หมวดหมู่</th>
-                <th className="px-3 py-3 text-right font-semibold">คงเหลือ</th>
-                <th className="px-3 py-3 text-right font-semibold">ขั้นต่ำ</th>
-                {isCostVisible && <th className="px-3 py-3 text-right font-semibold">ต้นทุน/หน่วย</th>}
-                {isCostVisible && <th className="px-3 py-3 text-right font-semibold">มูลค่ารวม</th>}
-                <th className="px-3 py-3 text-center font-semibold">สถานะ</th>
-                <th className="px-4 py-3 text-right font-semibold"> </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {filteredItems.map((item) => (
-                <tr
-                  key={item.id}
-                  className={`transition-colors hover:bg-muted/40 ${
-                    item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
-                  }`}
-                >
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-foreground">{item.name}</div>
-                    <div className="text-xs text-muted-foreground">{item.base_unit}</div>
-                  </td>
-                  <td className="px-3 py-3 text-muted-foreground">{item.category || "ทั่วไป"}</td>
-                  <td
-                    className={`px-3 py-3 text-right tabular-nums ${
-                      item.is_low_stock ? "font-semibold text-rose-600 dark:text-rose-400" : "text-foreground"
-                    }`}
-                  >
-                    {item.current_qty.toLocaleString()}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">{item.min_stock_level}</td>
-                  {isCostVisible && (
-                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
-                      {item.avg_unit_cost.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
-                    </td>
-                  )}
-                  {isCostVisible && (
-                    <td className="px-3 py-3 text-right tabular-nums font-medium text-foreground">
-                      {item.total_value.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
-                    </td>
-                  )}
-                  <td className="px-3 py-3 text-center">
-                    {item.is_low_stock ? (
-                      <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                        ใกล้หมด
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-xs font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
-                        ปกติ
-                      </span>
-                    )}
-                    {item.alert_muted && (
-                      <span className="mt-1 flex items-center justify-center gap-0.5 text-[11px] text-muted-foreground">
-                        <BellOff className="h-3 w-3" /> ปิดแจ้ง
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1">
-                      {canEdit && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleToggleMute(item)}
-                          className={`h-8 w-8 p-0 ${
-                            item.alert_muted ? "text-amber-600 hover:bg-amber-50" : "text-muted-foreground"
-                          }`}
-                          title={
-                            item.alert_muted
-                              ? "เปิดแจ้งเตือนสต๊อกต่ำอีกครั้ง"
-                              : "ปิดแจ้งเตือนสต๊อกต่ำ (เช่น ของใช้ในร้าน หรือของที่ตั้งใจสั่งทีละน้อย)"
-                          }
-                        >
-                          {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                        </Button>
+        {/* Category Cost Breakdown (POS Standard — matches Sheet 3) */}
+        {isCostVisible && categoryBreakdown.length > 0 && (
+          <section className="rounded-xl border border-border bg-card">
+            <button
+              type="button"
+              onClick={() => setShowCategorySummary((v) => !v)}
+              className="flex w-full items-center justify-between px-4 py-3 text-left"
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Layers className="h-4 w-4 text-muted-foreground" />
+                สรุปต้นทุนตามหมวดหมู่
+                <span className="text-xs font-normal text-muted-foreground">
+                  (แตะหมวดหมู่เพื่อกรองตาราง)
+                </span>
+              </span>
+              {showCategorySummary ? (
+                <ChevronUp className="h-4 w-4 text-muted-foreground" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-muted-foreground" />
+              )}
+            </button>
+
+            {showCategorySummary && (
+              <div className="grid grid-cols-1 gap-2 border-t border-border p-3 sm:grid-cols-2 lg:grid-cols-4">
+                {categoryBreakdown.map((cat) => {
+                  const pct = totalValuation > 0 ? (cat.totalValue / totalValuation) * 100 : 0;
+                  const active = categoryFilter === cat.category;
+                  return (
+                    <button
+                      key={cat.category}
+                      type="button"
+                      onClick={() => {
+                        setFilterLowStockOnly(false);
+                        setCategoryFilter(active ? "all" : cat.category);
+                      }}
+                      className={`rounded-lg border p-3 text-left transition-colors ${
+                        active
+                          ? "border-[#14532D] bg-[#EEF5F0]/70 dark:border-emerald-500 dark:bg-emerald-950/30"
+                          : "border-border bg-background/60 hover:bg-muted/40"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-semibold text-foreground">{cat.category}</span>
+                        <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                          {pct.toFixed(1)}%
+                        </span>
+                      </div>
+                      <p className="mt-1 text-base font-semibold tabular-nums text-foreground">
+                        ฿{formatMoney(cat.totalValue)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                        {cat.count} รายการ · {formatQty(cat.totalUnits)} หน่วย
+                      </p>
+                      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-[#14532D] dark:bg-emerald-500"
+                          style={{ width: `${Math.min(100, Math.max(pct, 2))}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* Filter Bar: Type Tabs + Search + Category Select */}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { key: "all", label: `ทั้งหมด (${items.length})` },
+                { key: "consumable", label: `วัสดุสิ้นเปลือง/น้ำยา (${consumableCount})` },
+                { key: "inventory", label: `ครุภัณฑ์/ตกแต่ง (${assetCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setTypeFilter(tab.key)}
+                className={`min-h-9 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                  typeFilter === tab.key
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-card text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[12rem] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="text"
+                placeholder="ค้นหารหัส SKU, ชื่อสินค้า หรือหมวดหมู่"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="h-10 bg-card pl-9"
+              />
+            </div>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="h-10 rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+            >
+              <option value="all">ทุกหมวดหมู่</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              variant={filterLowStockOnly ? "default" : "outline"}
+              onClick={() => {
+                const nextState = !filterLowStockOnly;
+                setFilterLowStockOnly(nextState);
+                if (nextState) {
+                  setCategoryFilter("all");
+                  setTypeFilter("all");
+                  setSearchTerm("");
+                }
+              }}
+              className={`h-10 gap-1.5 text-sm ${
+                filterLowStockOnly ? "bg-rose-600 text-white hover:bg-rose-500" : ""
+              }`}
+            >
+              <AlertTriangle className="h-4 w-4" />
+              ใกล้หมด
+            </Button>
+          </div>
+        </div>
+
+        {/* Active Filter Context Bar */}
+        {(filterLowStockOnly || categoryFilter !== "all" || typeFilter !== "all" || searchTerm.trim()) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
+            <span className="tabular-nums">
+              แสดง {filteredItems.length} จาก {items.length} รายการ
+              {isCostVisible && (
+                <>
+                  {" "}
+                  · มูลค่ารวมในตัวกรอง{" "}
+                  <strong className="text-foreground">฿{formatMoney(filteredValuation)}</strong>
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setFilterLowStockOnly(false);
+                setCategoryFilter("all");
+                setTypeFilter("all");
+                setSearchTerm("");
+              }}
+              className="font-medium text-foreground underline-offset-2 hover:underline"
+            >
+              ล้างตัวกรอง
+            </button>
+          </div>
+        )}
+
+        {/* Inventory Table / Mobile Cards */}
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
+          {/* Mobile Card View (< sm) */}
+          <div className="divide-y divide-border sm:hidden">
+            {filteredItems.map((item) => (
+              <div
+                key={item.id}
+                className={`space-y-2.5 p-4 ${
+                  item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {item.sku && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
+                          {item.sku}
+                        </span>
                       )}
-                      {canEdit && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleOpenEdit(item)}
-                          className="h-8 gap-1 px-2 text-muted-foreground hover:text-foreground"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" /> แก้ไข
-                        </Button>
+                      <span className="text-[11px] text-muted-foreground">{item.category || "ทั่วไป"}</span>
+                    </div>
+                    <div className="mt-1 text-sm font-semibold leading-snug text-foreground">{item.name}</div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                      {itemTypeLabel(item.item_type)} · ขั้นต่ำ {formatQty(item.min_stock_level)} {item.base_unit}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div
+                      className={`text-base font-semibold tabular-nums ${
+                        item.is_low_stock && !item.alert_muted
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-foreground"
+                      }`}
+                    >
+                      {formatQty(item.current_qty)}{" "}
+                      <span className="text-xs font-normal text-muted-foreground">{item.base_unit}</span>
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-end gap-1">
+                      {item.is_low_stock ? (
+                        <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                          ใกล้หมด
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-[11px] font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
+                          ปกติ
+                        </span>
                       )}
-                      {canEdit && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDeleteItem(item)}
-                          className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
-                          title="ลบรายการ"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                      {item.alert_muted && (
+                        <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
+                          <BellOff className="h-3 w-3" />
+                        </span>
                       )}
                     </div>
-                  </td>
-                </tr>
-              ))}
+                  </div>
+                </div>
 
-              {filteredItems.length === 0 && (
-                <tr>
-                  <td colSpan={isCostVisible ? 8 : 6} className="px-4 py-12 text-center text-muted-foreground">
-                    ไม่พบรายการที่ตรงกับคำค้นหา
-                  </td>
+                {isCostVisible && (
+                  <div className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground tabular-nums">
+                    <span>
+                      เฉลี่ย ฿{formatMoney(item.avg_unit_cost)}/{item.base_unit}
+                    </span>
+                    <span className="font-semibold text-foreground">รวม ฿{formatMoney(item.total_value)}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <Link href="/stock-out">
+                    <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-xs">
+                      <ArrowUpFromLine className="h-3.5 w-3.5" /> เบิกใช้
+                    </Button>
+                  </Link>
+                  {canEdit && (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleToggleMute(item)}
+                        className={`h-9 w-9 p-0 ${item.alert_muted ? "text-amber-600" : "text-muted-foreground"}`}
+                        title={item.alert_muted ? "เปิดแจ้งเตือน" : "ปิดแจ้งเตือน"}
+                      >
+                        {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleOpenEdit(item)}
+                        className="h-9 gap-1 px-3 text-xs"
+                      >
+                        <Edit2 className="h-3.5 w-3.5" /> แก้ไข
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleDeleteItem(item)}
+                        className="h-9 w-9 p-0 text-muted-foreground hover:text-rose-600"
+                        title="ลบรายการ"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+            {filteredItems.length === 0 && (
+              <div className="px-4 py-12 text-center text-sm text-muted-foreground">
+                ไม่พบรายการที่ตรงกับคำค้นหา
+              </div>
+            )}
+          </div>
+
+          {/* Desktop Table View (>= sm) */}
+          <div className="hidden overflow-x-auto sm:block">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                  <th className="px-4 py-3 font-semibold">รหัส / สินค้า</th>
+                  <th className="px-3 py-3 font-semibold">หมวดหมู่</th>
+                  <th className="px-3 py-3 text-right font-semibold">คงเหลือ</th>
+                  <th className="px-3 py-3 text-right font-semibold">ขั้นต่ำ</th>
+                  {isCostVisible && <th className="px-3 py-3 text-right font-semibold">ต้นทุนเฉลี่ย/หน่วย</th>}
+                  {isCostVisible && <th className="px-3 py-3 text-right font-semibold">มูลค่ารวม</th>}
+                  <th className="px-3 py-3 text-center font-semibold">สถานะ</th>
+                  <th className="px-4 py-3 text-right font-semibold"> </th>
                 </tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filteredItems.map((item) => (
+                  <tr
+                    key={item.id}
+                    className={`transition-colors hover:bg-muted/40 ${
+                      item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
+                    }`}
+                  >
+                    <td className="px-4 py-3">
+                      <div className="flex items-start gap-2">
+                        {item.sku && (
+                          <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
+                            {item.sku}
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-medium text-foreground">{item.name}</div>
+                          <div className="text-xs text-muted-foreground">
+                            หน่วย: {item.base_unit} · {itemTypeLabel(item.item_type)}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-3 py-3 text-muted-foreground">{item.category || "ทั่วไป"}</td>
+                    <td
+                      className={`px-3 py-3 text-right tabular-nums ${
+                        item.is_low_stock && !item.alert_muted
+                          ? "font-semibold text-rose-600 dark:text-rose-400"
+                          : "text-foreground"
+                      }`}
+                    >
+                      {formatQty(item.current_qty)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                      {formatQty(item.min_stock_level)}
+                    </td>
+                    {isCostVisible && (
+                      <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                        {formatMoney(item.avg_unit_cost)}
+                      </td>
+                    )}
+                    {isCostVisible && (
+                      <td className="px-3 py-3 text-right tabular-nums font-medium text-foreground">
+                        {formatMoney(item.total_value)}
+                      </td>
+                    )}
+                    <td className="px-3 py-3 text-center">
+                      {item.is_low_stock ? (
+                        <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                          ใกล้หมด
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-xs font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
+                          ปกติ
+                        </span>
+                      )}
+                      {item.alert_muted && (
+                        <span className="mt-1 flex items-center justify-center gap-0.5 text-[11px] text-muted-foreground">
+                          <BellOff className="h-3 w-3" /> ปิดแจ้ง
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        {canEdit && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleToggleMute(item)}
+                            className={`h-8 w-8 p-0 ${
+                              item.alert_muted ? "text-amber-600 hover:bg-amber-50" : "text-muted-foreground"
+                            }`}
+                            title={
+                              item.alert_muted
+                                ? "เปิดแจ้งเตือนสต๊อกต่ำอีกครั้ง"
+                                : "ปิดแจ้งเตือนสต๊อกต่ำ (เช่น ครุภัณฑ์/ตกแต่ง หรือของที่สั่งทีละน้อย)"
+                            }
+                          >
+                            {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                          </Button>
+                        )}
+                        {canEdit && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleOpenEdit(item)}
+                            className="h-8 gap-1 px-2 text-muted-foreground hover:text-foreground"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" /> แก้ไข
+                          </Button>
+                        )}
+                        {canEdit && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleDeleteItem(item)}
+                            className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
+                            title="ลบรายการ"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+
+                {filteredItems.length === 0 && (
+                  <tr>
+                    <td colSpan={isCostVisible ? 8 : 6} className="px-4 py-12 text-center text-muted-foreground">
+                      ไม่พบรายการที่ตรงกับคำค้นหา
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
-      </div>
 
+      <datalist id="inventory-category-suggestions">
+        {datalistCategories.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+
+      {/* Edit Modal */}
       {editingItem && (
         <ModalBackdrop
           onClose={() => handleCloseEdit()}
           dismissOnBackdrop={false}
           className="bg-black/50 backdrop-blur-xs"
         >
-          <div className="my-auto w-full max-w-lg space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="my-auto w-full max-w-lg space-y-5 rounded-2xl border border-border bg-card p-5 shadow-xl sm:p-6">
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-white">แก้ไขสินค้า</h3>
-                <p className="mt-0.5 text-sm text-slate-500">{editingItem.name}</p>
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-foreground">แก้ไขรายการสินค้า / ต้นทุน</h3>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {editingItem.sku ? `${editingItem.sku} · ` : ""}
+                  {editingItem.name}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={handleCloseEdit}
-                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">รหัสสินค้า (SKU)</Label>
+                  <Input
+                    type="text"
+                    value={editSku}
+                    onChange={(e) => setEditSku(e.target.value)}
+                    placeholder="เช่น STK-001"
+                    className="h-10 font-mono text-sm uppercase"
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label className="text-xs font-medium text-muted-foreground">
+                    ประเภทคลัง
+                  </Label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { value: "consumable", label: "วัสดุสิ้นเปลือง/น้ำยา" },
+                        { value: "inventory", label: "ครุภัณฑ์/ตกแต่ง" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setEditItemType(opt.value)}
+                        className={`h-10 rounded-lg border px-2 text-xs font-medium transition-colors ${
+                          editItemType === opt.value
+                            ? "border-[#14532D] bg-[#EEF5F0] text-[#14532D] dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            : "border-border bg-background text-muted-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-1.5">
-                <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                  ชื่อสินค้า <span className="text-rose-500">*</span>
+                <Label className="text-xs font-medium text-muted-foreground">
+                  ชื่อรายการสินค้า <span className="text-rose-500">*</span>
                 </Label>
                 <Input
                   type="text"
@@ -703,62 +990,91 @@ export function InventoryClient({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">หมวดหมู่</Label>
+                  <Label className="text-xs font-medium text-muted-foreground">หมวดหมู่</Label>
                   <Input
                     type="text"
+                    list="inventory-category-suggestions"
                     value={editCategory}
                     onChange={(e) => setEditCategory(e.target.value)}
                     className="h-10 text-sm"
-                    placeholder="เช่น น้ำยาซัก, อะไหล่"
+                    placeholder="เลือกหรือพิมพ์หมวดหมู่"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    หน่วยนับ <span className="text-rose-500">*</span>
+                  <Label className="text-xs font-medium text-muted-foreground">
+                    หน่วยนับฐาน <span className="text-rose-500">*</span>
                   </Label>
                   <Input
                     type="text"
                     value={editUnit}
                     onChange={(e) => setEditUnit(e.target.value)}
                     className="h-10 text-sm"
-                    placeholder="ขวด, มล., ชิ้น"
+                    placeholder="ขวด, ใบ, เครื่อง"
                     required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">หน่วยที่สั่งซื้อ</Label>
+                  <Input
+                    type="text"
+                    value={editPurchaseUnit}
+                    onChange={(e) => setEditPurchaseUnit(e.target.value)}
+                    className="h-10 text-sm"
+                    placeholder="แพ็ก, ลัง, ชิ้น"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">จำนวนหน่วยฐานต่อแพ็ก</Label>
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min="0.001"
+                    value={editPurchaseQty}
+                    onChange={(e) => setEditPurchaseQty(e.target.value)}
+                    className="h-10 text-sm tabular-nums"
                   />
                 </div>
               </div>
 
               <div className={`grid gap-3 ${isCostVisible ? "grid-cols-3" : "grid-cols-2"}`}>
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    จำนวนคงเหลือ <span className="text-rose-500">*</span>
+                  <Label className="text-xs font-medium text-muted-foreground">
+                    คงเหลือ <span className="text-rose-500">*</span>
                   </Label>
                   <Input
                     type="number"
+                    inputMode="decimal"
                     step="any"
                     value={editQty}
-                    onChange={(e) => setEditQty(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => setEditQty(e.target.value)}
                     className="h-10 text-sm tabular-nums"
                     required
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">จุดสั่งซื้อขั้นต่ำ</Label>
+                  <Label className="text-xs font-medium text-muted-foreground">จุดสั่งซื้อขั้นต่ำ</Label>
                   <Input
                     type="number"
+                    inputMode="decimal"
                     step="any"
                     value={editMin}
-                    onChange={(e) => setEditMin(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => setEditMin(e.target.value)}
                     className="h-10 text-sm tabular-nums"
                   />
                 </div>
                 {isCostVisible && (
                   <div className="space-y-1.5">
-                    <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">ต้นทุน/หน่วย (฿)</Label>
+                    <Label className="text-xs font-medium text-muted-foreground">ต้นทุน/หน่วย (฿)</Label>
                     <Input
                       type="number"
+                      inputMode="decimal"
                       step="any"
                       value={editCost}
-                      onChange={(e) => setEditCost(parseFloat(e.target.value) || 0)}
+                      onChange={(e) => setEditCost(e.target.value)}
                       className="h-10 text-sm tabular-nums"
                     />
                   </div>
@@ -769,14 +1085,14 @@ export function InventoryClient({
                 className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors ${
                   editMuted
                     ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-                    : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300"
+                    : "border-border bg-muted/40 text-muted-foreground hover:bg-muted/70"
                 }`}
               >
                 <input
                   type="checkbox"
                   checked={editMuted}
                   onChange={(e) => setEditMuted(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 accent-amber-500"
+                  className="mt-0.5 h-4 w-4 rounded border-border accent-amber-600"
                 />
                 <span>
                   <span className="flex items-center gap-1 font-medium">
@@ -784,22 +1100,27 @@ export function InventoryClient({
                     ปิดแจ้งเตือนสต๊อกต่ำสำหรับรายการนี้
                   </span>
                   <span className="mt-0.5 block text-xs opacity-80">
-                    ใช้เมื่อของชิ้นนี้ตั้งใจสั่งทีละน้อย หรือใช้ในร้านเอง — จะไม่ส่ง Telegram
-                    แต่ตารางยังแสดงสถานะใกล้หมดตามปกติ
+                    เหมาะสำหรับครุภัณฑ์ งานตกแต่งร้าน หรือของที่ตั้งใจสั่งทีละน้อย ไม่ต้องส่งแจ้งเตือนเติมสต๊อก
                   </span>
                 </span>
               </label>
 
-              <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-300">
-                ถ้าแก้จำนวนคงเหลือ ระบบจะบันทึกเป็นรายการตรวจนับในประวัติคลังให้อัตโนมัติ
+              <p className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                หากเปลี่ยนจำนวนคงเหลือ ระบบจะบันทึกเป็นรายการปรับปรุงสต๊อกในประวัติคลังให้อัตโนมัติ
               </p>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
                 <Button type="button" variant="outline" onClick={handleCloseEdit} className="h-10">
                   ยกเลิก
                 </Button>
                 <Button type="submit" disabled={isPending} className="h-10 gap-1.5">
-                  {isPending ? "กำลังบันทึก..." : <><Check className="h-4 w-4" /> บันทึก</>}
+                  {isPending ? (
+                    "กำลังบันทึก..."
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4" /> บันทึกการแก้ไข
+                    </>
+                  )}
                 </Button>
               </div>
             </form>
@@ -807,31 +1128,77 @@ export function InventoryClient({
         </ModalBackdrop>
       )}
 
+      {/* Create Modal */}
       {isCreateOpen && (
         <ModalBackdrop
           onClose={() => setIsCreateOpen(false)}
           dismissOnBackdrop={false}
           className="bg-black/50 backdrop-blur-xs"
         >
-          <div className="my-auto w-full max-w-lg space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+          <div className="my-auto w-full max-w-lg space-y-5 rounded-2xl border border-border bg-card p-5 shadow-xl sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-white">เพิ่มสินค้า</h3>
-                <p className="mt-0.5 text-sm text-slate-500">บันทึกเข้าแคตตาล็อกของสาขาที่เลือก</p>
+                <h3 className="text-base font-semibold text-foreground">เพิ่มรายการสินค้าใหม่</h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">บันทึกเข้าแคตตาล็อกของสาขาที่เลือก</p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCreateOpen(false)}
-                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <form onSubmit={handleSaveCreate} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">รหัสสินค้า (SKU)</Label>
+                  <Input
+                    type="text"
+                    value={newSku}
+                    onChange={(e) => setNewSku(e.target.value)}
+                    placeholder="เช่น STK-043"
+                    className="h-10 font-mono text-sm uppercase"
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label className="text-xs font-medium text-muted-foreground">ประเภทคลัง</Label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { value: "consumable", label: "วัสดุสิ้นเปลือง/น้ำยา" },
+                        { value: "inventory", label: "ครุภัณฑ์/ตกแต่ง" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          setNewItemType(opt.value);
+                          if (opt.value === "inventory") {
+                            setNewMin("0");
+                            setNewMuted(true);
+                          } else {
+                            setNewMuted(false);
+                          }
+                        }}
+                        className={`h-10 rounded-lg border px-2 text-xs font-medium transition-colors ${
+                          newItemType === opt.value
+                            ? "border-[#14532D] bg-[#EEF5F0] text-[#14532D] dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            : "border-border bg-background text-muted-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-1.5">
-                <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                  ชื่อสินค้า <span className="text-rose-500">*</span>
+                <Label className="text-xs font-medium text-muted-foreground">
+                  ชื่อรายการสินค้า <span className="text-rose-500">*</span>
                 </Label>
                 <Input
                   type="text"
@@ -845,71 +1212,106 @@ export function InventoryClient({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">หมวดหมู่</Label>
+                  <Label className="text-xs font-medium text-muted-foreground">หมวดหมู่</Label>
                   <Input
                     type="text"
+                    list="inventory-category-suggestions"
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value)}
                     className="h-10 text-sm"
-                    placeholder="น้ำยา, อะไหล่, บรรจุภัณฑ์"
+                    placeholder="เลือกหรือพิมพ์หมวดหมู่"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    หน่วยนับ <span className="text-rose-500">*</span>
+                  <Label className="text-xs font-medium text-muted-foreground">
+                    หน่วยนับฐาน <span className="text-rose-500">*</span>
                   </Label>
                   <Input
                     type="text"
                     value={newUnit}
                     onChange={(e) => setNewUnit(e.target.value)}
                     className="h-10 text-sm"
-                    placeholder="ขวด, มล., ชิ้น"
+                    placeholder="ขวด, ใบ, เครื่อง"
                     required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">หน่วยที่สั่งซื้อ</Label>
+                  <Input
+                    type="text"
+                    value={newPurchaseUnit}
+                    onChange={(e) => setNewPurchaseUnit(e.target.value)}
+                    className="h-10 text-sm"
+                    placeholder="เว้นว่าง = ใช้หน่วยฐาน"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">จำนวนหน่วยฐานต่อแพ็ก</Label>
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    min="0.001"
+                    value={newPurchaseQty}
+                    onChange={(e) => setNewPurchaseQty(e.target.value)}
+                    className="h-10 text-sm tabular-nums"
                   />
                 </div>
               </div>
 
               <div className={`grid gap-3 ${isCostVisible ? "grid-cols-3" : "grid-cols-2"}`}>
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">ยอดยกมาเริ่มต้น</Label>
+                  <Label className="text-xs font-medium text-muted-foreground">ยอดยกมาเริ่มต้น</Label>
                   <Input
                     type="number"
+                    inputMode="decimal"
                     step="any"
                     value={newQty}
-                    onChange={(e) => setNewQty(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => setNewQty(e.target.value)}
                     className="h-10 text-sm tabular-nums"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">จุดสั่งซื้อขั้นต่ำ</Label>
+                  <Label className="text-xs font-medium text-muted-foreground">จุดสั่งซื้อขั้นต่ำ</Label>
                   <Input
                     type="number"
+                    inputMode="decimal"
                     step="any"
                     value={newMin}
-                    onChange={(e) => setNewMin(parseFloat(e.target.value) || 0)}
+                    onChange={(e) => setNewMin(e.target.value)}
                     className="h-10 text-sm tabular-nums"
                   />
                 </div>
                 {isCostVisible && (
                   <div className="space-y-1.5">
-                    <Label className="text-sm font-medium text-slate-700 dark:text-slate-300">ต้นทุน/หน่วย (฿)</Label>
+                    <Label className="text-xs font-medium text-muted-foreground">ต้นทุน/หน่วย (฿)</Label>
                     <Input
                       type="number"
+                      inputMode="decimal"
                       step="any"
                       value={newCost}
-                      onChange={(e) => setNewCost(parseFloat(e.target.value) || 0)}
+                      onChange={(e) => setNewCost(e.target.value)}
                       className="h-10 text-sm tabular-nums"
                     />
                   </div>
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
                 <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)} className="h-10">
                   ยกเลิก
                 </Button>
                 <Button type="submit" disabled={isPending} className="h-10 gap-1.5">
-                  {isPending ? "กำลังบันทึก..." : <><Check className="h-4 w-4" /> เพิ่มสินค้า</>}
+                  {isPending ? (
+                    "กำลังบันทึก..."
+                  ) : (
+                    <>
+                      <Check className="h-4 w-4" /> เพิ่มสินค้า
+                    </>
+                  )}
                 </Button>
               </div>
             </form>
