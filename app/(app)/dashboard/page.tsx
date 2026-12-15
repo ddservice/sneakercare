@@ -17,10 +17,9 @@ export default async function DashboardPage() {
   requireModuleView(profile, "dashboard");
   const supabase = await createClient();
 
-  // super_admin ที่เลือกสาขาไว้ → กรอง tenant ของสาขานั้น (tenantFilter จำค่าต่อ request)
-  // role อื่น RLS กรองให้อยู่แล้ว ไม่ต้อง .eq ซ้ำ
+  // กรองตาม tenant ของสาขาที่กำลังเลือกอยู่ (รองรับทั้ง super_admin และผู้ใช้ที่ได้รับสิทธิ์หลายสาขา)
   const selectedBranchId = await getSelectedBranchId(profile);
-  const tenantId = profile.role === "super_admin" ? await tenantFilter(profile) : null;
+  const tenantId = await tenantFilter(profile);
   const lookbackStart = dashboardLookbackStart(todayYmdBangkok());
   const opexMonths = dashboardLookbackOpexMonths(todayYmdBangkok());
 

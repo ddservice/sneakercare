@@ -36,10 +36,12 @@ export function BranchPicker({
   branches,
   selectedBranchId,
   fullWidth = false,
+  allowAll = true,
 }: {
   branches: BranchOption[];
   selectedBranchId: string | null;
   fullWidth?: boolean;
+  allowAll?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -103,20 +105,24 @@ export function BranchPicker({
         alignItemWithTrigger={false}
         className="min-w-64 p-1"
       >
-        <SelectGroup>
-          <SelectItem value={ALL} className="rounded-lg py-2">
-            <span className="flex items-center gap-2">
-              <Building2 className="h-3.5 w-3.5 text-slate-400" />
-              <span className="flex flex-col">
-                <span className="font-medium">ทุกสาขา</span>
-                <span className="text-[11px] font-normal text-muted-foreground">
-                  ดูภาพรวม · งานรับ-เบิก-ปรับต้องเลือกสาขาก่อน
+        {allowAll && (
+          <>
+            <SelectGroup>
+              <SelectItem value={ALL} className="rounded-lg py-2">
+                <span className="flex items-center gap-2">
+                  <Building2 className="h-3.5 w-3.5 text-slate-400" />
+                  <span className="flex flex-col">
+                    <span className="font-medium">ทุกสาขา</span>
+                    <span className="text-[11px] font-normal text-muted-foreground">
+                      ดูภาพรวม · งานรับ-เบิก-ปรับต้องเลือกสาขาก่อน
+                    </span>
+                  </span>
                 </span>
-              </span>
-            </span>
-          </SelectItem>
-        </SelectGroup>
-        <SelectSeparator />
+              </SelectItem>
+            </SelectGroup>
+            <SelectSeparator />
+          </>
+        )}
         {groups.map((group) => (
           <SelectGroup key={group.tenantName || "branches"}>
             {showTenantGroups && group.tenantName ? (

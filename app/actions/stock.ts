@@ -19,9 +19,12 @@ function revalidateStock(paths: string[]) {
 
 // รวมจุดตรวจ "ทำรายการของสาขาไหน มีสิทธิ์ไหม" ที่ทุก action ด้านล่างต้องเช็คเหมือนกันทุกครั้ง
 // (branch_id จากฟอร์ม/ของ Admin ก็ได้ ไม่งั้น fallback เป็นสาขาประจำของผู้ใช้) ไว้ที่เดียว กันหลุดจุดใดจุดหนึ่ง
-function resolveBranch(profile: Profile, formData: FormData): { branchId: string } | { error: string } {
+async function resolveBranch(
+  profile: Profile,
+  formData: FormData
+): Promise<{ branchId: string } | { error: string }> {
   const branchId = String(formData.get("branch_id") ?? profile.branch_id ?? "");
-  const branchError = assertWritableBranch(profile, branchId);
+  const branchError = await assertWritableBranch(profile, branchId);
   return branchError ? { error: branchError } : { branchId };
 }
 
@@ -37,7 +40,7 @@ export async function createStockOut(_prev: StockActionState, formData: FormData
   if (!itemId || !qty || qty <= 0) {
     return { error: "กรุณาเลือกสินค้าและกรอกจำนวนให้ถูกต้อง" };
   }
-  const branch = resolveBranch(profile, formData);
+  const branch = await resolveBranch(profile, formData);
   if ("error" in branch) return branch;
   const { branchId } = branch;
 
@@ -62,7 +65,7 @@ export async function createStockOut(_prev: StockActionState, formData: FormData
 export async function createStockIn(_prev: StockActionState, formData: FormData): Promise<StockActionState> {
   const profile = await requireProfile();
   requireModuleWrite(profile, "stock-in");
-  const branch = resolveBranch(profile, formData);
+  const branch = await resolveBranch(profile, formData);
   if ("error" in branch) return branch;
   const isNew = formData.get("is_new_item") === "true";
   const field = (key: string) => String(formData.get(key) ?? "").trim();
@@ -111,7 +114,7 @@ export async function createAdjustment(_prev: StockActionState, formData: FormDa
   if (direction !== "increase" && direction !== "decrease") {
     return { error: "กรุณาเลือกทิศทางการปรับปรุง" };
   }
-  const branch = resolveBranch(profile, formData);
+  const branch = await resolveBranch(profile, formData);
   if ("error" in branch) return branch;
   const { branchId } = branch;
 
@@ -150,7 +153,7 @@ export async function createWaste(_prev: StockActionState, formData: FormData): 
   if (!itemId || !qty || qty <= 0 || !reason) {
     return { error: "กรุณาเลือกสินค้า กรอกจำนวน และเหตุผล" };
   }
-  const branch = resolveBranch(profile, formData);
+  const branch = await resolveBranch(profile, formData);
   if ("error" in branch) return branch;
   const { branchId } = branch;
 
@@ -184,7 +187,7 @@ export async function setMinStockLevel(_prev: StockActionState, formData: FormDa
   if (!itemId || Number.isNaN(min) || min < 0) {
     return { error: "กรุณากรอกจุดสั่งซื้อขั้นต่ำให้ถูกต้อง" };
   }
-  const branch = resolveBranch(profile, formData);
+  const branch = await resolveBranch(profile, formData);
   if ("error" in branch) return branch;
   const { branchId } = branch;
 

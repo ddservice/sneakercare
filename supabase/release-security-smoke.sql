@@ -9,7 +9,8 @@ do $$ begin
    raise exception 'Direct ledger writes remain';
  end if;
  if has_table_privilege('authenticated','public.sc_opex','insert') or has_table_privilege('authenticated','public.sc_expense_entries','update')
- or has_table_privilege('authenticated','public.sc_wht_certificates','delete') or has_function_privilege('authenticated','public.rrs_create_expense(uuid,uuid,text,jsonb)','execute')
+ or has_table_privilege('authenticated','public.sc_wht_certificates','delete') or has_table_privilege('authenticated','public.user_branch_access','insert')
+ or has_table_privilege('authenticated','public.user_branch_access','delete') or has_function_privilege('authenticated','public.rrs_create_expense(uuid,uuid,text,jsonb)','execute')
  or has_function_privilege('anon','public.rrs_delete_expense(uuid,uuid,text,jsonb)','execute') then raise exception 'Expense command boundary missing';end if;
  if not exists(select 1 from pg_trigger where tgrelid='public.profiles'::regclass and tgname='rrs_guard_profile') then raise exception 'Profile guard missing'; end if;
 end $$;
@@ -26,7 +27,7 @@ do $$ begin
   raise exception 'Profile escalation was permitted';
  exception when insufficient_privilege then null;
  end;
- if exists(select 1 from public.inv_v_item_stock v where not exists(select 1 from public.branches b where b.id=v.branch_id and b.tenant_id=public.fn_current_tenant())) then
+ if exists(select 1 from public.inv_v_item_stock v where not public.fn_can_access_branch(v.branch_id)) then
   raise exception 'Cross-tenant inventory view rows remain';
  end if;
 end $$;

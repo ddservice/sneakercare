@@ -6,7 +6,14 @@ import { ROLE_LABEL, type Role } from "@/lib/permissions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { EditUserForm, InviteUserForm, UserAccountActions, type BranchOption, type UserRow } from "./user-forms";
+import {
+  BranchAccessForm,
+  EditUserForm,
+  InviteUserForm,
+  UserAccountActions,
+  type BranchOption,
+  type UserRow,
+} from "./user-forms";
 import { withId, text, bool } from "@/lib/db-rows";
 import { PageHeader } from "@/components/page-header";
 import { SettingsNav } from "@/components/settings-nav";
@@ -14,6 +21,7 @@ import { SettingsNav } from "@/components/settings-nav";
 export default async function AdminUsersPage() {
   const profile = await requireProfile();
   requireAdmin(profile);
+  const isSuperAdmin = profile.role === "super_admin";
 
   const supabase = await createClient();
   let users: UserRow[] = [];
@@ -23,101 +31,195 @@ export default async function AdminUsersPage() {
     const [{ data: userRows }, branchRows] = await Promise.all([
       supabase
         .from("profiles")
-        .select("id, username, display_name, role, branch_id, is_active")
+        .select("id, username, display_name, role, branch_id, tenant_id, is_active")
         .order("display_name"),
       getActiveBranches().catch(() => []),
     ]);
 
-    // `profiles` ไม่มีคอลัมน์ email เลย (ระบบ auth เก็บแยกไว้) — ต้องดึงจาก
-    // auth.admin.listUsers() (service_role เท่านั้น) แล้ว join ด้วย id เอง
-    // ⚠️ [แก้บั๊กจริง 2026-09-17] ตารางนี้ไม่เคยแสดง email เลย ทำให้เจ้าของ/super_admin
-    // หาผู้ใช้ด้วยอีเมลที่เชิญไปไม่เจอ (บัญชีมีอยู่จริง แค่ตารางไม่แสดงอีเมลเทียบให้)
-    // listUsers ไม่กรอง tenant เอง — แต่แค่ใช้ทำ lookup ตาม id ที่ RLS กรองมาแล้วจาก userRows
-    // เท่านั้น จึงไม่รั่วอีเมลข้าม tenant
     const emailById = new Map<string, string>();
+    const accessByUser = new Map<string, string[]>();
+    const tenantNameById = new Map<string, string>();
+
     try {
       const admin = createAdminClient();
-      const { data: authList } = await admin.auth.admin.listUsers({ perPage: 1000 });
+      const [{ data: authList }, accessRes, tenantRes] = await Promise.all([
+        admin.auth.admin.listUsers({ perPage: 1000 }),
+        isSuperAdmin
+          ? admin.from("user_branch_access").select("user_id, branch_id")
+          : Promise.resolve({ data: [] as { user_id: string; branch_id: string }[] }),
+        isSuperAdmin
+          ? admin.from("tenants").select("id, name")
+          : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+      ]);
       for (const u of authList?.users ?? []) {
         if (u.email) emailById.set(u.id, u.email);
       }
+      for (const row of accessRes.data ?? []) {
+        const list = accessByUser.get(row.user_id) ?? [];
+        list.push(row.branch_id);
+        accessByUser.set(row.user_id, list);
+      }
+      for (const t of tenantRes.data ?? []) {
+        tenantNameById.set(t.id, t.name);
+      }
     } catch {
-      // non-fatal — ตารางยังแสดงได้ปกติแค่ไม่มีคอลัมน์อีเมล
+      // non-fatal
     }
 
-    // `profiles` เป็นตารางจริงก็จริง แต่ generate types มาเป็น nullable หลายคอลัมน์
-    // จึงต้อง normalize ตรงนี้ครั้งเดียว แทนที่จะปล่อย null ไหลเข้า UI แล้วขึ้น "undefined"
     users = (userRows ?? []).map((u) => ({
       id: u.id,
       username: text(u.username),
       display_name: text(u.display_name) || text(u.username) || "ผู้ใช้",
       role: (u.role ?? "staff") as UserRow["role"],
       branch_id: u.branch_id,
+      tenant_id: u.tenant_id ?? null,
       is_active: bool(u.is_active, true),
       email: emailById.get(u.id) ?? null,
+      granted_branch_ids: accessByUser.get(u.id) ?? [],
     }));
-    branches = withId(branchRows).map((b) => ({ id: b.id, name: text(b.name) }));
+    branches = withId(branchRows).map((b) => ({
+      id: b.id,
+      name: text(b.name),
+      tenantName: b.tenant_id ? tenantNameById.get(b.tenant_id) : undefined,
+    }));
   } catch {
     users = [];
     branches = [];
   }
 
-  const branchName = new Map(branches.map((branch) => [branch.id, branch.name]));
+  const branchById = new Map(branches.map((branch) => [branch.id, branch]));
+
+  function renderBranchAccessSummary(user: UserRow) {
+    if (user.role === "super_admin") {
+      return (
+        <Badge variant="outline" className="border-[#D5E6DA] bg-[#EEF5F0] text-[11px] text-[#14532D] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
+          ทุกสาขา (Super Admin)
+        </Badge>
+      );
+    }
+    if (user.granted_branch_ids.length > 0) {
+      return (
+        <div className="flex flex-wrap gap-1">
+          {user.granted_branch_ids.map((bid) => (
+            <Badge
+              key={bid}
+              variant="outline"
+              className="border-[#D5E6DA] bg-[#EEF5F0] text-[11px] font-medium text-[#14532D] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+            >
+              {branchById.get(bid)?.name ?? "สาขา"}
+            </Badge>
+          ))}
+        </div>
+      );
+    }
+    const homeName = user.branch_id ? branchById.get(user.branch_id)?.name : null;
+    return (
+      <span className="text-xs text-muted-foreground">
+        {homeName ? `${homeName} (ค่าเริ่มต้น)` : "ทุกสาขาในกิจการ"}
+      </span>
+    );
+  }
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="ผู้ใช้และสิทธิ์"
-        description="เชิญบัญชี กำหนดบทบาท และสาขาของกิจการนี้"
+        description={
+          isSuperAdmin
+            ? "เชิญบัญชี กำหนดบทบาท และกำหนดสิทธิ์รายสาขาได้ว่าแต่ละคนมองเห็นสาขาใดบ้าง"
+            : "เชิญบัญชี กำหนดบทบาท และสาขาของกิจการนี้"
+        }
         actions={<InviteUserForm branches={branches} />}
       />
       <SettingsNav />
       <Card>
-        <CardContent className="pt-6">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>ชื่อ</TableHead>
-              <TableHead>ชื่อผู้ใช้</TableHead>
-              <TableHead>อีเมล</TableHead>
-              <TableHead>บทบาท</TableHead>
-              <TableHead>สาขา</TableHead>
-              <TableHead>สถานะ</TableHead>
-              <TableHead className="text-right">จัดการ</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
+        <CardContent className="p-0 sm:pt-4">
+          {/* Mobile Card View (< md) */}
+          <div className="divide-y divide-border md:hidden">
             {users.map((user) => (
-              <TableRow key={user.id}>
-                <TableCell>{user.display_name}</TableCell>
-                <TableCell>{user.username}</TableCell>
-                <TableCell className="text-muted-foreground">{user.email ?? "—"}</TableCell>
-                <TableCell>{ROLE_LABEL[user.role as Role] ?? user.role}</TableCell>
-                <TableCell>{user.branch_id ? branchName.get(user.branch_id) ?? "—" : "ทุกสาขา"}</TableCell>
-                <TableCell>
+              <div key={user.id} className="space-y-2.5 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-sm text-foreground">{user.display_name}</div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      {user.email ?? user.username} · {ROLE_LABEL[user.role as Role] ?? user.role}
+                    </div>
+                  </div>
                   <Badge variant={user.is_active ? "default" : "outline"}>
                     {user.is_active ? "ใช้งานอยู่" : "ปิดใช้งาน"}
                   </Badge>
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex flex-wrap items-center justify-end gap-2">
-                    <EditUserForm user={user} branches={branches} />
-                    <UserAccountActions user={user} />
-                  </div>
-                </TableCell>
-              </TableRow>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[11px] font-medium text-muted-foreground">สาขาที่มองเห็นได้</div>
+                  {renderBranchAccessSummary(user)}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {isSuperAdmin && user.role !== "super_admin" && (
+                    <BranchAccessForm user={user} branches={branches} />
+                  )}
+                  <EditUserForm user={user} branches={branches} />
+                  <UserAccountActions user={user} />
+                </div>
+              </div>
             ))}
             {users.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground">
-                  ยังไม่มีผู้ใช้
-                </TableCell>
-              </TableRow>
+              <div className="px-4 py-10 text-center text-sm text-muted-foreground">
+                ยังไม่มีผู้ใช้
+              </div>
             )}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
+          </div>
+
+          {/* Desktop Table View (>= md) */}
+          <div className="hidden overflow-x-auto md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>ชื่อ</TableHead>
+                  <TableHead>อีเมล / ชื่อผู้ใช้</TableHead>
+                  <TableHead>บทบาท</TableHead>
+                  <TableHead>สาขาที่มองเห็นได้</TableHead>
+                  <TableHead>สถานะ</TableHead>
+                  <TableHead className="text-right">จัดการ</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users.map((user) => (
+                  <TableRow key={user.id}>
+                    <TableCell className="font-medium">{user.display_name}</TableCell>
+                    <TableCell>
+                      <div className="text-sm">{user.email ?? "—"}</div>
+                      <div className="text-xs text-muted-foreground">{user.username}</div>
+                    </TableCell>
+                    <TableCell>{ROLE_LABEL[user.role as Role] ?? user.role}</TableCell>
+                    <TableCell>{renderBranchAccessSummary(user)}</TableCell>
+                    <TableCell>
+                      <Badge variant={user.is_active ? "default" : "outline"}>
+                        {user.is_active ? "ใช้งานอยู่" : "ปิดใช้งาน"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {isSuperAdmin && user.role !== "super_admin" && (
+                          <BranchAccessForm user={user} branches={branches} />
+                        )}
+                        <EditUserForm user={user} branches={branches} />
+                        <UserAccountActions user={user} />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {users.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center text-muted-foreground">
+                      ยังไม่มีผู้ใช้
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

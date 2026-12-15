@@ -1389,6 +1389,18 @@ isOneToOne: false
                   Relationships: [
 
                   ]
+                },"user_branch_access": {
+                  Row: {
+                    "branch_id": string,"created_at": string,"granted_by": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"created_at"?: string,"granted_by"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "branch_id"?: string,"created_at"?: string,"granted_by"?: string | null,"user_id"?: string
+                  }
+                  Relationships: []
                 },"ui_permissions": {
                   Row: {
                     "feature_key": string,"role": string,"updated_at": string,"updated_by": string | null,"visible": boolean

@@ -1,4 +1,10 @@
-## สถานะล่าสุด 2026-12-14 — รีแบรนด์ DD Care Studio + Craft Atelier UX/UI + PWA + Mobile-First + Multi-Category POS (พร้อม commit/push/deploy บน master)
+## สถานะล่าสุด 2026-12-15 — ระบบสิทธิ์รายสาขาโดย Super Admin (`0055_user_branch_access.sql`) + สาขา `SneakerCare สาขาวัดกู่เต้า`
+
+- เพิ่ม migration `0055_user_branch_access.sql` (`public.user_branch_access`, `fn_user_can_access_branch`, `fn_user_can_access_tenant`, `fn_can_access_branch`, `fn_can_access_tenant`, อัปเดต `rrs_private.service_actor`, `assert_actor`, `assert_inventory_scope`, `rrs_read_sales`, `rrs_set_order_status`, RLS policies และ `inv_v_item_stock` / `inv_v_low_stock`): ปิด direct INSERT/UPDATE/DELETE จาก `authenticated`/`anon`, แก้ไขได้เฉพาะ `super_admin` ผ่าน `updateUserBranchAccess` ใน `app/actions/users.ts` และหน้า `/admin/users` (ปุ่ม **กำหนดสาขา**)
+- ผู้ใช้ที่ไม่มีแถวใน `user_branch_access` ใช้สิทธิ์เดิมตาม `profiles.tenant_id`/`branch_id` ทุกประการ; เมื่อ `super_admin` ติ๊กเลือกสาขาให้ผู้ใช้ใดแล้ว ระบบจะแสดง `BranchPicker` และแยกข้อมูลทุกหน้าตาม `tenant_id`/`branch_id` ของสาขาที่เลือก (และบังคับสิทธิ์ซ้ำที่ Postgres RLS + atomic RPC)
+- สร้างกิจการ+สาขาแยกอิสระ **`SneakerCare สาขาวัดกู่เต้า`** (แยกยอดขาย/ค่าใช้จ่าย/กำไร/เงินเดือน/คลังสินค้า 100% จากสาขาเดิม) — ค่าเริ่มต้นเห็นเฉพาะ `super_admin` จนกว่าจะติ๊กอนุญาตให้บัญชีอื่นที่ `/admin/users`
+
+## สถานะก่อนหน้า 2026-12-14 — รีแบรนด์ DD Care Studio + Craft Atelier UX/UI + PWA + Mobile-First + Multi-Category POS
 
 - รีแบรนด์หน้าจอ UI เป็น **DD Care Studio** (ไม่แตะชื่อบริษัท/เลขผู้เสียภาษีใน `tenants` / `sc_settings` บนเอกสารภาษีและสลิปเงินเดือน; `.printable-area` คงฟอนต์ `IBM Plex Sans Thai` และ `#print-portal-root` เดิมครบถ้วน)
 - ปรับระบบดีไซน์เป็น **Craft Atelier** (`app/globals.css`, `app/(app)/layout.tsx`, `app/login/page.tsx`, `components/brand-mark.tsx`, `components/main-nav.tsx`, `components/mobile-nav.tsx`, `components/mobile-bottom-nav.tsx`) — โทน Warm Stone + Deep Forest Green (Dark Mode Warm Charcoal), เพิ่มแถบนำทางล่างสำหรับมือถือ (`MobileBottomNav`), แก้ช่องเลือกเดือน (`type="month"`) ที่ไอคอนปฏิทินทับปีบน `/dashboard` และ `/pos/daily-entry`, เพิ่มมุมมองการ์ดมือถือสำหรับ `/dashboard`, `/inventory`, `/expenses`, และประวัติฝั่งขวาของ `/pos/daily-entry`, และเพิ่มมุมมอง "วันนี้ & 7 วันข้างหน้า" บนมือถือสำหรับ `/roster` (คงงานพิมพ์ A4 `.printable-area` เดิมครบถ้วน)

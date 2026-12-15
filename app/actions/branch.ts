@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { ACTIVE_BRANCH_COOKIE } from "@/lib/branch";
-import { requireProfile, requireAdmin } from "@/lib/auth";
+import { requireProfile, requireAdmin, requireModuleView } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { requireTenantId } from "@/lib/tenant";
@@ -12,13 +12,15 @@ import { errorMessage } from "@/lib/errors";
 
 export async function setActiveBranch(branchId: string) {
   const profile = await requireProfile();
-  requireAdmin(profile);
+  requireModuleView(profile, "dashboard");
 
   const id = branchId.trim();
   const cookieStore = await cookies();
 
   if (!id) {
-    cookieStore.delete(ACTIVE_BRANCH_COOKIE);
+    if (profile.role === "admin" || profile.role === "super_admin") {
+      cookieStore.delete(ACTIVE_BRANCH_COOKIE);
+    }
   } else {
     const supabase = await createClient();
     const { data } = await supabase.from("branches").select("id").eq("id", id).maybeSingle();
@@ -35,8 +37,6 @@ export async function setActiveBranch(branchId: string) {
     }
   }
 
-  // บังคับให้ layout + ทุกหน้าที่อ่านคุกกี้นี้วาดใหม่ — ฝั่ง client ยังต้อง router.refresh()
-  // ต่อด้วย เพราะ RSC ในรอบเดียวกับ Server Action มักยังเห็นคุกกี้ชุดเก่า
   revalidatePath("/", "layout");
 }
 

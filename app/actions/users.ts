@@ -305,3 +305,107 @@ export async function deleteUser(_prev: UserActionState, formData: FormData): Pr
     ? { error: `ลบโปรไฟล์แล้วแต่ลบบัญชีเข้าระบบไม่สำเร็จ: ${authError.message}` }
     : { success: true };
 }
+
+/**
+ * Super Admin กำหนดสิทธิ์รายสาขาต่อผู้ใช้ (migration 0055: public.user_branch_access)
+ * - mode = "custom": ระบุรายชื่อสาขาที่อนุญาตให้เห็นและเข้าถึงได้ (เลือกได้ 1 หรือหลายสาขา ข้ามกิจการได้)
+ * - mode = "default": ลบแถวกำหนดเอง กลับไปใช้สิทธิ์เริ่มต้นตาม tenant_id / branch_id ในโปรไฟล์
+ */
+export async function updateUserBranchAccess(
+  _prev: UserActionState,
+  formData: FormData
+): Promise<UserActionState> {
+  const profile = await requireProfile();
+  requireAdmin(profile);
+  if (profile.role !== "super_admin") {
+    return { error: "เฉพาะผู้ดูแลระบบ (Super Admin) เท่านั้นที่กำหนดสิทธิ์รายสาขาได้" };
+  }
+
+  const userId = String(formData.get("user_id") ?? "").trim();
+  const mode = String(formData.get("mode") ?? "custom").trim();
+  if (!userId) return { error: "ไม่พบผู้ใช้ที่ต้องการกำหนดสิทธิ์" };
+
+  const admin = createAdminClient();
+  const { data: target } = await admin
+    .from("profiles")
+    .select("id, display_name, role, tenant_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (!target) return { error: "ไม่พบผู้ใช้นี้ในระบบ" };
+  if (target.role === "super_admin") {
+    return { error: "Super Admin เห็นได้ทุกสาขาอยู่แล้ว ไม่ต้องกำหนดรายสาขา" };
+  }
+
+  if (mode === "default") {
+    const { error: delErr } = await admin
+      .from("user_branch_access")
+      .delete()
+      .eq("user_id", userId);
+    if (delErr) return { error: `รีเซ็ตสิทธิ์สาขาไม่สำเร็จ: ${delErr.message}` };
+
+    await logAudit({
+      action: "UPDATE",
+      entity: "user",
+      entity_id: userId,
+      actor_id: profile.id,
+      actor_name: profile.display_name,
+      tenant_id: target.tenant_id ?? undefined,
+      detail: { action: "reset_branch_access", target_name: target.display_name },
+    });
+    revalidatePath("/admin/users");
+    revalidatePath("/", "layout");
+    return { success: true };
+  }
+
+  const rawIds = formData
+    .getAll("branch_ids")
+    .map((v) => String(v).trim())
+    .filter(Boolean);
+  const uniqueBranchIds = [...new Set(rawIds)];
+  if (uniqueBranchIds.length === 0) {
+    return { error: "กรุณาเลือกอย่างน้อย 1 สาขา หรือกดรีเซ็ตเป็นค่าเริ่มต้น" };
+  }
+
+  const { data: validBranches, error: branchErr } = await admin
+    .from("inv_branches")
+    .select("id, name")
+    .in("id", uniqueBranchIds)
+    .eq("is_active", true);
+  if (branchErr) return { error: `ตรวจสาขาไม่สำเร็จ: ${branchErr.message}` };
+  if (!validBranches || validBranches.length !== uniqueBranchIds.length) {
+    return { error: "พบสาขาที่ไม่ถูกต้องหรือถูกปิดใช้งาน" };
+  }
+
+  const { error: clearErr } = await admin
+    .from("user_branch_access")
+    .delete()
+    .eq("user_id", userId);
+  if (clearErr) return { error: `ล้างสิทธิ์เดิมไม่สำเร็จ: ${clearErr.message}` };
+
+  const { error: insErr } = await admin.from("user_branch_access").insert(
+    uniqueBranchIds.map((branchId) => ({
+      user_id: userId,
+      branch_id: branchId,
+      granted_by: profile.id,
+    }))
+  );
+  if (insErr) return { error: `บันทึกสิทธิ์สาขาไม่สำเร็จ: ${insErr.message}` };
+
+  await logAudit({
+    action: "UPDATE",
+    entity: "user",
+    entity_id: userId,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    tenant_id: target.tenant_id ?? undefined,
+    detail: {
+      action: "set_branch_access",
+      target_name: target.display_name,
+      branches: validBranches.map((b) => ({ id: b.id, name: b.name })),
+    },
+  });
+
+  revalidatePath("/admin/users");
+  revalidatePath("/", "layout");
+  return { success: true };
+}

@@ -28,15 +28,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     getSelectedBranchId(profile).then((id) => countLowStockAlerts(profile, id).catch(() => 0)),
   ]);
 
-  // ✅ [multi-tenant 2026-09-17] super_admin เห็นสาขาข้าม tenant ได้แล้ว แต่คนละ tenant อาจตั้ง
-  // ชื่อสาขาซ้ำกันได้ (เช่น "SneakerCare" ทั้งคู่) — ส่งชื่อ tenant แยกจากชื่อสาขา ให้ตัวเลือก
-  // แสดงเป็นสองบรรทัดแทนการต่อสตริงยาวๆ ในช่องเดียว
-  let branchOptions: BranchOption[] = withId(branches).map((b) => ({ id: b.id, name: text(b.name) }));
-  if (profile.role === "super_admin" && branches.length > 0) {
+  const branchRows = withId(branches);
+  const distinctTenantIds = new Set(
+    branchRows.map((b) => b.tenant_id).filter((t): t is string => Boolean(t))
+  );
+  const needsTenantNames =
+    (profile.role === "super_admin" || distinctTenantIds.size > 1) && branchRows.length > 0;
+
+  let branchOptions: BranchOption[] = branchRows.map((b) => ({ id: b.id, name: text(b.name) }));
+  if (needsTenantNames) {
     const adminDbForNames = createAdminClient();
-    const { data: tenantRows } = await adminDbForNames.from("tenants").select("id, name");
+    const { data: tenantRows } = await adminDbForNames
+      .from("tenants")
+      .select("id, name")
+      .in("id", [...distinctTenantIds]);
     const tenantNameById = new Map((tenantRows ?? []).map((t) => [t.id, t.name]));
-    branchOptions = withId(branches).map((b) => ({
+    branchOptions = branchRows.map((b) => ({
       id: b.id,
       name: text(b.name),
       tenantName: (b.tenant_id ? tenantNameById.get(b.tenant_id) : undefined) ?? "?",
@@ -44,9 +51,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   }
 
   const avatarLetter = profile.display_name.trim().slice(0, 1) || "?";
-  const canPickBranch = profile.role === "admin" || profile.role === "super_admin";
+  const canPickBranch =
+    profile.role === "admin" || profile.role === "super_admin" || branchOptions.length > 1;
+  const allowAllBranches =
+    profile.role === "super_admin" || (profile.role === "admin" && distinctTenantIds.size <= 1);
   const branchPicker = canPickBranch ? (
-    <BranchPicker branches={branchOptions} selectedBranchId={selectedBranchId} />
+    <BranchPicker
+      branches={branchOptions}
+      selectedBranchId={selectedBranchId}
+      allowAll={allowAllBranches}
+    />
   ) : null;
 
   const alerts = { inventory: lowStockCount };
@@ -70,6 +84,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 <BranchPicker
                   branches={branchOptions}
                   selectedBranchId={selectedBranchId}
+                  allowAll={allowAllBranches}
                   fullWidth
                 />
               ) : null
