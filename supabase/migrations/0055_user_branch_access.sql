@@ -333,12 +333,12 @@ begin
     new_check := pol.with_check;
 
     if new_qual is not null then
-      new_qual := regexp_replace(new_qual, '\mtenant_id\s*=\s*(?:public\.)?fn_current_tenant\(\)', 'public.fn_can_access_tenant(tenant_id)', 'g');
-      new_qual := regexp_replace(new_qual, '\mbranch_id\s*=\s*(?:public\.)?inv_fn_current_branch\(\)', 'public.fn_can_access_branch(branch_id)', 'g');
+      new_qual := regexp_replace(new_qual, '((?:[a-z_][a-z0-9_]*\.)?tenant_id)\s*=\s*(?:public\.)?fn_current_tenant\(\)', 'public.fn_can_access_tenant(\1)', 'g');
+      new_qual := regexp_replace(new_qual, '((?:[a-z_][a-z0-9_]*\.)?branch_id)\s*=\s*(?:public\.)?inv_fn_current_branch\(\)', 'public.fn_can_access_branch(\1)', 'g');
     end if;
     if new_check is not null then
-      new_check := regexp_replace(new_check, '\mtenant_id\s*=\s*(?:public\.)?fn_current_tenant\(\)', 'public.fn_can_access_tenant(tenant_id)', 'g');
-      new_check := regexp_replace(new_check, '\mbranch_id\s*=\s*(?:public\.)?inv_fn_current_branch\(\)', 'public.fn_can_access_branch(branch_id)', 'g');
+      new_check := regexp_replace(new_check, '((?:[a-z_][a-z0-9_]*\.)?tenant_id)\s*=\s*(?:public\.)?fn_current_tenant\(\)', 'public.fn_can_access_tenant(\1)', 'g');
+      new_check := regexp_replace(new_check, '((?:[a-z_][a-z0-9_]*\.)?branch_id)\s*=\s*(?:public\.)?inv_fn_current_branch\(\)', 'public.fn_can_access_branch(\1)', 'g');
     end if;
 
     if new_qual is not distinct from pol.qual and new_check is not distinct from pol.with_check then
@@ -382,8 +382,8 @@ begin
       continue;
     end if;
     def := rtrim(pg_get_viewdef(('public.' || v)::regclass, true), '; ' || chr(10) || chr(13));
-    def := regexp_replace(def, '\mbranch_id\s*=\s*(?:public\.)?inv_fn_current_branch\(\)', 'public.fn_can_access_branch(branch_id)', 'g');
-    def := regexp_replace(def, '\mb\.tenant_id\s*=\s*(?:public\.)?fn_current_tenant\(\)', 'public.fn_can_access_branch(b.id)', 'g');
+    def := regexp_replace(def, '((?:[a-z_][a-z0-9_]*\.)?branch_id)\s*=\s*(?:public\.)?inv_fn_current_branch\(\)', 'public.fn_can_access_branch(\1)', 'g');
+    def := regexp_replace(def, '([a-z_][a-z0-9_]*)\.tenant_id\s*=\s*(?:public\.)?fn_current_tenant\(\)', 'public.fn_can_access_branch(\1.id)', 'g');
     execute format('create or replace view public.%I with (security_invoker=false) as %s', v, def);
     execute format('revoke all on public.%I from anon', v);
     execute format(
