@@ -9,6 +9,13 @@ import { requireProfile, requireModuleView, requireModuleWrite } from "@/lib/aut
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSelectedBranchId } from "@/lib/branch";
 import { requireTenantId, tenantFilter } from "@/lib/tenant";
+import { logAudit } from "@/lib/audit";
+import {
+  isValidYmd,
+  parseShopClosures,
+  shopClosureSettingKey,
+  type ShopClosure,
+} from "@/lib/shop-closures";
 
 export type RosterStaff = {
   id: number;
@@ -238,4 +245,88 @@ export async function applyGeneratedDayOffs(assignments: { employeeId: number; d
 
   revalidatePath("/roster");
   return { success: true as const };
+}
+
+/** วันหยุดร้านพิเศษประจำสาขาที่เลือก (เก็บใน sc_settings แยกตาม tenant + branch) */
+export async function fetchBranchShopClosures(): Promise<ShopClosure[]> {
+  const profile = await requireProfile();
+  requireModuleView(profile, "roster");
+  const branchId = await getSelectedBranchId(profile);
+  if (!branchId) return [];
+  const tenantId = await tenantFilter(profile);
+  const supabase = createAdminClient();
+
+  let query = supabase
+    .from("sc_settings")
+    .select("value")
+    .eq("key", shopClosureSettingKey(branchId));
+  if (tenantId) query = query.eq("tenant_id", tenantId);
+
+  const { data } = await query.maybeSingle();
+  return parseShopClosures(data?.value);
+}
+
+/** บันทึกรายการวันหยุดร้านประจำสาขาที่เลือก (Admin / Co-Admin / Super Admin) */
+export async function saveBranchShopClosures(
+  closures: ShopClosure[]
+): Promise<{ success: true; closures: ShopClosure[] } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "roster");
+  const branchId = await getSelectedBranchId(profile);
+  if (!branchId) {
+    return { success: false, error: "กรุณาเลือกสาขาที่ต้องการกำหนดวันหยุดร้านก่อน" };
+  }
+  const tenantId = await requireTenantId(profile);
+
+  const cleaned: ShopClosure[] = [];
+  for (const item of closures) {
+    const startDate = String(item.startDate ?? "").trim();
+    const endDate = String(item.endDate ?? startDate).trim();
+    const title = String(item.title ?? "").trim();
+    const note = typeof item.note === "string" ? item.note.trim() : "";
+    if (!isValidYmd(startDate) || !isValidYmd(endDate) || endDate < startDate) {
+      return { success: false, error: "ช่วงวันที่หยุดร้านไม่ถูกต้อง (วันสิ้นสุดต้องไม่ก่อนวันเริ่มต้น)" };
+    }
+    if (!title || title.length > 120) {
+      return { success: false, error: "กรุณาระบุชื่อวันหยุดร้าน (ไม่เกิน 120 ตัวอักษร)" };
+    }
+    cleaned.push({
+      id: String(item.id || `${startDate}_${endDate}`),
+      startDate,
+      endDate,
+      title,
+      ...(note ? { note: note.slice(0, 240) } : {}),
+    });
+  }
+
+  cleaned.sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
+
+  const supabase = createAdminClient();
+  const key = shopClosureSettingKey(branchId);
+  const { error } = await supabase.from("sc_settings").upsert(
+    {
+      tenant_id: tenantId,
+      key,
+      value: JSON.stringify(cleaned),
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "tenant_id,key" }
+  );
+
+  if (error) {
+    return { success: false, error: `บันทึกวันหยุดร้านไม่สำเร็จ: ${error.message}` };
+  }
+
+  await logAudit({
+    action: "UPDATE",
+    entity: "settings",
+    entity_id: key,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    detail: { branch_id: branchId, count: cleaned.length, closures: cleaned },
+  });
+
+  revalidatePath("/roster");
+  revalidatePath("/dashboard");
+  return { success: true, closures: cleaned };
 }

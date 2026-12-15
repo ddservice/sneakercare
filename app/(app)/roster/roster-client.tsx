@@ -13,17 +13,26 @@ import {
   saveStaffDailyStat,
   fetchStaffDailyStats,
   applyGeneratedDayOffs,
+  saveBranchShopClosures,
   type StaffDailyStat,
 } from "@/app/actions/roster";
+import {
+  findClosureForDate,
+  formatClosureRangeThai,
+  upcomingShopClosures,
+  type ShopClosure,
+} from "@/lib/shop-closures";
 import { thaiPublicHolidaysRange } from "@/lib/thai-holidays";
 import { generateRosterPlan, shiftsFromShopHours } from "@/lib/roster-generate";
 import { PageHeader } from "@/components/page-header";
 import {
   Calendar as CalendarIcon,
+  CalendarOff,
   ChevronLeft,
   ChevronRight,
   Clock,
   Printer,
+  Trash2,
   Users,
   Sun,
   Sunset,
@@ -271,10 +280,12 @@ const MONTH_NAMES_THAI = [
 export function RosterClient({
   initialStaff,
   shopHours,
+  initialClosures = [],
   canGenerate,
 }: {
   initialStaff: RosterStaff[];
   shopHours: { openTime: string; closeTime: string; branchName: string | null };
+  initialClosures?: ShopClosure[];
   canGenerate: boolean;
 }) {
   // ⚠️ (แก้ 2026-09-02) เดิม hardcode เริ่มที่ "กันยายน 2569" ตรงๆ (currentYear=2026, currentMonth=8)
@@ -304,8 +315,20 @@ export function RosterClient({
 
   // ✅ [multi-tenant 2026-09-17] พนักงานจริงของ tenant ตัวเอง (แทน EMPLOYEES ที่ hardcode เดิม)
   const [staff, setStaff] = useState<RosterStaff[]>(initialStaff);
+  const [closures, setClosures] = useState<ShopClosure[]>(initialClosures);
+  const [isClosuresModalOpen, setIsClosuresModalOpen] = useState(false);
+  const [closureStart, setClosureStart] = useState("");
+  const [closureEnd, setClosureEnd] = useState("");
+  const [closureTitle, setClosureTitle] = useState("");
+  const [closureNote, setClosureNote] = useState("");
+  const [savingClosures, setSavingClosures] = useState(false);
   const [dailyStats, setDailyStats] = useState<StaffDailyStat[]>([]);
   const [isStaffSettingsOpen, setIsStaffSettingsOpen] = useState<boolean>(false);
+
+  const upcomingClosures = useMemo(
+    () => upcomingShopClosures(closures, todayStr, 60),
+    [closures, todayStr]
+  );
 
   // โหลดบันทึกขาด/ลา/มาสาย/OT/จำนวนคู่ ของเดือนที่กำลังดูใหม่ทุกครั้งที่เปลี่ยนเดือน
   useEffect(() => {
@@ -345,6 +368,7 @@ export function RosterClient({
     dayOfWeek: number;
     dayNum: number;
     holiday?: string;
+    shopClosure?: ShopClosure;
     morning: string[];
     late: string[];
     off: string[];
@@ -398,7 +422,10 @@ export function RosterClient({
       const dayOfWeek = dateObj.getDay();
       const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
       const holiday = holidays[dateStr];
-      const defaultShift = getDefaultDayShift(staff, dayOfWeek);
+      const shopClosure = findClosureForDate(closures, dateStr);
+      const defaultShift = shopClosure
+        ? { dayName: DAY_NAMES_THAI[dayOfWeek], morning: [], late: [], off: staff.map((e) => e.nickname) }
+        : getDefaultDayShift(staff, dayOfWeek);
       const isCustomized = Boolean(customDayOverrides[dateStr]);
       const shift = customDayOverrides[dateStr] || defaultShift;
 
@@ -407,6 +434,7 @@ export function RosterClient({
         dayNum: d,
         dayOfWeek,
         holiday,
+        shopClosure,
         morning: shift.morning,
         late: shift.late,
         off: shift.off,
@@ -415,7 +443,7 @@ export function RosterClient({
     }
 
     return days;
-  }, [currentYear, currentMonth, customDayOverrides, staff, holidays]);
+  }, [currentYear, currentMonth, customDayOverrides, staff, holidays, closures]);
 
   // Helper to change an employee's shift on a specific date
   function setEmployeeShift(dateStr: string, empName: string, targetShift: "morning" | "late" | "off") {
@@ -473,7 +501,10 @@ export function RosterClient({
       return next;
     });
 
-    const defaultShift = getDefaultDayShift(staff, dayOfWeek);
+    const closure = findClosureForDate(closures, dateStr);
+    const defaultShift = closure
+      ? { dayName: DAY_NAMES_THAI[dayOfWeek], morning: [], late: [], off: staff.map((e) => e.nickname) }
+      : getDefaultDayShift(staff, dayOfWeek);
     setSelectedDayDetail((prev) => {
       if (!prev || prev.dateStr !== dateStr) return prev;
       return {
@@ -597,8 +628,10 @@ export function RosterClient({
       "วัน": DAY_NAMES_THAI[d.dayOfWeek] || "",
       [`กะเช้า (${currentShiftTimes.morning})`]: d.morning.join(", "),
       [`กะสาย (${currentShiftTimes.late})`]: d.late.join(", "),
-      "วันหยุด": d.off.join(", ") || "ไม่มี",
-      "หมายเหตุวันหยุดแรงงาน": d.holiday || "",
+      "วันหยุด": d.shopClosure ? `ร้านหยุด (${d.shopClosure.title})` : d.off.join(", ") || "ไม่มี",
+      "หมายเหตุวันหยุดแรงงาน": d.shopClosure
+        ? [d.shopClosure.title, d.holiday].filter(Boolean).join(" / ")
+        : d.holiday || "",
     }));
 
     const fileName = `DD-Care-Studio_Roster_${MONTH_NAMES_THAI[currentMonth]}_${currentYear + 543}.xlsx`;
@@ -635,6 +668,57 @@ export function RosterClient({
     }
   }
 
+  async function handleAddClosure(e: React.FormEvent) {
+    e.preventDefault();
+    if (!closureStart || !closureTitle.trim()) {
+      toast.error("กรุณาระบุวันที่และชื่อวันหยุดร้าน");
+      return;
+    }
+    const end = closureEnd || closureStart;
+    if (end < closureStart) {
+      toast.error("วันสิ้นสุดต้องไม่ก่อนวันเริ่มต้น");
+      return;
+    }
+    const nextItem: ShopClosure = {
+      id: `${closureStart}_${end}_${Date.now()}`,
+      startDate: closureStart,
+      endDate: end,
+      title: closureTitle.trim(),
+      ...(closureNote.trim() ? { note: closureNote.trim() } : {}),
+    };
+    setSavingClosures(true);
+    try {
+      const res = await saveBranchShopClosures([...closures, nextItem]);
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      setClosures(res.closures);
+      setClosureStart("");
+      setClosureEnd("");
+      setClosureTitle("");
+      setClosureNote("");
+      toast.success("บันทึกวันหยุดร้านเรียบร้อย");
+    } finally {
+      setSavingClosures(false);
+    }
+  }
+
+  async function handleRemoveClosure(id: string) {
+    setSavingClosures(true);
+    try {
+      const res = await saveBranchShopClosures(closures.filter((c) => c.id !== id));
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      setClosures(res.closures);
+      toast.success("ลบวันหยุดร้านแล้ว");
+    } finally {
+      setSavingClosures(false);
+    }
+  }
+
   return (
     <div className="space-y-5 print:p-0">
       <PageHeader
@@ -647,6 +731,16 @@ export function RosterClient({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {canGenerate && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsClosuresModalOpen(true)}
+                className="text-xs gap-1.5"
+              >
+                <CalendarOff className="h-4 w-4" /> วันหยุดร้าน{closures.length > 0 ? ` (${closures.length})` : ""}
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={exportRosterToExcel} className="text-xs gap-1.5">
               <Download className="h-4 w-4" /> Excel
             </Button>
@@ -656,6 +750,39 @@ export function RosterClient({
           </div>
         }
       />
+
+      {/* ── Branch Shop Closures Announcement Banner ── */}
+      {upcomingClosures.length > 0 && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3 text-sm dark:border-rose-900/70 dark:bg-rose-950/30">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="space-y-1">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-800 dark:text-rose-200">
+                <CalendarOff className="h-3.5 w-3.5" />
+                วันหยุดร้าน{shopHours.branchName ? ` (${shopHours.branchName})` : ""}
+              </p>
+              <div className="space-y-1">
+                {upcomingClosures.map((c) => (
+                  <p key={c.id} className="text-xs text-rose-900 dark:text-rose-100">
+                    <strong>{c.title}</strong> · {formatClosureRangeThai(c.startDate, c.endDate)}
+                    {c.note ? <span className="text-rose-700 dark:text-rose-300"> — {c.note}</span> : null}
+                  </p>
+                ))}
+              </div>
+            </div>
+            {canGenerate && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsClosuresModalOpen(true)}
+                className="h-8 border-rose-300 bg-white/80 text-xs text-rose-800 hover:bg-white print:hidden dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+              >
+                จัดการวันหยุดร้าน
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Shift Preset Selector Bar (Hidden on Print) ── */}
       <div className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-[0_1px_2px_rgba(28,25,23,0.04)] print:hidden">
@@ -905,13 +1032,16 @@ export function RosterClient({
               }
 
               const isHoliday = !!day.holiday;
+              const isClosed = !!day.shopClosure;
 
               return (
                 <div
                   key={day.dateStr}
                   onClick={() => setSelectedDayDetail(day)}
                   className={`min-h-[110px] rounded-xl border p-2 text-xs flex flex-col justify-between transition-all cursor-pointer hover:shadow-md ${
-                    isHoliday
+                    isClosed
+                      ? "bg-rose-100/75 border-rose-400 ring-1 ring-rose-300"
+                      : isHoliday
                       ? "bg-rose-50/70 border-rose-300 ring-1 ring-rose-300"
                       : day.isCustomized
                       ? "bg-teal-50/40 border-teal-400 ring-1 ring-teal-300/50"
@@ -926,7 +1056,7 @@ export function RosterClient({
                       <div className="flex items-center gap-1.5">
                         <span
                           className={`font-mono text-sm font-black ${
-                            isHoliday
+                            isClosed || isHoliday
                               ? "text-rose-700"
                               : day.dayOfWeek === 0
                               ? "text-rose-600"
@@ -941,42 +1071,59 @@ export function RosterClient({
                           </span>
                         )}
                       </div>
-                      {isHoliday && (
+                      {isClosed ? (
+                        <Badge className="bg-rose-700 text-white font-bold text-[9px] px-1.5 py-0 h-4">
+                          ร้านหยุด
+                        </Badge>
+                      ) : isHoliday ? (
                         <Badge className="bg-rose-600 text-white font-bold text-[9px] px-1 py-0 h-4">
                           วันหยุดแรงงาน
                         </Badge>
-                      )}
+                      ) : null}
                     </div>
 
-                    {/* Holiday Title Note */}
+                    {/* Shop Closure / Holiday Title Note */}
+                    {isClosed && (
+                      <div className="text-[10px] font-bold text-rose-900 leading-tight pt-1 pb-1">
+                        {day.shopClosure?.title}
+                      </div>
+                    )}
                     {isHoliday && (
-                      <div className="text-[10px] font-bold text-rose-800 leading-tight pt-1 pb-1">
+                      <div className="text-[10px] font-bold text-rose-800 leading-tight pt-0.5 pb-1">
                         ★ {day.holiday}
                       </div>
                     )}
 
                     {/* Shifts Breakdown */}
-                    <div className="space-y-1 pt-1.5">
-                      {/* Morning Shift */}
-                      <div className="flex items-start gap-1 text-[10px] text-slate-700">
-                        <Sun className="h-3 w-3 text-amber-500 shrink-0 mt-0.5" />
-                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                          เช้า ({currentShiftTimes.morning.split(" - ")[0]}): {day.morning.length > 0 ? day.morning.join(", ") : "-"}
+                    {isClosed && !day.isCustomized ? (
+                      <div className="pt-2 text-center">
+                        <span className="inline-block w-full rounded bg-white/80 py-1 text-[10px] font-bold text-rose-800 border border-rose-200">
+                          ปิดร้านทั้งวัน
                         </span>
                       </div>
+                    ) : (
+                      <div className="space-y-1 pt-1.5">
+                        {/* Morning Shift */}
+                        <div className="flex items-start gap-1 text-[10px] text-slate-700">
+                          <Sun className="h-3 w-3 text-amber-500 shrink-0 mt-0.5" />
+                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                            เช้า ({currentShiftTimes.morning.split(" - ")[0]}): {day.morning.length > 0 ? day.morning.join(", ") : "-"}
+                          </span>
+                        </div>
 
-                      {/* Late Shift */}
-                      <div className="flex items-start gap-1 text-[10px] text-slate-700">
-                        <Sunset className="h-3 w-3 text-indigo-500 shrink-0 mt-0.5" />
-                        <span className="font-semibold text-indigo-800">
-                          สาย ({currentShiftTimes.late.split(" - ")[0]}): {day.late.length > 0 ? day.late.join(", ") : "-"}
-                        </span>
+                        {/* Late Shift */}
+                        <div className="flex items-start gap-1 text-[10px] text-slate-700">
+                          <Sunset className="h-3 w-3 text-indigo-500 shrink-0 mt-0.5" />
+                          <span className="font-semibold text-indigo-800">
+                            สาย ({currentShiftTimes.late.split(" - ")[0]}): {day.late.length > 0 ? day.late.join(", ") : "-"}
+                          </span>
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
 
                   {/* Off Badge at Bottom */}
-                  {day.off.length > 0 && (
+                  {!isClosed && day.off.length > 0 && (
                     <div className="pt-1">
                       <span className="inline-block w-full text-center rounded bg-slate-100 text-[10px] font-bold text-slate-500 py-0.5 border border-slate-200">
                         ❌ {day.off.join(", ")} หยุด
@@ -1065,12 +1212,21 @@ export function RosterClient({
                                 </span>
                               )}
                             </span>
-                            {day.holiday ? (
+                            {day.shopClosure ? (
+                              <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                                ร้านหยุด · {day.shopClosure.title}
+                              </span>
+                            ) : day.holiday ? (
                               <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
                                 {day.holiday}
                               </span>
                             ) : null}
                           </div>
+                          {day.shopClosure && !day.isCustomized ? (
+                            <div className="rounded-lg bg-rose-100/70 px-2.5 py-1.5 text-xs font-medium text-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+                              ปิดร้านทั้งวัน — พนักงานหยุดทุกคน
+                            </div>
+                          ) : (
                           <div className="grid grid-cols-1 gap-1 pt-0.5 text-xs">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-muted-foreground">กะเช้า ({currentShiftTimes.morning.split(" - ")[0]})</span>
@@ -1093,6 +1249,7 @@ export function RosterClient({
                               </div>
                             )}
                           </div>
+                          )}
                         </button>
                       );
                     })}
@@ -1384,6 +1541,135 @@ export function RosterClient({
                 บันทึก & ปิด
               </Button>
             </div>
+          </div>
+        </ModalBackdrop>
+      )}
+
+      {/* ── Branch Shop Closures Management Modal ── */}
+      {isClosuresModalOpen && (
+        <ModalBackdrop
+          onClose={() => setIsClosuresModalOpen(false)}
+          className="bg-black/50 backdrop-blur-xs"
+        >
+          <div className="my-auto w-full max-w-lg space-y-4 rounded-2xl border border-border bg-card p-5 shadow-xl sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-foreground">
+                  วันหยุดร้าน{shopHours.branchName ? ` · ${shopHours.branchName}` : ""}
+                </h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  วันหยุดร้านมีผลเฉพาะสาขานี้ แสดงบนปฏิทินตารางงาน หน้าภาพรวม และใบพิมพ์ A4
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsClosuresModalOpen(false)}
+                className="h-8 px-2 text-xs text-muted-foreground"
+              >
+                ปิด
+              </Button>
+            </div>
+
+            {closures.length > 0 ? (
+              <div className="divide-y divide-border rounded-xl border border-border bg-background/60">
+                {closures.map((c) => (
+                  <div key={c.id} className="flex items-start justify-between gap-2 p-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">{c.title}</p>
+                      <p className="mt-0.5 text-muted-foreground">
+                        {formatClosureRangeThai(c.startDate, c.endDate)}
+                      </p>
+                      {c.note && <p className="mt-0.5 text-muted-foreground">{c.note}</p>}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={savingClosures}
+                      onClick={() => handleRemoveClosure(c.id)}
+                      className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:text-rose-600"
+                      title="ลบวันหยุดนี้"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                ยังไม่มีวันหยุดร้านที่กำหนดไว้สำหรับสาขานี้
+              </div>
+            )}
+
+            <form onSubmit={handleAddClosure} className="space-y-3 border-t border-border pt-3">
+              <p className="text-xs font-semibold text-foreground">เพิ่มช่วงวันหยุดร้านใหม่</p>
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="space-y-1 text-xs text-muted-foreground">
+                  ตั้งแต่วันที่ *
+                  <input
+                    type="date"
+                    required
+                    value={closureStart}
+                    onChange={(e) => {
+                      setClosureStart(e.target.value);
+                      if (!closureEnd || closureEnd < e.target.value) {
+                        setClosureEnd(e.target.value);
+                      }
+                    }}
+                    className="block h-10 w-full rounded-lg border border-border bg-background px-2.5 text-sm text-foreground"
+                  />
+                </label>
+                <label className="space-y-1 text-xs text-muted-foreground">
+                  ถึงวันที่ *
+                  <input
+                    type="date"
+                    required
+                    min={closureStart || undefined}
+                    value={closureEnd}
+                    onChange={(e) => setClosureEnd(e.target.value)}
+                    className="block h-10 w-full rounded-lg border border-border bg-background px-2.5 text-sm text-foreground"
+                  />
+                </label>
+              </div>
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                ชื่อวันหยุดร้าน *
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  placeholder="เช่น หยุดเทศกาลปีใหม่, ปิดปรับปรุงร้าน"
+                  value={closureTitle}
+                  onChange={(e) => setClosureTitle(e.target.value)}
+                  className="block h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                />
+              </label>
+              <label className="block space-y-1 text-xs text-muted-foreground">
+                หมายเหตุเพิ่มเติม (ไม่บังคับ)
+                <input
+                  type="text"
+                  maxLength={240}
+                  placeholder="เช่น เปิดให้บริการปกติวันอาทิตย์ที่ 3 ม.ค. 2570"
+                  value={closureNote}
+                  onChange={(e) => setClosureNote(e.target.value)}
+                  className="block h-10 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
+                />
+              </label>
+              <div className="flex justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsClosuresModalOpen(false)}
+                  className="h-10 text-xs"
+                >
+                  ยกเลิก
+                </Button>
+                <Button type="submit" disabled={savingClosures} className="h-10 text-xs">
+                  {savingClosures ? "กำลังบันทึก..." : "บันทึกวันหยุดร้าน"}
+                </Button>
+              </div>
+            </form>
           </div>
         </ModalBackdrop>
       )}

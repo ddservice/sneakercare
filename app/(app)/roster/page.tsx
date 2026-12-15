@@ -1,5 +1,9 @@
 import { requireProfile, requireModuleView } from "@/lib/auth";
-import { fetchRosterStaff, fetchSelectedShopHours } from "@/app/actions/roster";
+import {
+  fetchBranchShopClosures,
+  fetchRosterStaff,
+  fetchSelectedShopHours,
+} from "@/app/actions/roster";
 import { canWrite } from "@/lib/permissions";
 import { RosterClient } from "./roster-client";
 
@@ -11,12 +15,16 @@ export const metadata = {
 export default async function RosterPage() {
   const profile = await requireProfile();
   requireModuleView(profile, "roster");
-  const staff = await fetchRosterStaff();
-  const shopHours = await fetchSelectedShopHours();
+  const [staff, shopHours, closures] = await Promise.all([
+    fetchRosterStaff(),
+    fetchSelectedShopHours(),
+    fetchBranchShopClosures(),
+  ]);
   return (
     <RosterClient
       initialStaff={staff}
       shopHours={shopHours}
+      initialClosures={closures}
       canGenerate={canWrite(profile.role, "roster")}
     />
   );
