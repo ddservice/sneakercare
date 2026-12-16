@@ -9,6 +9,8 @@
 --  3) เพิ่มตาราง `sc_cash_shifts` สำหรับบันทึกการนับเงินสดปิดกะปลายวัน (ปิด direct client DML)
 -- ════════════════════════════════════════════════════════════════════════
 
+grant usage, create on schema public, rrs_private to rrs_command_owner;
+
 alter table public.service_orders
   add column if not exists receipt_no text;
 
@@ -389,6 +391,7 @@ begin
       execute 'grant execute on function ' || f.signature || ' to service_role';
     end if;
   end loop;
+  revoke create on schema public, rrs_private from rrs_command_owner;
 end $$;
 
 notify pgrst, 'reload schema';
