@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Loader2, MapPin } from "lucide-react";
+import { Building2, Loader2, MapPin, Store } from "lucide-react";
 import { setActiveBranch } from "@/app/actions/branch";
 import {
   Select,
@@ -32,6 +32,18 @@ function groupByTenant(branches: BranchOption[]) {
   return order.map((tenantName) => ({ tenantName, branches: map.get(tenantName)! }));
 }
 
+function cleanShortSublabel(branch: BranchOption, duplicateNames: Set<string>): string | null {
+  if (!branch.tenantName) return null;
+  const nameNorm = branch.name.trim().toLowerCase();
+  const tenantNorm = branch.tenantName.trim().toLowerCase();
+  // ไม่แสดงซ้ำเมื่อชื่อกิจการเหมือนหรือเป็นส่วนหนึ่งของชื่อสาขาอยู่แล้ว
+  if (nameNorm === tenantNorm || nameNorm.includes(tenantNorm)) return null;
+  if (duplicateNames.has(nameNorm)) return branch.tenantName;
+  // แสดงเฉพาะข้อความสั้นกระชับสำหรับสาขาหลักเดิม เพื่อไม่ให้ชื่อยาวล้นหรือดูรก
+  if (tenantNorm.includes("ธุรกิจเดิม")) return "สาขาหลัก";
+  return null;
+}
+
 export function BranchPicker({
   branches,
   selectedBranchId,
@@ -55,7 +67,17 @@ export function BranchPicker({
 
   const selected = currentId === ALL ? null : branches.find((b) => b.id === currentId);
   const groups = groupByTenant(branches);
-  const showTenantGroups = groups.some((g) => g.tenantName);
+  // แสดงหัวข้อแยกกลุ่มกิจการเฉพาะเมื่อมีอย่างน้อย 1 กิจการที่มีมากกว่า 1 สาขา
+  const showTenantGroups = groups.some((g) => g.tenantName && g.branches.length > 1);
+
+  const nameCounts = new Map<string, number>();
+  for (const b of branches) {
+    const key = b.name.trim().toLowerCase();
+    nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+  }
+  const duplicateNames = new Set(
+    [...nameCounts.entries()].filter(([, count]) => count > 1).map(([key]) => key)
+  );
 
   function handleChange(value: string | null) {
     if (value == null || value === currentId) return;
@@ -72,82 +94,117 @@ export function BranchPicker({
         aria-label="สาขาที่กำลังดู"
         className={
           fullWidth
-            ? "h-10 w-full max-w-none gap-2 rounded-xl border-border bg-background px-2.5 shadow-xs hover:bg-muted data-[size=default]:h-10"
-            : "h-9 max-w-[11rem] gap-2 rounded-full border-border bg-background/80 px-2.5 shadow-xs hover:bg-muted data-[size=default]:h-9 sm:max-w-[18rem]"
+            ? "h-10 w-full max-w-none gap-2 rounded-lg border-border bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-10"
+            : "h-9 max-w-[13.5rem] gap-2 rounded-lg border-border bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-9 xl:max-w-[15.5rem]"
         }
       >
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/60 dark:text-emerald-300">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/70 dark:text-emerald-300">
           {pending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
+          ) : selected ? (
             <MapPin className="h-3.5 w-3.5" />
+          ) : (
+            <Building2 className="h-3.5 w-3.5" />
           )}
         </span>
-        <span className="min-w-0 flex-1 text-left">
-          <span className="block truncate text-xs font-semibold leading-5 text-slate-800 dark:text-slate-100">
-            {selected
-              ? selected.tenantName && selected.tenantName !== selected.name
-                ? selected.tenantName
-                : selected.name
-              : "ทุกสาขา"}
-          </span>
-          <span className="block truncate text-[11px] leading-4 text-slate-500 dark:text-slate-400">
-            {selected
-              ? selected.tenantName && selected.tenantName !== selected.name
-                ? `สาขา ${selected.name}`
-                : (selected.tenantName ?? "กำลังทำงานที่สาขานี้")
-              : "ดูภาพรวม · อ่านอย่างเดียว"}
-          </span>
+        <span className="min-w-0 flex-1 truncate text-left text-[13px] font-medium text-foreground">
+          {selected ? selected.name : "ทุกสาขา"}
         </span>
       </SelectTrigger>
+
       <SelectContent
         align="end"
+        sideOffset={6}
         alignItemWithTrigger={false}
-        className="min-w-64 p-1"
+        className="w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-1.5 shadow-lg ring-0"
       >
         {allowAll && (
           <>
-            <SelectGroup>
-              <SelectItem value={ALL} className="rounded-lg py-2">
-                <span className="flex items-center gap-2">
-                  <Building2 className="h-3.5 w-3.5 text-slate-400" />
-                  <span className="flex flex-col">
-                    <span className="font-medium">ทุกสาขา</span>
-                    <span className="text-[11px] font-normal text-muted-foreground">
-                      ดูภาพรวม · งานรับ-เบิก-ปรับต้องเลือกสาขาก่อน
-                    </span>
+            <SelectGroup className="p-0">
+              <SelectItem
+                value={ALL}
+                className="cursor-pointer rounded-lg py-2 pr-8 pl-2.5 text-[13px] font-medium text-foreground data-[highlighted]:bg-muted"
+              >
+                <span className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="truncate font-medium">ทุกสาขา</span>
+                  <span className="ml-auto shrink-0 text-[11px] font-normal text-muted-foreground">
+                    ภาพรวม
                   </span>
                 </span>
               </SelectItem>
             </SelectGroup>
-            <SelectSeparator />
+            <SelectSeparator className="my-1.5 bg-border" />
           </>
         )}
-        {groups.map((group) => (
-          <SelectGroup key={group.tenantName || "branches"}>
-            {showTenantGroups && group.tenantName ? (
-              <SelectLabel className="px-2 pt-1.5 text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
-                {group.tenantName}
+
+        {showTenantGroups ? (
+          groups.map((group) => (
+            <SelectGroup key={group.tenantName || "branches"} className="p-0">
+              <SelectLabel className="px-2.5 pt-1.5 pb-1 text-[11px] font-medium text-muted-foreground">
+                {group.tenantName || "สาขา"}
               </SelectLabel>
-            ) : (
-              <SelectLabel className="px-2 pt-1.5 text-[10px] font-semibold tracking-wide text-slate-400 uppercase">
-                สาขา
-              </SelectLabel>
-            )}
-            {group.branches.map((branch) => (
-              <SelectItem key={branch.id} value={branch.id} className="rounded-lg py-2">
-                <span className="flex flex-col">
-                  <span className="font-medium">{branch.name}</span>
-                  {branch.tenantName ? (
-                    <span className="text-[11px] font-normal text-muted-foreground">
-                      {branch.tenantName}
+              {group.branches.map((branch) => {
+                const isSelected = currentId === branch.id;
+                return (
+                  <SelectItem
+                    key={branch.id}
+                    value={branch.id}
+                    className={`cursor-pointer rounded-lg py-2 pr-8 pl-2.5 text-[13px] font-medium transition-colors data-[highlighted]:bg-muted ${
+                      isSelected
+                        ? "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300"
+                        : "text-foreground"
+                    }`}
+                  >
+                    <span className="flex min-w-0 flex-1 items-center gap-2.5">
+                      <Store
+                        className={`h-4 w-4 shrink-0 ${
+                          isSelected ? "text-[#14532D] dark:text-emerald-400" : "text-muted-foreground"
+                        }`}
+                      />
+                      <span className="truncate">{branch.name}</span>
                     </span>
-                  ) : null}
-                </span>
-              </SelectItem>
-            ))}
+                  </SelectItem>
+                );
+              })}
+            </SelectGroup>
+          ))
+        ) : (
+          <SelectGroup className="p-0">
+            <SelectLabel className="px-2.5 pt-0.5 pb-1 text-[11px] font-medium text-muted-foreground">
+              เลือกสาขา
+            </SelectLabel>
+            {branches.map((branch) => {
+              const isSelected = currentId === branch.id;
+              const badge = cleanShortSublabel(branch, duplicateNames);
+              return (
+                <SelectItem
+                  key={branch.id}
+                  value={branch.id}
+                  className={`cursor-pointer rounded-lg py-2 pr-8 pl-2.5 text-[13px] font-medium transition-colors data-[highlighted]:bg-muted ${
+                    isSelected
+                      ? "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300"
+                      : "text-foreground"
+                  }`}
+                >
+                  <span className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <Store
+                      className={`h-4 w-4 shrink-0 ${
+                        isSelected ? "text-[#14532D] dark:text-emerald-400" : "text-muted-foreground"
+                      }`}
+                    />
+                    <span className="truncate">{branch.name}</span>
+                    {badge ? (
+                      <span className="ml-auto shrink-0 text-[11px] font-normal text-muted-foreground">
+                        {badge}
+                      </span>
+                    ) : null}
+                  </span>
+                </SelectItem>
+              );
+            })}
           </SelectGroup>
-        ))}
+        )}
       </SelectContent>
     </Select>
   );

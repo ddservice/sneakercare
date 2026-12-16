@@ -14,11 +14,11 @@ import { canView, type ModuleKey, type Role } from "@/lib/permissions";
 
 const NAV = [
   { href: "/inventory", label: "สต๊อก", icon: Boxes, exact: true, module: "inventory" as const },
-  { href: "/stock-in", label: "เพิ่มสินค้าเข้าคลัง", icon: ArrowDownToLine, exact: true, module: "stock-in" as const },
-  { href: "/stock-in/prices", label: "ราคาซื้อ / ร้านค้า", icon: History, exact: false, module: "stock-in" as const },
+  { href: "/stock-in", label: "รับเข้าคลัง", icon: ArrowDownToLine, exact: true, module: "stock-in" as const },
+  { href: "/stock-in/prices", label: "ประวัติซื้อ", icon: History, exact: false, module: "stock-in" as const },
   { href: "/stock-out", label: "เบิกใช้", icon: ArrowUpFromLine, exact: false, module: "stock-out" as const },
   { href: "/adjustments", label: "ตรวจนับ", icon: ClipboardList, exact: false, module: "adjustments" as const },
-  { href: "/history", label: "ประวัติ", icon: History, exact: false, module: "history" as const },
+  { href: "/history", label: "เคลื่อนไหว", icon: History, exact: false, module: "history" as const },
 ] satisfies { href: string; label: string; icon: typeof Boxes; exact: boolean; module: ModuleKey }[];
 
 export function InventoryShell({
@@ -38,15 +38,15 @@ export function InventoryShell({
   const items = NAV.filter((item) => canView(role, item.module));
 
   return (
-    <div className="space-y-6">
-      <header className="space-y-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="space-y-4">
+      <header className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+            <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
               {title}
             </h1>
             {description ? (
-              <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
+              <p className="mt-0.5 text-xs text-muted-foreground sm:text-[13px]">
                 {description}
               </p>
             ) : null}
@@ -70,13 +70,13 @@ export function InventoryShell({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
+                  "inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] font-medium transition-colors",
                   active
                     ? "border-[#14532D] text-[#14532D] dark:border-emerald-400 dark:text-emerald-300"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                 )}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-3.5 w-3.5" />
                 {item.label}
               </Link>
             );

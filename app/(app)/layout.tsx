@@ -107,27 +107,26 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <MainNav items={mainNav} alerts={alerts} />
           </div>
 
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {branchPicker ? <div className="hidden lg:block">{branchPicker}</div> : null}
-
-            <div className="hidden md:flex items-center gap-2 rounded-lg border border-border bg-background/70 py-1 pr-2.5 pl-1">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[#14532D] text-[11px] font-semibold text-white dark:bg-emerald-600">
-                {avatarLetter}
-              </span>
-              <span className="min-w-0 text-left">
-                <span className="block max-w-36 truncate text-xs font-medium leading-4 text-foreground">
-                  {profile.display_name}
-                </span>
-                <span className="block text-[11px] leading-4 text-muted-foreground">
-                  {ROLE_LABEL[profile.role]}
-                </span>
-              </span>
-            </div>
 
             <Link
               href="/account"
               title="บัญชีของฉัน (เปลี่ยนรหัสผ่าน)"
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="hidden h-9 items-center gap-2 rounded-lg border border-border bg-background px-2 transition-colors hover:bg-muted/70 md:flex"
+            >
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#14532D] text-[11px] font-semibold text-white dark:bg-emerald-600">
+                {avatarLetter}
+              </span>
+              <span className="max-w-28 truncate text-[13px] font-medium text-foreground">
+                {profile.display_name}
+              </span>
+            </Link>
+
+            <Link
+              href="/account"
+              title="บัญชีของฉัน (เปลี่ยนรหัสผ่าน)"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden"
             >
               <UserCircle className="h-4 w-4" />
             </Link>
@@ -139,7 +138,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 type="submit"
                 variant="ghost"
                 size="sm"
-                className="h-9 w-9 p-0 rounded-lg text-muted-foreground hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-600 dark:hover:text-rose-400 transition-colors"
+                className="h-9 w-9 rounded-lg p-0 text-muted-foreground transition-colors hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30 dark:hover:text-rose-400"
                 title="ออกจากระบบ"
               >
                 <LogOut className="h-4 w-4" />
