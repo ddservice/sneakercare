@@ -10,7 +10,12 @@ import { Label } from "@/components/ui/label";
 import { InventoryAlert, SegmentedControl, inventoryInput } from "@/components/inventory-shell";
 
 type ItemOption = { id: string; name: string; purchase_unit: string; purchase_unit_qty: number; base_unit: string };
-type Props = { items: ItemOption[]; branchId: string; initialRequestId: string };
+type Props = {
+  items: ItemOption[];
+  branchId: string;
+  initialRequestId: string;
+  canRecordExpense?: boolean;
+};
 const number = (n: number) => n.toLocaleString('th-TH', { maximumFractionDigits: 4 });
 
 export function StockInForm(props: Props) {
@@ -18,9 +23,17 @@ export function StockInForm(props: Props) {
   return <PurchaseForm key={`${props.branchId}:${requestId}`} {...props} requestId={requestId} onNext={() => setRequestId(crypto.randomUUID())} />;
 }
 
-function PurchaseForm({ items, branchId, requestId, onNext }: Props & { requestId: string; onNext: () => void }) {
+function PurchaseForm({
+  items,
+  branchId,
+  requestId,
+  canRecordExpense = false,
+  onNext,
+}: Props & { requestId: string; onNext: () => void }) {
   const [state, action, pending] = useActionState<StockActionState, FormData>(createStockIn, undefined);
   const [isNew, setNew] = useState(items.length === 0);
+  const [recordExpense, setRecordExpense] = useState(false);
+  const [expensePayMethod, setExpensePayMethod] = useState("บัญชีร้าน");
   const [values, setValues] = useState<Record<string,string>>({
     item_id: '', new_item_name: '', new_item_category: 'บรรจุภัณฑ์', new_item_unit: 'ใบ', new_min_stock: '1',
     supplier_name: '', purchase_date: bangkokToday(), purchase_unit: 'แพ็ก', purchase_qty: '', units_per_pack: '1',
@@ -41,6 +54,9 @@ function PurchaseForm({ items, branchId, requestId, onNext }: Props & { requestI
       <input type="hidden" name="branch_id" value={branchId} />
       <input type="hidden" name="request_id" value={requestId} />
       <input type="hidden" name="is_new_item" value={isNew ? 'true' : 'false'} />
+      <input type="hidden" name="expense_item_name" value={isNew ? values.new_item_name : (item?.name ?? '')} />
+      <input type="hidden" name="record_expense" value={recordExpense ? '1' : '0'} />
+      <input type="hidden" name="expense_pay_method" value={expensePayMethod} />
       <p className="text-sm text-muted-foreground">ถุงต่างขนาด / วัสดุ / แบบ ให้แยกสินค้า เช่น “ถุงหูรูดผ้า 30×40 ซม.” ร้านหรือจำนวนต่อแพ็กเปลี่ยน ใช้สินค้าเดิมได้</p>
       <fieldset disabled={pending || state?.success} className="space-y-5 disabled:opacity-70">
         <legend className="sr-only">รายละเอียดซื้อเข้าคลัง</legend>
@@ -84,13 +100,63 @@ function PurchaseForm({ items, branchId, requestId, onNext }: Props & { requestI
           <p>ยอดสุทธิรวมค่าส่ง <strong>{number(totals.paid)} บาท</strong></p>
           <p>ต้นทุนซื้อครั้งนี้ <strong>{number(totals.unitPrice)} บาท/{baseUnit}</strong></p>
         </div>
-        <p className="text-xs text-muted-foreground">สต๊อกเพิ่ม ณ เวลาบันทึก วันที่ซื้อใช้วิเคราะห์ราคา · การรับเข้าไม่ได้ลงค่าใช้จ่ายหรือภาษีซื้ออัตโนมัติ</p>
+        {canRecordExpense && (
+          <div className="space-y-2.5 rounded-xl border border-border bg-card p-3.5">
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={recordExpense}
+                onChange={(e) => setRecordExpense(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-border accent-[#14532D]"
+              />
+              <span className="space-y-0.5">
+                <span className="block text-xs font-semibold text-foreground">
+                  ลงบันทึกเป็นค่าใช้จ่ายซื้อวัสดุในเดือนนี้ด้วย
+                </span>
+                <span className="block text-[11px] text-muted-foreground">
+                  ลงบัญชีหมวด «น้ำยา &amp; วัสดุสิ้นเปลือง» ยอด {number(totals.paid)} บาท ตามวันที่ซื้อ (เลือกเฉพาะเมื่อยังไม่เคยลงบิลนี้ในหน้าค่าใช้จ่าย)
+                </span>
+              </span>
+            </label>
+            {recordExpense && (
+              <div className="flex flex-wrap items-center gap-2 pl-6 pt-0.5">
+                <span className="text-[11px] font-medium text-muted-foreground">ช่องทางจ่าย:</span>
+                {["บัญชีร้าน", "เงินสด", "โอนส่วนตัว"].map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setExpensePayMethod(method)}
+                    className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                      expensePayMethod === method
+                        ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                        : "border-border bg-background text-muted-foreground hover:bg-muted"
+                    }`}
+                  >
+                    {method}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">สต๊อกเพิ่ม ณ เวลาบันทึก วันที่ซื้อใช้วิเคราะห์ราคา · หากไม่ติ๊กช่องด้านบน ระบบจะไม่ลงค่าใช้จ่ายหรือภาษีซื้ออัตโนมัติ</p>
         <Button type="submit" disabled={pending || state?.success} className="h-11 w-full">{pending ? 'กำลังบันทึก…' : 'บันทึกซื้อและเพิ่มเข้าคลัง'}</Button>
       </fieldset>
       {state?.error && <div role="alert"><InventoryAlert tone="error">{state.error}</InventoryAlert></div>}
       {state?.success && <div role="status" className="space-y-3">
-        <InventoryAlert tone="success">บันทึกประวัติซื้อและเพิ่มสต๊อกแล้ว</InventoryAlert>
-        <div className="flex flex-wrap gap-3"><Button type="button" onClick={onNext}>รับเข้ารายการถัดไป</Button><Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ดูประวัติและเปรียบเทียบร้าน</Link></div>
+        <InventoryAlert tone="success">
+          {state.expensePosted
+            ? "บันทึกประวัติซื้อ เพิ่มสต๊อก และลงค่าใช้จ่ายหมวดวัสดุสิ้นเปลืองแล้ว"
+            : "บันทึกประวัติซื้อและเพิ่มสต๊อกแล้ว"}
+        </InventoryAlert>
+        {state.expenseWarning && <InventoryAlert tone="error">{state.expenseWarning}</InventoryAlert>}
+        <div className="flex flex-wrap gap-3">
+          <Button type="button" onClick={onNext}>รับเข้ารายการถัดไป</Button>
+          <Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ดูประวัติและเปรียบเทียบร้าน</Link>
+          {state.expensePosted && (
+            <Link href="/expenses" className="inline-flex min-h-11 items-center text-sm underline">ดูรายการค่าใช้จ่าย</Link>
+          )}
+        </div>
       </div>}
     </form>
   );

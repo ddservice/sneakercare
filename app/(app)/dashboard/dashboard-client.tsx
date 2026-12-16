@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { setActiveBranch } from "@/app/actions/branch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +22,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Sparkles,
+  Building2,
+  Landmark,
 } from "lucide-react";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
@@ -38,6 +42,28 @@ export type DashboardSaleRow = Tables<"sc_sales">;
 export type DashboardOpexRow = Tables<"sc_opex">;
 export type DashboardPaymentRow = Tables<"sc_payments">;
 
+export type DashboardExpenseEntry = ExpenseEntryLike & {
+  tenant_id?: string | null;
+};
+
+export type DashboardAssetSummary = {
+  capexTotal: number;
+  consumableTotal: number;
+  capexCount: number;
+  consumableCount: number;
+  branchLabel: string | null;
+};
+
+export type BranchComparisonMeta = {
+  branchId: string;
+  branchName: string;
+  tenantId: string;
+  capexTotal: number;
+  consumableTotal: number;
+  lowStockCount: number;
+  itemCount: number;
+};
+
 export function DashboardClient({
   salesRows,
   opexRows,
@@ -46,6 +72,8 @@ export function DashboardClient({
   lowStockCount,
   expenseEntries = [],
   lookbackStart,
+  assetSummary = null,
+  branchComparisons = [],
 }: {
   salesRows: DashboardSaleRow[];
   opexRows: DashboardOpexRow[];
@@ -57,10 +85,17 @@ export function DashboardClient({
    * (ขั้นที่ 4 ของ docs/sc-opex-refactor-plan.md) ส่วนเงินเดือน/ห้องเช่ายังมาจาก `sc_opex`
    * ถ้าไม่ส่งมา จะตกกลับไปคำนวณจาก `sc_opex` ทั้งก้อนเหมือนเดิม
    */
-  expenseEntries?: ExpenseEntryLike[];
+  expenseEntries?: DashboardExpenseEntry[];
   /** วันแรกของช่วงที่เซิร์ฟเวอร์ดึงมา — ปุ่ม «ทั้งหมด» ไม่ใช่ทั้งประวัติ */
   lookbackStart?: string;
+  /** สรุปมูลค่าทรัพย์สิน/งบลงทุน CapEx แยกจากสต๊อกหมุนเวียน (ส่งเฉพาะ role ที่เห็นต้นทุน) */
+  assetSummary?: DashboardAssetSummary | null;
+  /** ข้อมูลสาขาสำหรับตารางเปรียบเทียบรายสาขา (ส่งเฉพาะตอนเลือก "ทุกสาขา" และมีหลายสาขา) */
+  branchComparisons?: BranchComparisonMeta[];
 }) {
+  const router = useRouter();
+  const [switchingBranchId, setSwitchingBranchId] = useState<string | null>(null);
+  const [isSwitchingBranch, startSwitchBranch] = useTransition();
   // Period state
   //
   // ⚠️ (แก้ 2026-09-02) เดิม filterDate/customStartDate/customEndDate hardcode เป็นวันที่ตายตัว
@@ -159,6 +194,88 @@ export function DashboardClient({
   // จึงต้องโชว์ฐานก่อนแบ่งกำกับไว้ด้วย ให้ตรงกับ Excel ที่เจ้าของกระทบยอด (แสดงสองบรรทัดเสมอ)
   const netProfitBeforePartnerShare = netProfit + partnerShareForPeriod;
   const hasPartnerShare = partnerShareForPeriod > 0;
+
+  // กำไรสุทธิสะสมในช่วงย้อนหลัง (14 เดือน) สำหรับเทียบกับงบลงทุนเปิดร้าน (CapEx Payback)
+  const cumulativeBooks = useMemo(
+    () =>
+      assetSummary && assetSummary.capexTotal > 0
+        ? planDashboardBooks({
+            sales: salesRows,
+            opex: opexRows,
+            payments: paymentsRows,
+            expenseEntries,
+            period: "all",
+            filterDate,
+            customStartDate,
+            customEndDate,
+            revenueBasis,
+          })
+        : null,
+    [assetSummary, salesRows, opexRows, paymentsRows, expenseEntries, filterDate, customStartDate, customEndDate, revenueBasis]
+  );
+
+  // เปรียบเทียบรายสาขาแบบ Side-by-Side (เฉพาะตอนเลือก "ทุกสาขา")
+  const branchComparisonRows = useMemo(() => {
+    if (branchComparisons.length <= 1) return [];
+    return branchComparisons.map((meta) => {
+      const bSales = salesRows.filter((s) => s.tenant_id === meta.tenantId);
+      const bOpex = opexRows.filter((o) => o.tenant_id === meta.tenantId);
+      const bPayments = paymentsRows.filter((p) => p.tenant_id === meta.tenantId);
+      const bEntries = expenseEntries.filter((e) => e.tenant_id === meta.tenantId);
+      const bBooks = planDashboardBooks({
+        sales: bSales,
+        opex: bOpex,
+        payments: bPayments,
+        expenseEntries: bEntries,
+        period,
+        filterDate,
+        customStartDate,
+        customEndDate,
+        revenueBasis,
+      });
+      const pairs = (bBooks.filteredSales as DashboardSaleRow[]).reduce(
+        (acc, s) =>
+          acc +
+          Number(s.size_s || 0) +
+          Number(s.size_m || 0) +
+          Number(s.size_l || 0) +
+          Number(s.size_xl || 0),
+        0
+      );
+      const marginPct =
+        bBooks.totalIncomeForPeriod > 0
+          ? (bBooks.netProfit / bBooks.totalIncomeForPeriod) * 100
+          : 0;
+      return {
+        ...meta,
+        revenue: bBooks.totalIncomeForPeriod,
+        expenses: bBooks.totalExpensesForPeriod,
+        netProfit: bBooks.netProfit,
+        marginPct,
+        pairs,
+        stockTotal: meta.capexTotal + meta.consumableTotal,
+      };
+    });
+  }, [
+    branchComparisons,
+    salesRows,
+    opexRows,
+    paymentsRows,
+    expenseEntries,
+    period,
+    filterDate,
+    customStartDate,
+    customEndDate,
+    revenueBasis,
+  ]);
+
+  function handleInspectBranch(branchId: string) {
+    setSwitchingBranchId(branchId);
+    startSwitchBranch(async () => {
+      await setActiveBranch(branchId);
+      router.refresh();
+    });
+  }
 
   // Period label
   const periodLabel = useMemo(() => {
@@ -609,6 +726,282 @@ export function DashboardClient({
           </CardContent>
         </Card>
       </div>
+
+      {/* ── Multi-Branch Executive Comparison (shown when viewing "ทุกสาขา") ── */}
+      {branchComparisonRows.length > 1 && (
+        <Card className="border-border">
+          <CardHeader className="border-b border-border bg-muted/40 p-4">
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Building2 className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+              เปรียบเทียบผลประกอบการรายสาขา ({branchComparisonRows.length} สาขา)
+            </CardTitle>
+            <CardDescription className="mt-0.5 text-xs text-muted-foreground">
+              เทียบรายรับ ค่าใช้จ่าย กำไรสุทธิ สต๊อก และงบลงทุนของแต่ละสาขาในช่วงเวลาที่เลือก — แตะ «ดูสาขานี้» เพื่อสลับมุมมองทันที
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="p-0">
+            {/* Mobile Cards */}
+            <div className="divide-y divide-border md:hidden">
+              {branchComparisonRows.map((b) => (
+                <div key={b.branchId} className="space-y-2.5 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">{b.branchName}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {b.pairs.toLocaleString()} คู่/ชิ้น
+                        {b.lowStockCount > 0 ? ` · ใกล้หมด ${b.lowStockCount} รายการ` : ""}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isSwitchingBranch}
+                      onClick={() => handleInspectBranch(b.branchId)}
+                      className="h-8 shrink-0 gap-1 text-xs"
+                    >
+                      {switchingBranchId === b.branchId ? "กำลังสลับ..." : "ดูสาขานี้"}
+                      <ArrowRight className="h-3 w-3" />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/40 p-2.5 text-xs">
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">รายรับ</p>
+                      <p className="font-semibold tabular-nums text-foreground">
+                        ฿{b.revenue.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">ค่าใช้จ่าย</p>
+                      <p className="font-semibold tabular-nums text-foreground">
+                        ฿{b.expenses.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-muted-foreground">กำไรสุทธิ</p>
+                      <p
+                        className={`font-semibold tabular-nums ${
+                          b.netProfit >= 0
+                            ? "text-[#14532D] dark:text-emerald-400"
+                            : "text-rose-700 dark:text-rose-400"
+                        }`}
+                      >
+                        {b.netProfit >= 0 ? "" : "-"}฿
+                        {Math.abs(b.netProfit).toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+                      </p>
+                    </div>
+                  </div>
+                  {b.stockTotal > 0 && (
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span>งบลงทุน + สต๊อก</span>
+                      <span className="font-medium tabular-nums text-foreground">
+                        ฿{b.stockTotal.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-xs">
+                <thead className="border-b border-border bg-muted/60 text-[11px] font-semibold tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2.5 text-left">สาขา</th>
+                    <th className="px-3 py-2.5 text-right">รายรับ</th>
+                    <th className="px-3 py-2.5 text-right">ค่าใช้จ่าย</th>
+                    <th className="px-3 py-2.5 text-right">กำไรสุทธิ</th>
+                    <th className="px-3 py-2.5 text-center">งาน (คู่/ชิ้น)</th>
+                    <th className="px-3 py-2.5 text-center">สต๊อกใกล้หมด</th>
+                    <th className="px-3 py-2.5 text-right">ทรัพย์สิน / สต๊อก</th>
+                    <th className="px-4 py-2.5 text-right">จัดการ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {branchComparisonRows.map((b) => (
+                    <tr key={b.branchId} className="transition-colors hover:bg-muted/40">
+                      <td className="px-4 py-3 font-semibold text-foreground">{b.branchName}</td>
+                      <td className="px-3 py-3 text-right tabular-nums text-foreground">
+                        ฿{b.revenue.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
+                        ฿{b.expenses.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums">
+                        <span
+                          className={`font-semibold ${
+                            b.netProfit >= 0
+                              ? "text-[#14532D] dark:text-emerald-400"
+                              : "text-rose-700 dark:text-rose-400"
+                          }`}
+                        >
+                          {b.netProfit >= 0 ? "" : "-"}฿
+                          {Math.abs(b.netProfit).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                        </span>
+                        {b.revenue > 0 && (
+                          <span className="ml-1.5 text-[10px] text-muted-foreground">
+                            ({b.marginPct.toFixed(1)}%)
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-center tabular-nums text-muted-foreground">
+                        {b.pairs.toLocaleString()}
+                      </td>
+                      <td className="px-3 py-3 text-center">
+                        {b.lowStockCount > 0 ? (
+                          <Badge
+                            variant="outline"
+                            className="border-rose-200 bg-rose-50 text-[10px] font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                          >
+                            {b.lowStockCount} รายการ
+                          </Badge>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">ปกติ</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums text-foreground">
+                        {b.stockTotal > 0
+                          ? `฿${b.stockTotal.toLocaleString("th-TH", { minimumFractionDigits: 2 })}`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isSwitchingBranch}
+                          onClick={() => handleInspectBranch(b.branchId)}
+                          className="h-7 gap-1 px-2.5 text-[11px]"
+                        >
+                          {switchingBranchId === b.branchId ? "กำลังสลับ..." : "ดูสาขานี้"}
+                          <ArrowRight className="h-3 w-3" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ── CapEx / Startup Investment & Payback Tracker (Cost-Visible Roles Only) ── */}
+      {assetSummary && (
+        <Card className="border-border">
+          <CardHeader className="flex flex-col gap-2 border-b border-border bg-muted/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Landmark className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+                สรุปงบลงทุนเปิดร้านและสต๊อกคงคลัง
+                {assetSummary.branchLabel ? ` (${assetSummary.branchLabel})` : ""}
+              </CardTitle>
+              <CardDescription className="mt-0.5 text-xs text-muted-foreground">
+                แยกงบลงทุนครุภัณฑ์/ตกแต่งร้าน (CapEx) ออกจากสต๊อกน้ำยาและวัสดุสิ้นเปลืองที่หมุนเวียนรายเดือน
+              </CardDescription>
+            </div>
+            <Link href="/inventory" className="shrink-0">
+              <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs">
+                จัดการคลังสินค้า <ArrowRight className="h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </CardHeader>
+          <CardContent className="space-y-4 p-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  งบลงทุนเปิดร้าน (CapEx · ครุภัณฑ์/ตกแต่ง)
+                </p>
+                <p className="mt-1 text-lg font-bold tabular-nums text-foreground">
+                  ฿{assetSummary.capexTotal.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {assetSummary.capexCount.toLocaleString()} รายการทรัพย์สิน
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/30 p-3.5">
+                <p className="text-[11px] font-medium text-muted-foreground">
+                  สต๊อกหมุนเวียน (น้ำยา / อุปกรณ์สิ้นเปลือง)
+                </p>
+                <p className="mt-1 text-lg font-bold tabular-nums text-foreground">
+                  ฿{assetSummary.consumableTotal.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                </p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  {assetSummary.consumableCount.toLocaleString()} รายการหมุนเวียน
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#D5E6DA] bg-[#EEF5F0]/60 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/25">
+                <p className="text-[11px] font-medium text-[#14532D] dark:text-emerald-300">
+                  รวมมูลค่าคงคลังและทรัพย์สิน
+                </p>
+                <p className="mt-1 text-lg font-bold tabular-nums text-[#14532D] dark:text-emerald-300">
+                  ฿
+                  {(assetSummary.capexTotal + assetSummary.consumableTotal).toLocaleString("th-TH", {
+                    minimumFractionDigits: 2,
+                  })}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[#14532D]/80 dark:text-emerald-300/80">
+                  คิดจากราคาทุนเฉลี่ยสุทธิในระบบ
+                </p>
+              </div>
+            </div>
+
+            {assetSummary.capexTotal > 0 && cumulativeBooks && (() => {
+              const cumProfit = cumulativeBooks.netProfit;
+              const rawPct = cumProfit > 0 ? (cumProfit / assetSummary.capexTotal) * 100 : 0;
+              const clampedPct = Math.min(100, Math.max(0, rawPct));
+              const remaining = assetSummary.capexTotal - cumProfit;
+              const paidBack = remaining <= 0;
+
+              return (
+                <div className="rounded-xl border border-border bg-card p-3.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      ความคืบหน้าการคืนทุนงบลงทุนเปิดร้าน (เทียบกำไรสุทธิสะสมย้อนหลัง)
+                    </span>
+                    <span className="text-xs font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
+                      {paidBack ? "คืนทุนครบ 100%" : `คืนทุนแล้ว ${rawPct.toFixed(1)}%`}
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-[#14532D] transition-all dark:bg-emerald-500"
+                      style={{ width: `${clampedPct}%` }}
+                    />
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span>
+                      กำไรสุทธิสะสม:{" "}
+                      <strong className="tabular-nums text-foreground">
+                        {cumProfit >= 0 ? "" : "-"}฿
+                        {Math.abs(cumProfit).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      </strong>
+                    </span>
+                    <span>
+                      {paidBack ? (
+                        <strong className="tabular-nums text-[#14532D] dark:text-emerald-400">
+                          เกินจุดคุ้มทุนแล้ว +฿
+                          {Math.abs(remaining).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                        </strong>
+                      ) : cumProfit > 0 ? (
+                        <>
+                          คงเหลืออีก{" "}
+                          <strong className="tabular-nums text-foreground">
+                            ฿{remaining.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                          </strong>
+                        </>
+                      ) : (
+                        "เริ่มคำนวณอัตโนมัติทันทีที่มีกำไรสุทธิสะสม"
+                      )}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+          </CardContent>
+        </Card>
+      )}
 
       {/* ── Recent Daily Sales for the Selected Period ── */}
       <Card className="border-border">

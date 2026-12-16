@@ -14,6 +14,7 @@ export default async function StockInPage() {
   const profile = await requireProfile();
   requireModuleView(profile, "stock-in");
   const canEdit = canWrite(profile.role, "stock-in", profile.module_permissions);
+  const canRecordExpense = canWrite(profile.role, "expenses", profile.module_permissions);
   const supabase = await createClient();
 
   const branchId = await getSelectedBranchId(profile);
@@ -55,6 +56,7 @@ export default async function StockInPage() {
             }))}
             branchId={branchId}
             initialRequestId={randomUUID()}
+            canRecordExpense={canRecordExpense}
           />
         ) : (
           <p className="text-sm text-slate-500">บัญชีนี้ดูหน้านี้ได้ แต่ไม่มีสิทธิ์บันทึกรับของเข้า</p>

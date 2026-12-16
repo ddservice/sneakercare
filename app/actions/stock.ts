@@ -8,14 +8,23 @@ import { canRecordWaste, canWrite } from "@/lib/permissions";
 import {
   validatePurchase,
   validatePurchaseUpdate,
+  purchaseTotals,
   type PurchaseData,
   type PurchaseReceipt,
   type PurchaseUpdateInput,
 } from "@/lib/purchase-receipts";
+import { financeRpc } from "@/lib/finance-rpc";
+import { expenseCommandSchema } from "@/lib/finance-validation";
+import { requireTenantId } from "@/lib/tenant";
 import { purchaseRpcError } from "@/lib/purchase-rpc-error";
 import { stockWriteError } from "@/lib/stock-errors";
 
-export type StockActionState = { error?: string; success?: boolean } | undefined;
+export type StockActionState = {
+  error?: string;
+  success?: boolean;
+  expensePosted?: boolean;
+  expenseWarning?: string;
+} | undefined;
 
 function revalidateStock(paths: string[]) {
   revalidatePath("/dashboard");
@@ -100,8 +109,67 @@ export async function createStockIn(_prev: StockActionState, formData: FormData)
     p_branch_id: branch.branchId, p_request_id: requestId, p_data: data,
   });
   if (result.error) return { error: purchaseRpcError(result.error) };
+
+  let expensePosted = false;
+  let expenseWarning: string | undefined;
+  const wantsExpense = formData.get("record_expense") === "1";
+
+  if (wantsExpense && canWrite(profile.role, "expenses", profile.module_permissions)) {
+    const totals = purchaseTotals(
+      data.purchase_qty,
+      data.units_per_pack,
+      data.goods_amount,
+      data.shipping_amount,
+      data.discount_amount
+    );
+    if (totals.paid > 0) {
+      try {
+        const tenantId = await requireTenantId(profile);
+        const itemLabel = (isNew ? data.new_item_name : field("expense_item_name")) || "วัสดุสิ้นเปลือง";
+        const supplierLabel = data.supplier_name ? ` (${data.supplier_name})` : "";
+        const rawTitle = `ซื้อเข้าคลัง: ${itemLabel}${supplierLabel}`.slice(0, 180);
+        const rawPayMethod = field("expense_pay_method");
+        const payMethod = ["บัญชีร้าน", "เงินสด", "โอนส่วนตัว"].includes(rawPayMethod)
+          ? rawPayMethod
+          : "บัญชีร้าน";
+        const expParsed = expenseCommandSchema.safeParse({
+          date: data.purchase_date,
+          title: rawTitle,
+          category_key: "supplies_cogs",
+          amount: totals.paid,
+          pay_method: payMethod,
+          withhold: false,
+          vat_rate: 0,
+          wht_rate: 0,
+          payee_id: "",
+          payee_kind: "person",
+          payee_name: "",
+          payee_tax_id: "",
+          payee_address: "",
+        });
+        if (expParsed.success) {
+          await financeRpc("rrs_create_expense", {
+            p_actor: profile.id,
+            p_tenant: tenantId,
+            p_request: `stock-in-exp:${requestId}`,
+            p_data: expParsed.data,
+          });
+          expensePosted = true;
+          revalidatePath("/expenses");
+        } else {
+          expenseWarning = "รับของเข้าคลังแล้ว แต่ข้อมูลค่าใช้จ่ายไม่สมบูรณ์ กรุณาลงในหน้าค่าใช้จ่ายเอง";
+        }
+      } catch (err) {
+        expenseWarning =
+          err instanceof Error
+            ? `รับของเข้าคลังแล้ว แต่ลงค่าใช้จ่ายไม่สำเร็จ (${err.message})`
+            : "รับของเข้าคลังแล้ว แต่ลงค่าใช้จ่ายไม่สำเร็จ กรุณาลงในหน้าค่าใช้จ่ายเอง";
+      }
+    }
+  }
+
   revalidateStock(["/stock-in", "/stock-in/prices", "/inventory"]);
-  return { success: true };
+  return { success: true, expensePosted, expenseWarning };
 }
 
 export async function createAdjustment(_prev: StockActionState, formData: FormData): Promise<StockActionState> {

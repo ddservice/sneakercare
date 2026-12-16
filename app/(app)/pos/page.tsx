@@ -33,11 +33,15 @@ export default async function PosPage({
 
   const { data: orders, count } = await query;
 
+  const parsePhotos = (raw: unknown): string[] =>
+    Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string" && v.startsWith("http")) : [];
+
   const formattedOrders: OrderItem[] =
     orders && orders.length > 0
       ? orders.map((o) => ({
           id: o.id,
           order_no: o.order_no,
+          public_token: text(o.public_token) || null,
           customer_name: o.customer_name,
           customer_phone: o.customer_phone,
           shoe_brand: text(o.shoe_brand),
@@ -53,6 +57,8 @@ export default async function PosPage({
           received_at: text(o.received_at),
           // ⚠️ คอลัมน์จริงชื่อ note (เอกพจน์) — อ่านผิดชื่อจึงได้ undefined มาตลอด
           notes: text(o.note),
+          before_photos: parsePhotos(o.before_photos),
+          after_photos: parsePhotos(o.after_photos),
         }))
       : [];
 

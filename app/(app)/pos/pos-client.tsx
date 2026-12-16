@@ -1,8 +1,15 @@
 "use client";
 
-import { useState, useTransition, useRef, useMemo } from "react";
+import { useState, useTransition, useRef, useMemo, useEffect } from "react";
+import QRCode from "qrcode";
 import { newRequestId } from "@/lib/idempotency";
-import { createServiceOrder, updateOrderStatus } from "@/app/actions/pos";
+import {
+  createServiceOrder,
+  updateOrderStatus,
+  uploadOrderPhoto,
+  removeOrderPhoto,
+} from "@/app/actions/pos";
+import { ModalBackdrop } from "@/components/modal-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -44,11 +51,19 @@ import {
   CreditCard,
   Hourglass,
   PackageCheck,
+  Camera,
+  Share2,
+  Copy,
+  Check,
+  ExternalLink,
+  X,
+  Loader2,
 } from "lucide-react";
 
 export type OrderItem = {
   id: string;
   order_no: string;
+  public_token: string | null;
   customer_name: string;
   customer_phone: string;
   shoe_brand: string | null;
@@ -62,7 +77,48 @@ export type OrderItem = {
   net_amount: number;
   received_at: string;
   notes: string | null;
+  before_photos: string[];
+  after_photos: string[];
 };
+
+const MAX_PHOTOS_PER_STAGE = 6;
+
+async function compressOrderPhoto(file: File): Promise<File> {
+  if (typeof window === "undefined") return file;
+  const maxSide = 1000;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+
+    const toBlob = (mime: string, quality: number) =>
+      new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, quality));
+
+    let blob = await toBlob("image/webp", 0.82);
+    let mime = "image/webp";
+    let ext = "webp";
+    if (!blob || blob.size === 0 || blob.type !== "image/webp") {
+      blob = await toBlob("image/jpeg", 0.82);
+      mime = "image/jpeg";
+      ext = "jpg";
+    }
+    if (!blob) return file;
+    return new File([blob], `order-${Date.now()}.${ext}`, { type: mime });
+  } catch {
+    return file;
+  }
+}
 
 const LEGACY_T1_SERVICES: ShopService[] = [
   { id: "pkg_s", name: "Package S — ทำความสะอาดพื้นฐาน", category: "package", code: "pkg_s", basePrice: 200, isActive: true },
@@ -168,6 +224,41 @@ export function PosClient({
   const [searchTerm, setSearchTerm] = useState("");
   const [isPending, startTransition] = useTransition();
   const [receivedDate, setReceivedDate] = useState(() => localYmd());
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{
+    orderId: string;
+    orderNo: string;
+    stage: "before" | "after";
+    url: string;
+  } | null>(null);
+  const [shareOrder, setShareOrder] = useState<OrderItem | null>(null);
+  const [shareQr, setShareQr] = useState<{ token: string; dataUrl: string } | null>(null);
+  const [copiedMode, setCopiedMode] = useState<"link" | "msg" | null>(null);
+
+  useEffect(() => {
+    const token = shareOrder?.public_token;
+    if (!token || typeof window === "undefined") return;
+    let active = true;
+    const trackUrl = `${window.location.origin}/track/${token}`;
+    QRCode.toDataURL(trackUrl, {
+      width: 220,
+      margin: 1,
+      errorCorrectionLevel: "M",
+      color: { dark: "#1C1B18", light: "#FFFFFF" },
+    })
+      .then((dataUrl) => {
+        if (active) setShareQr({ token, dataUrl });
+      })
+      .catch(() => {
+        if (active) setShareQr(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [shareOrder?.public_token]);
+
+  const shareQrUrl =
+    shareQr && shareOrder?.public_token === shareQr.token ? shareQr.dataUrl : null;
 
   const itemCfg = getItemTypeConfig(itemType);
   const effectiveBrand = selectedBrand === "อื่นๆ" && customBrand.trim() ? customBrand.trim() : selectedBrand;
@@ -278,6 +369,7 @@ export function PosClient({
         const newOrder: OrderItem = {
           id: res.orderId!,
           order_no: res.orderNo!,
+          public_token: res.publicToken ?? null,
           customer_name: String(formData.get("customer_name") ?? ""),
           customer_phone: String(formData.get("customer_phone") ?? ""),
           shoe_brand: effectiveBrand,
@@ -291,10 +383,84 @@ export function PosClient({
           net_amount: netAmount,
           received_at: receivedDate,
           notes: String(formData.get("notes") ?? ""),
+          before_photos: [],
+          after_photos: [],
         };
         setOrders([newOrder, ...orders]);
       }
     });
+  }
+
+  async function handlePhotoUpload(orderId: string, stage: "before" | "after", file: File | undefined) {
+    if (!file) return;
+    const key = `${orderId}:${stage}`;
+    setUploadingKey(key);
+    try {
+      const optimized = await compressOrderPhoto(file);
+      const fd = new FormData();
+      fd.set("order_id", orderId);
+      fd.set("stage", stage);
+      fd.set("file", optimized);
+      const res = await uploadOrderPhoto(fd);
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? stage === "before"
+              ? { ...o, before_photos: res.photos }
+              : { ...o, after_photos: res.photos }
+            : o
+        )
+      );
+      toast.success(stage === "before" ? "อัปโหลดรูปก่อนทำแล้ว" : "อัปโหลดรูปหลังทำแล้ว");
+    } catch (err) {
+      toast.error(errorMessage(err, "อัปโหลดรูปไม่สำเร็จ"));
+    } finally {
+      setUploadingKey(null);
+    }
+  }
+
+  async function handlePhotoDelete(orderId: string, stage: "before" | "after", url: string) {
+    try {
+      const res = await removeOrderPhoto(orderId, stage, url);
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? stage === "before"
+              ? { ...o, before_photos: res.photos }
+              : { ...o, after_photos: res.photos }
+            : o
+        )
+      );
+      setLightbox(null);
+      toast.success("ลบรูปภาพแล้ว");
+    } catch (err) {
+      toast.error(errorMessage(err, "ลบรูปไม่สำเร็จ"));
+    }
+  }
+
+  async function copyTracking(order: OrderItem, mode: "link" | "msg") {
+    if (!order.public_token || typeof window === "undefined") return;
+    const url = `${window.location.origin}/track/${order.public_token}`;
+    const textToCopy =
+      mode === "link"
+        ? url
+        : `ใบรับงานเลขที่ ${order.order_no} (${order.customer_name})\nตรวจสอบสถานะงานและภาพก่อน-หลังได้ที่ลิงก์นี้ครับ:\n${url}`;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopiedMode(mode);
+      toast.success(mode === "link" ? "คัดลอกลิงก์ติดตามแล้ว" : "คัดลอกข้อความสำหรับส่งลูกค้าแล้ว");
+      setTimeout(() => setCopiedMode(null), 2000);
+    } catch {
+      toast.error("ไม่สามารถคัดลอกได้ กรุณาคัดลอกลิงก์ด้วยตนเอง");
+    }
   }
 
   async function handleStatusChange(orderId: string, newStatus: "received" | "in_progress" | "ready" | "delivered") {
@@ -877,8 +1043,114 @@ export function PosClient({
                         </div>
                       )}
 
-                      {/* Status Action Buttons */}
-                      <div className="flex items-center gap-1.5 pt-0.5">
+                      {/* Before / After Photos Strip */}
+                      <div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/25 px-2.5 py-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                            <Camera className="h-3 w-3 text-[#14532D] dark:text-emerald-400" />
+                            รูปก่อน ({order.before_photos.length}) · หลัง ({order.after_photos.length})
+                          </span>
+                          {canManageServices && (
+                            <div className="flex items-center gap-1.5">
+                              {order.before_photos.length < MAX_PHOTOS_PER_STAGE && (
+                                <label className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-muted">
+                                  {uploadingKey === `${order.id}:before` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Plus className="h-3 w-3" />
+                                  )}
+                                  ก่อนทำ
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    disabled={uploadingKey !== null}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = "";
+                                      void handlePhotoUpload(order.id, "before", f);
+                                    }}
+                                  />
+                                </label>
+                              )}
+                              {order.after_photos.length < MAX_PHOTOS_PER_STAGE && (
+                                <label className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-[#D5E6DA] bg-[#EEF5F0] px-2 text-[11px] font-medium text-[#14532D] transition-colors hover:bg-[#DFECE3] dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
+                                  {uploadingKey === `${order.id}:after` ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Plus className="h-3 w-3" />
+                                  )}
+                                  หลังทำ
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    disabled={uploadingKey !== null}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = "";
+                                      void handlePhotoUpload(order.id, "after", f);
+                                    }}
+                                  />
+                                </label>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {(order.before_photos.length > 0 || order.after_photos.length > 0) && (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            {order.before_photos.map((url, idx) => (
+                              <button
+                                key={url}
+                                type="button"
+                                onClick={() =>
+                                  setLightbox({
+                                    orderId: order.id,
+                                    orderNo: order.order_no,
+                                    stage: "before",
+                                    url,
+                                  })
+                                }
+                                title={`รูปก่อนทำ ${idx + 1}`}
+                                className="relative h-11 w-11 overflow-hidden rounded-md border border-border bg-card"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={url} alt={`ก่อนทำ ${idx + 1}`} className="h-full w-full object-cover" />
+                                <span className="absolute bottom-0 left-0 right-0 bg-black/60 text-center text-[9px] font-medium text-white">
+                                  ก่อน
+                                </span>
+                              </button>
+                            ))}
+                            {order.after_photos.map((url, idx) => (
+                              <button
+                                key={url}
+                                type="button"
+                                onClick={() =>
+                                  setLightbox({
+                                    orderId: order.id,
+                                    orderNo: order.order_no,
+                                    stage: "after",
+                                    url,
+                                  })
+                                }
+                                title={`รูปหลังทำ ${idx + 1}`}
+                                className="relative h-11 w-11 overflow-hidden rounded-md border border-[#14532D]/40 bg-card"
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={url} alt={`หลังทำ ${idx + 1}`} className="h-full w-full object-cover" />
+                                <span className="absolute bottom-0 left-0 right-0 bg-[#14532D]/85 text-center text-[9px] font-medium text-white">
+                                  หลัง
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Status Action Buttons + Share Tracking Link */}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                         {order.status === "received" && (
                           <Button
                             size="sm"
@@ -908,6 +1180,18 @@ export function PosClient({
                             <PackageCheck className="mr-1 h-3.5 w-3.5" /> ส่งมอบให้ลูกค้าแล้ว
                           </Button>
                         )}
+                        </div>
+                        {order.public_token && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            type="button"
+                            onClick={() => setShareOrder(order)}
+                            className="h-8 gap-1 text-xs"
+                          >
+                            <Share2 className="h-3.5 w-3.5" /> ลิงก์ติดตาม
+                          </Button>
+                        )}
                       </div>
                     </div>
                   );
@@ -926,6 +1210,112 @@ export function PosClient({
           </Card>
         </div>
       </div>
+
+      {/* ── Lightbox Modal for Before / After Photo ── */}
+      {lightbox && (
+        <ModalBackdrop onClose={() => setLightbox(null)}>
+          <div className="my-auto w-full max-w-xl overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+            <div className="flex items-center justify-between border-b border-border px-4 py-3">
+              <div className="text-sm font-semibold text-foreground">
+                {lightbox.orderNo} · {lightbox.stage === "before" ? "รูปก่อนดำเนินการ" : "รูปหลังดำเนินการ"}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {canManageServices && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handlePhotoDelete(lightbox.orderId, lightbox.stage, lightbox.url)}
+                    className="h-8 gap-1 border-rose-200 text-xs text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" /> ลบรูป
+                  </Button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLightbox(null)}
+                  aria-label="ปิดหน้าต่างรูปภาพ"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="bg-zinc-950 p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={lightbox.url}
+                alt="ภาพประกอบใบรับงาน"
+                className="mx-auto max-h-[70vh] w-auto rounded-lg object-contain"
+              />
+            </div>
+          </div>
+        </ModalBackdrop>
+      )}
+
+      {/* ── Share Tracking Link & QR Modal ── */}
+      {shareOrder && shareOrder.public_token && (
+        <ModalBackdrop onClose={() => setShareOrder(null)}>
+          <div className="my-auto w-full max-w-sm overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+            <div className="flex items-center justify-between border-b border-border px-4 py-3">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">ลิงก์ติดตามงานสำหรับลูกค้า</h3>
+                <p className="text-xs text-muted-foreground">
+                  {shareOrder.order_no} · {shareOrder.customer_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareOrder(null)}
+                aria-label="ปิดหน้าต่างแชร์ลิงก์"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5 text-center">
+              {shareQrUrl && (
+                <div className="mx-auto inline-block rounded-xl border border-border bg-white p-2.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={shareQrUrl} alt="QR ลิงก์ติดตามสถานะ" className="h-44 w-44" />
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                ให้ลูกค้าสแกน QR หน้าเคาน์เตอร์ หรือคัดลอกลิงก์ส่งใน LINE — แสดงเฉพาะสถานะงาน รูปก่อน-หลัง และยอดชำระ (ไม่แสดงเบอร์โทรหรือข้อมูลภายใน)
+              </p>
+              <div className="space-y-2">
+                <Button
+                  type="button"
+                  onClick={() => copyTracking(shareOrder, "msg")}
+                  className="h-10 w-full gap-1.5 bg-[#14532D] text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+                >
+                  {copiedMode === "msg" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  คัดลอกข้อความ + ลิงก์ส่งใน LINE
+                </Button>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => copyTracking(shareOrder, "link")}
+                    className="h-9 gap-1.5 text-xs"
+                  >
+                    {copiedMode === "link" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    คัดลอกลิงก์
+                  </Button>
+                  <a
+                    href={`/track/${shareOrder.public_token}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> เปิดดูหน้าจริง
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </ModalBackdrop>
+      )}
     </div>
   );
 }

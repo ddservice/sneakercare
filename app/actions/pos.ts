@@ -11,14 +11,47 @@ import { requireTenantId } from "@/lib/tenant";
 import { errorMessage } from "@/lib/errors";
 import { mayLiveAutoIssue, planLiveStockIssue } from "@/lib/service-usage";
 import { readServiceUsageConfig } from "@/lib/service-usage-store";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export type PosActionState = {
   error?: string;
   success?: boolean;
   orderNo?: string;
   orderId?: string;
+  publicToken?: string;
   postedToBooks?: boolean;
 } | undefined;
+
+const ORDER_PHOTOS_BUCKET = "shop-assets";
+const MAX_ORDER_PHOTO_BYTES = 1 * 1024 * 1024; // 1 MB (resized on client to ~80-220 KB)
+const MAX_PHOTOS_PER_STAGE = 6;
+const ALLOWED_PHOTO_TYPES: Record<string, string> = {
+  "image/webp": "webp",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+};
+
+function hasValidPhotoBytes(buf: Buffer, mime: string): boolean {
+  if (mime === "image/png") {
+    return buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (mime === "image/jpeg") {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === "image/webp") {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  return false;
+}
+
+function parsePhotoArray(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === "string" && item.startsWith("http"));
+}
 
 export async function createServiceOrder(_prev: PosActionState, formData: FormData): Promise<PosActionState> {
   const profile = await requireProfile();
@@ -44,9 +77,24 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
     const liveIssue = planLiveStockIssue({ flags: usage.flags, requestedPoint: "receive" });
     if (mayLiveAutoIssue(usage.flags) || liveIssue.ok) console.warn("[pos] live auto-issue is blocked at server");
     const result = await financeRpc("rrs_create_service_order", { p_actor: profile.id, p_tenant: tenantId, p_request: requestId, p_data: parsed.data });
+
+    let publicToken: string | undefined;
+    try {
+      const admin = createAdminClient();
+      const { data: tokenRow } = await admin
+        .from("service_orders")
+        .select("public_token")
+        .eq("id", String(result.id))
+        .eq("tenant_id", tenantId)
+        .single();
+      if (tokenRow?.public_token) publicToken = tokenRow.public_token;
+    } catch {
+      // Non-fatal; order creation already succeeded
+    }
+
     await logAudit({ action: "CREATE", entity: "service_order", entity_id: String(result.id), actor_id: profile.id, actor_name: profile.display_name, tenant_id: tenantId, detail: { order_no: result.order_no, posted_to_books: result.posted_to_books, replay: result.replay } });
     revalidatePath("/pos"); revalidatePath("/dashboard");
-    return { success: true, orderNo: String(result.order_no), orderId: String(result.id), postedToBooks: result.posted_to_books === true };
+    return { success: true, orderNo: String(result.order_no), orderId: String(result.id), publicToken, postedToBooks: result.posted_to_books === true };
   } catch (err) { return { error: errorMessage(err, "รับงานไม่สำเร็จ กรุณาลองซ้ำด้วยรายการเดิม") }; }
 }
 
@@ -58,4 +106,176 @@ export async function updateOrderStatus(orderId: string, status: "received" | "i
   await logAudit({ action:"UPDATE",entity:"service_order",entity_id:orderId,actor_id:profile.id,actor_name:profile.display_name,tenant_id:tenantId,detail:{to_status:status,accounting_review:result.accounting_review} });
   revalidatePath("/pos");revalidatePath("/dashboard");
   return { success:true,accountingReview:result.accounting_review === true };
+}
+
+/**
+ * อัปโหลดรูปก่อนทำ (before) หรือหลังทำ (after) ของใบรับงานบริการ
+ * เก็บใน Supabase Storage bucket `shop-assets` แยกโฟลเดอร์ตาม tenant_id และ order_id
+ */
+export async function uploadOrderPhoto(
+  formData: FormData
+): Promise<{ success: true; url: string; photos: string[] } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "pos");
+  const tenantId = await requireTenantId(profile);
+
+  const orderId = String(formData.get("order_id") ?? "").trim();
+  const stage = String(formData.get("stage") ?? "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) {
+    return { success: false, error: "ไม่พบรหัสใบรับงาน" };
+  }
+  if (stage !== "before" && stage !== "after") {
+    return { success: false, error: "ประเภทภาพไม่ถูกต้อง" };
+  }
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { success: false, error: "กรุณาเลือกรูปภาพก่อนอัปโหลด" };
+  }
+  if (file.size > MAX_ORDER_PHOTO_BYTES) {
+    return { success: false, error: "ขนาดรูปต้องไม่เกิน 1 MB" };
+  }
+  const ext = ALLOWED_PHOTO_TYPES[file.type];
+  if (!ext) {
+    return { success: false, error: "รองรับเฉพาะไฟล์ JPG, PNG หรือ WebP" };
+  }
+
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!hasValidPhotoBytes(bytes, file.type)) {
+    return { success: false, error: "ไฟล์รูปภาพไม่ถูกต้อง กรุณาลองใหม่" };
+  }
+
+  const admin = createAdminClient();
+  const { data: order, error: orderErr } = await admin
+    .from("service_orders")
+    .select("id, order_no, public_token, before_photos, after_photos")
+    .eq("id", orderId)
+    .eq("tenant_id", tenantId)
+    .single();
+
+  if (orderErr || !order) {
+    return { success: false, error: "ไม่พบใบรับงานในสาขานี้" };
+  }
+
+  const column = stage === "before" ? "before_photos" : "after_photos";
+  const current = parsePhotoArray(order[column]);
+  if (current.length >= MAX_PHOTOS_PER_STAGE) {
+    return { success: false, error: `แนบรูปได้สูงสุด ${MAX_PHOTOS_PER_STAGE} รูปต่อขั้นตอน` };
+  }
+
+  const { data: existingBucket } = await admin.storage.getBucket(ORDER_PHOTOS_BUCKET);
+  if (!existingBucket) {
+    const { error: bucketErr } = await admin.storage.createBucket(ORDER_PHOTOS_BUCKET, {
+      public: true,
+      fileSizeLimit: 2 * 1024 * 1024,
+      allowedMimeTypes: ["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+    });
+    if (bucketErr && !/already exists/i.test(bucketErr.message)) {
+      return { success: false, error: `สร้างพื้นที่เก็บรูปไม่สำเร็จ: ${bucketErr.message}` };
+    }
+  }
+
+  const rand = Math.random().toString(36).slice(2, 8);
+  const storagePath = `${tenantId}/orders/${orderId}/${stage}-${Date.now()}-${rand}.${ext}`;
+  const { error: uploadErr } = await admin.storage
+    .from(ORDER_PHOTOS_BUCKET)
+    .upload(storagePath, bytes, {
+      contentType: file.type,
+      cacheControl: "31536000",
+      upsert: false,
+    });
+
+  if (uploadErr) {
+    return { success: false, error: `อัปโหลดรูปไม่สำเร็จ: ${uploadErr.message}` };
+  }
+
+  const { data: pub } = admin.storage.from(ORDER_PHOTOS_BUCKET).getPublicUrl(storagePath);
+  const url = pub.publicUrl;
+  const nextPhotos = [...current, url];
+
+  const patch = stage === "before" ? { before_photos: nextPhotos } : { after_photos: nextPhotos };
+  const { error: updateErr } = await admin
+    .from("service_orders")
+    .update(patch)
+    .eq("id", orderId)
+    .eq("tenant_id", tenantId);
+
+  if (updateErr) {
+    return { success: false, error: `บันทึกรูปลงใบงานไม่สำเร็จ: ${updateErr.message}` };
+  }
+
+  await logAudit({
+    action: "UPDATE",
+    entity: "service_order",
+    entity_id: orderId,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    tenant_id: tenantId,
+    detail: { order_no: order.order_no, photo_stage: stage, action: "add_photo", count: nextPhotos.length },
+  });
+
+  revalidatePath("/pos");
+  if (order.public_token) revalidatePath(`/track/${order.public_token}`);
+  return { success: true, url, photos: nextPhotos };
+}
+
+/**
+ * ลบรูปก่อนทำ / หลังทำออกจากใบรับงานบริการ
+ */
+export async function removeOrderPhoto(
+  orderId: string,
+  stage: "before" | "after",
+  photoUrl: string
+): Promise<{ success: true; photos: string[] } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "pos");
+  const tenantId = await requireTenantId(profile);
+
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) {
+    return { success: false, error: "ไม่พบรหัสใบรับงาน" };
+  }
+  if (stage !== "before" && stage !== "after") {
+    return { success: false, error: "ประเภทภาพไม่ถูกต้อง" };
+  }
+
+  const admin = createAdminClient();
+  const { data: order, error: orderErr } = await admin
+    .from("service_orders")
+    .select("id, order_no, public_token, before_photos, after_photos")
+    .eq("id", orderId)
+    .eq("tenant_id", tenantId)
+    .single();
+
+  if (orderErr || !order) {
+    return { success: false, error: "ไม่พบใบรับงานในสาขานี้" };
+  }
+
+  const column = stage === "before" ? "before_photos" : "after_photos";
+  const current = parsePhotoArray(order[column]);
+  const nextPhotos = current.filter((u) => u !== photoUrl);
+
+  const patch = stage === "before" ? { before_photos: nextPhotos } : { after_photos: nextPhotos };
+  const { error: updateErr } = await admin
+    .from("service_orders")
+    .update(patch)
+    .eq("id", orderId)
+    .eq("tenant_id", tenantId);
+
+  if (updateErr) {
+    return { success: false, error: `ลบรูปไม่สำเร็จ: ${updateErr.message}` };
+  }
+
+  await logAudit({
+    action: "UPDATE",
+    entity: "service_order",
+    entity_id: orderId,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    tenant_id: tenantId,
+    detail: { order_no: order.order_no, photo_stage: stage, action: "remove_photo", count: nextPhotos.length },
+  });
+
+  revalidatePath("/pos");
+  if (order.public_token) revalidatePath(`/track/${order.public_token}`);
+  return { success: true, photos: nextPhotos };
 }

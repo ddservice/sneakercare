@@ -34,6 +34,8 @@ export async function updateSession(request: NextRequest) {
   const isStatic =
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
+    pathname === "/track" ||
+    pathname.startsWith("/track/") ||
     pathname.includes(".");
 
   if (isStatic) {

@@ -1,4 +1,17 @@
-## สถานะล่าสุด 2026-12-16 — ระบบกำหนดสิทธิ์รายเมนูต่อผู้ใช้โดย Super Admin (`0057_user_module_permissions.sql`) + ปรับปรุง UX/UI คลังสินค้าและ BranchPicker
+## สถานะล่าสุด 2026-12-16 — รูปก่อน-หลังและลิงก์ติดตามงานลูกค้า (`0059`), เปรียบเทียบรายสาขา, ติดตามคืนทุน CapEx, ลูกค้าประจำ และเชื่อมค่าใช้จ่ายตอนรับของเข้า
+
+- **POS รูปก่อน/หลัง + หน้าติดตามงานสาธารณะ (`/track/[token]`) (`0059_service_order_photos_and_tracking.sql`):**
+  - เพิ่มคอลัมน์ `public_token` (UUID สุ่มเดาไม่ได้ + unique index), `before_photos`, `after_photos` (JSONB array + check constraint) บน `public.service_orders`
+  - พนักงานแนบรูปก่อนทำ / หลังทำได้โดยตรงในการ์ดใบงานที่ `/pos` (ย่อขนาดฝั่ง client `< 250 KB` WebP/JPEG อัปโหลดเข้า Supabase Storage `shop-assets/{tenantId}/orders/{orderId}/...`) พร้อมปุ่ม **ลิงก์ติดตาม** แสดง QR สแกนหน้าเคาน์เตอร์และคัดลอกข้อความ+ลิงก์ส่ง LINE
+  - เปิดเส้นทางสาธารณะ `/track/[token]` (ยกเว้น auth ใน `lib/supabase/middleware.ts`, `robots: noindex`) แสดงเฉพาะข้อมูลที่ปลอดภัยสำหรับลูกค้า: โลโก้/ชื่อ/เบอร์โทรร้าน, สถานะงาน 4 ขั้นตอน, รายการบริการ, ภาพก่อน-หลัง และ PromptPay QR (สร้างจาก `qrcode` + `lib/smartacc/promptpay.ts` เฉพาะบิลที่ยังไม่ชำระและมีเลขพร้อมเพย์) โดยไม่เปิดเผยเบอร์โทรลูกค้า หมายเหตุภายใน หรือข้อมูลต้นทุน
+- **เปรียบเทียบรายสาขา (Multi-Branch Executive Comparison) + ติดตามงบลงทุนและคืนทุน (CapEx & Payback) ใน `/dashboard`:**
+  - เมื่อเลือก **"ทุกสาขา"** (เฉพาะ role ที่เห็นต้นทุน `canSeeCost`) แสดงตารางเปรียบเทียบรายสาขาแบบ Side-by-Side (รายรับ ค่าใช้จ่าย กำไรสุทธิ อัตรากำไร % จำนวนคู่/ชิ้น สต๊อกใกล้หมด มูลค่าทรัพย์สิน/สต๊อก) คำนวณจาก `planDashboardBooks` เดียวกัน พร้อมปุ่ม **ดูสาขานี้** สลับสาขาในคลิกเดียว
+  - แยกสรุป **งบลงทุนเปิดร้าน (CapEx — `item_type = 'inventory'`)** ออกจาก **สต๊อกหมุนเวียน (`consumable`)** ด้วยเลขสตางค์ (`lib/money.ts`) และแสดงแถบความคืบหน้าการคืนทุนเทียบกำไรสุทธิสะสม (ไม่ส่งข้อมูลต้นทุนให้ `staff`)
+- **ทะเบียนลูกค้าประจำ (`/pos/customers`):** เพิ่มแท็บ **ลูกค้าประจำ** ใน `PosNav` สรุปยอดใช้บริการสะสม จำนวนครั้ง วันที่มาล่าสุด เบอร์โทรแตะโทรออก (`tel:`) และประวัติใบงานพร้อมลิงก์ติดตาม
+- **เชื่อม `/stock-in` → `/expenses` แบบเลือกได้ (Opt-in):** เพิ่มตัวเลือกที่ไม่ติ๊กโดยค่าเริ่มต้น *"ลงบันทึกเป็นค่าใช้จ่ายซื้อวัสดุในเดือนนี้ด้วย"* (เฉพาะผู้ที่มีสิทธิ์เขียน `/expenses`) เรียก `rrs_create_expense` หมวด `supplies_cogs` ด้วย idempotency key `stock-in-exp:{requestId}` ไม่ลงซ้ำเมื่อกดย้ำ
+- **ผลตรวจ VPS (อ่านอย่างเดียว):** Node `v26.13.1`, พอร์ตสาธารณะเหลือเฉพาะ `22/80/443` (`3003` อยู่ loopback `127.0.0.1`), และ `PasswordAuthentication no` ถูกตั้งครบทั้ง `sshd_config`, `60-cloudimg-settings.conf` และ `99-ddservice-harden.conf` แล้ว
+
+## สถานะก่อนหน้า 2026-12-16 — ระบบกำหนดสิทธิ์รายเมนูต่อผู้ใช้โดย Super Admin (`0057_user_module_permissions.sql`) + โลโก้ร้าน / อัปโหลดรูปคลังและสภาพมือสอง (`0058`)
 
 - เพิ่ม migration `0057_user_module_permissions.sql` (`public.user_module_permissions` พร้อม RLS fail-closed ปิด INSERT/UPDATE/DELETE จาก `authenticated`/`anon` และ constraint `not can_write or can_view`): Super Admin กำหนดสิทธิ์รายเมนูต่อผู้ใช้ได้ที่ `/admin/users` (ปุ่ม **กำหนดเมนู**) แยกระดับ `ซ่อน / ดูอย่างเดียว / ดู + แก้ไข` ภายใต้เพดานสิทธิ์ของบทบาท บังคับทั้งแถบเมนู (`MainNav`, `MobileNav`, `MobileBottomNav`, `SettingsNav`, `InventoryShell`) และฝั่งเซิร์ฟเวอร์ (`requireModuleView` / `requireModuleWrite` พร้อม fallback redirect ไม่วนซ้ำ)
 - ปรับปรุง `BranchPicker` (บรรทัดเดียว ไม่ซ้ำชื่อ ไม่ตัดขอบ), แถบหัวเว็บ (`h-9 rounded-lg` เสมอกัน), แถบสรุปคลังสินค้า, แถบสีแยกหมวดหมู่ (`3px` accent bar + จุดสี), และตัวเลือก **ไม่มีขั้นต่ำต้องซื้อเพิ่ม** (`ไม่ต้องเติม`, ไม่นับสต๊อกใกล้หมด/ไม่ส่งแจ้งเตือน) รวมถึงระบบวันหยุดร้านรายสาขาใน `/roster` และ `/dashboard`

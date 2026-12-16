@@ -3,17 +3,23 @@ import { CalendarOff } from "lucide-react";
 import { requireProfile, requireModuleView } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getSelectedBranchId } from "@/lib/branch";
+import { getActiveBranches, getSelectedBranchId } from "@/lib/branch";
 import { tenantFilter } from "@/lib/tenant";
+import { canSeeCost } from "@/lib/permissions";
 import { countLowStockAlerts } from "@/lib/low-stock-count";
 import { dashboardLookbackOpexMonths, dashboardLookbackStart } from "@/lib/dashboard-books";
+import { formatMoney, moneyString, parseMoney } from "@/lib/money";
 import {
   formatClosureRangeThai,
   parseShopClosures,
   shopClosureSettingKey,
   upcomingShopClosures,
 } from "@/lib/shop-closures";
-import { DashboardClient } from "./dashboard-client";
+import {
+  DashboardClient,
+  type BranchComparisonMeta,
+  type DashboardAssetSummary,
+} from "./dashboard-client";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +35,7 @@ export default async function DashboardPage() {
   // กรองตาม tenant ของสาขาที่กำลังเลือกอยู่ (รองรับทั้ง super_admin และผู้ใช้ที่ได้รับสิทธิ์หลายสาขา)
   const selectedBranchId = await getSelectedBranchId(profile);
   const tenantId = await tenantFilter(profile);
+  const isCostVisible = canSeeCost(profile.role);
   const todayYmd = todayYmdBangkok();
   const lookbackStart = dashboardLookbackStart(todayYmd);
   const opexMonths = dashboardLookbackOpexMonths(todayYmd);
@@ -50,7 +57,7 @@ export default async function DashboardPage() {
     .order("sale_date", { ascending: false });
   let expenseEntriesQuery = supabase
     .from("sc_expense_entries")
-    .select("id, entry_date, amount, category, title, pay_method, legacy_ref")
+    .select("id, tenant_id, entry_date, amount, category, title, pay_method, legacy_ref")
     .gte("entry_date", lookbackStart);
   let itemsCountQuery = supabase.from("items").select("id", { count: "exact", head: true });
 
@@ -61,6 +68,27 @@ export default async function DashboardPage() {
     expenseEntriesQuery = expenseEntriesQuery.eq("tenant_id", tenantId);
     itemsCountQuery = itemsCountQuery.eq("tenant_id", tenantId);
   }
+
+  // ต้นทุนคลังสินค้า / งบลงทุน CapEx (ดึงเฉพาะ role ที่มีสิทธิ์เห็นต้นทุน — ห้ามส่งให้ staff)
+  const stockCostPromise = isCostVisible
+    ? Promise.all([
+        (() => {
+          let q = supabase
+            .from("items")
+            .select("id, item_type, default_min_stock_level, tenant_id")
+            .eq("is_active", true);
+          if (tenantId) q = q.eq("tenant_id", tenantId);
+          return q;
+        })(),
+        (() => {
+          let q = supabase
+            .from("item_stock")
+            .select("item_id, branch_id, current_qty, avg_unit_cost, min_stock_level, alert_muted");
+          if (selectedBranchId) q = q.eq("branch_id", selectedBranchId);
+          return q;
+        })(),
+      ])
+    : Promise.resolve([{ data: null }, { data: null }] as const);
 
   const adminClient = createAdminClient();
   const closurePromise = selectedBranchId
@@ -89,6 +117,8 @@ export default async function DashboardPage() {
     { count: catalogCount },
     lowStockCount,
     [closureRow, branchRow],
+    activeBranches,
+    [costItemsRes, stockCostRes],
   ] = await Promise.all([
     salesQuery,
     opexQuery,
@@ -97,7 +127,111 @@ export default async function DashboardPage() {
     itemsCountQuery,
     countLowStockAlerts(profile, selectedBranchId).catch(() => 0),
     closurePromise,
+    getActiveBranches(),
+    stockCostPromise,
   ]);
+
+  // คำนวณงบลงทุน (CapEx = item_type 'inventory') แยกจากสต๊อกหมุนเวียน (consumable) ด้วยเลขสตางค์
+  let assetSummary: DashboardAssetSummary | null = null;
+  let branchComparisons: BranchComparisonMeta[] = [];
+
+  if (isCostVisible) {
+    const itemMeta = new Map<
+      string,
+      { itemType: string; defaultMin: number; tenantId: string | null }
+    >();
+    for (const item of costItemsRes.data ?? []) {
+      if (!item.id) continue;
+      itemMeta.set(item.id, {
+        itemType: item.item_type || "inventory",
+        defaultMin: Number(item.default_min_stock_level ?? 0),
+        tenantId: item.tenant_id ?? null,
+      });
+    }
+
+    let totalCapexSatang = BigInt(0);
+    let totalConsumableSatang = BigInt(0);
+    let totalCapexCount = 0;
+    let totalConsumableCount = 0;
+
+    const byBranch = new Map<
+      string,
+      {
+        capexSatang: bigint;
+        consumableSatang: bigint;
+        lowStockCount: number;
+        itemCount: number;
+      }
+    >();
+
+    for (const row of stockCostRes.data ?? []) {
+      const itemId = row.item_id;
+      if (!itemId) continue;
+      const meta = itemMeta.get(itemId);
+      if (!meta) continue;
+
+      const qty = Number(row.current_qty ?? 0);
+      const unitCost = Number(row.avg_unit_cost ?? 0);
+      const minStock = Number(row.min_stock_level ?? meta.defaultMin ?? 0);
+      const muted = Boolean(row.alert_muted);
+      const lineSatang = parseMoney(moneyString(qty * unitCost));
+      const isCapex = meta.itemType !== "consumable";
+
+      if (isCapex) {
+        totalCapexSatang += lineSatang;
+        totalCapexCount += 1;
+      } else {
+        totalConsumableSatang += lineSatang;
+        totalConsumableCount += 1;
+      }
+
+      const bId = row.branch_id ?? "";
+      if (bId) {
+        const cur = byBranch.get(bId) ?? {
+          capexSatang: BigInt(0),
+          consumableSatang: BigInt(0),
+          lowStockCount: 0,
+          itemCount: 0,
+        };
+        if (isCapex) cur.capexSatang += lineSatang;
+        else cur.consumableSatang += lineSatang;
+        cur.itemCount += 1;
+        if (!muted && minStock > 0 && qty <= minStock) {
+          cur.lowStockCount += 1;
+        }
+        byBranch.set(bId, cur);
+      }
+    }
+
+    if (totalCapexSatang > BigInt(0) || totalConsumableSatang > BigInt(0)) {
+      assetSummary = {
+        capexTotal: Number(formatMoney(totalCapexSatang)),
+        consumableTotal: Number(formatMoney(totalConsumableSatang)),
+        capexCount: totalCapexCount,
+        consumableCount: totalConsumableCount,
+        branchLabel: branchRow?.data?.name ?? (selectedBranchId ? null : "รวมทุกสาขา"),
+      };
+    }
+
+    if (!selectedBranchId && activeBranches.length > 1) {
+      branchComparisons = activeBranches
+        .filter((b): b is { id: string; name: string; tenant_id: string } =>
+          Boolean(b.id && b.name && b.tenant_id)
+        )
+        .map((b) => {
+          const stats = byBranch.get(b.id);
+          return {
+            branchId: b.id,
+            branchName: b.name,
+            tenantId: b.tenant_id,
+            capexTotal: stats ? Number(formatMoney(stats.capexSatang)) : 0,
+            consumableTotal: stats ? Number(formatMoney(stats.consumableSatang)) : 0,
+            lowStockCount: stats?.lowStockCount ?? 0,
+            itemCount: stats?.itemCount ?? 0,
+          };
+        });
+    }
+  }
 
   const upcomingClosures = upcomingShopClosures(
     parseShopClosures(closureRow?.data?.value),
@@ -140,6 +274,8 @@ export default async function DashboardPage() {
         lowStockCount={lowStockCount}
         expenseEntries={expenseEntries || []}
         lookbackStart={lookbackStart}
+        assetSummary={assetSummary}
+        branchComparisons={branchComparisons}
       />
     </div>
   );
