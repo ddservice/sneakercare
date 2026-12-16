@@ -453,18 +453,42 @@ table {
 
 }
 
-/* Scrollbar — thin and themed */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: #d1d5db transparent;
+/* Utility: ซ่อน scrollbar บนแถบเมนูเลื่อนแนวนอนทุกเบราว์เซอร์ (Windows/macOS/iOS) */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
-.dark * {
-  scrollbar-color: #475569 transparent;
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background-color: #d1d5db; border-radius: 9999px; }
-.dark ::-webkit-scrollbar-thumb { background-color: #475569; }
+
+/* Scrollbar — subtle & modern (หลีกเลี่ยง scrollbar-width: thin บน Chromium ที่บังคับแสดงลูกศร Windows แบบเก่า) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: rgba(120, 113, 108, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(120, 113, 108, 0.45);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.28);
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.45);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(120, 113, 108, 0.35) transparent;
+  }
+}
 
 /* เอกสารที่เตรียมพิมพ์ใช้ IBM Plex ทั้งบนจอและตอนพิมพ์
    เดิมบังคับเฉพาะ @media print ทำให้ตัวอย่างบนจอเป็น Prompt

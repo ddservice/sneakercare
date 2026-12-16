@@ -506,6 +506,35 @@ export function InventoryClient({
   const filteredValuation = sortedItems.reduce((acc, row) => acc + (row.total_value || 0), 0);
   const consumableCount = items.filter((i) => i.item_type === "consumable").length;
   const assetCount = items.filter((i) => i.item_type !== "consumable").length;
+  const depositValuation = items
+    .filter((i) => isDepositCategory(i.category))
+    .reduce((acc, row) => acc + (row.total_value || 0), 0);
+  const capexValuation = items
+    .filter((i) => i.item_type !== "consumable" && !isDepositCategory(i.category))
+    .reduce((acc, row) => acc + (row.total_value || 0), 0);
+  const capexCount = items.filter(
+    (i) => i.item_type !== "consumable" && !isDepositCategory(i.category)
+  ).length;
+  const consumableValuation = items
+    .filter((i) => i.item_type === "consumable")
+    .reduce((acc, row) => acc + (row.total_value || 0), 0);
+  const hasActiveFilters = Boolean(
+    filterLowStockOnly ||
+      filterOutOfStockOnly ||
+      categoryFilter !== "all" ||
+      typeFilter !== "all" ||
+      conditionFilter !== "all" ||
+      searchTerm.trim()
+  );
+
+  function resetAllFilters() {
+    setFilterLowStockOnly(false);
+    setFilterOutOfStockOnly(false);
+    setCategoryFilter("all");
+    setTypeFilter("all");
+    setConditionFilter("all");
+    setSearchTerm("");
+  }
 
   function handleOpenEdit(item: InventoryRow) {
     setEditingItem(item);
@@ -777,8 +806,8 @@ export function InventoryClient({
     return (
       <div
         key={item.id}
-        className={`space-y-2.5 p-4 ${tone.bar} ${
-          item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
+        className={`space-y-2.5 p-4 transition-colors ${
+          item.is_low_stock && !item.alert_muted ? "bg-rose-50/45 dark:bg-rose-950/20" : ""
         }`}
       >
         <div className="flex items-start justify-between gap-2.5">
@@ -919,11 +948,11 @@ export function InventoryClient({
     return (
       <tr
         key={item.id}
-        className={`transition-colors hover:bg-muted/40 ${
-          item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
+        className={`transition-colors hover:bg-muted/35 ${
+          item.is_low_stock && !item.alert_muted ? "bg-rose-50/45 dark:bg-rose-950/20" : ""
         }`}
       >
-        <td className={`py-2.5 pr-4 pl-3.5 ${tone.bar}`}>
+        <td className="py-3 pr-4 pl-4">
           <div className="flex items-start gap-2.5">
             {item.image_url && (
               <button
@@ -963,15 +992,18 @@ export function InventoryClient({
           </span>
         </td>
         <td
-          className={`px-3 py-2.5 text-right whitespace-nowrap tabular-nums ${
+          className={`px-3 py-3 text-right whitespace-nowrap tabular-nums ${
             item.is_low_stock && !item.alert_muted
               ? "font-semibold text-rose-600 dark:text-rose-400"
-              : "text-foreground"
+              : "font-medium text-foreground"
           }`}
         >
-          {formatQty(item.current_qty)}
+          <div>{formatQty(item.current_qty)}</div>
+          <div className="text-[10px] font-normal text-muted-foreground lg:hidden">
+            {noMin ? "ไม่มีขั้นต่ำ" : `ขั้นต่ำ ${formatQty(item.min_stock_level)}`}
+          </div>
         </td>
-        <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums text-muted-foreground">
+        <td className="hidden px-3 py-3 text-right whitespace-nowrap tabular-nums text-muted-foreground lg:table-cell">
           {noMin ? "—" : formatQty(item.min_stock_level)}
         </td>
         {isCostVisible && (
@@ -1085,374 +1117,525 @@ export function InventoryClient({
         </>
       }
     >
-      <div className="space-y-3.5">
-        {/* Unified POS Summary Strip (single crisp container, uniform typography) */}
-        <div
-          className={`grid overflow-hidden rounded-xl border border-border bg-card divide-y divide-border sm:divide-y-0 sm:divide-x ${
-            isCostVisible ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-2"
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setFilterLowStockOnly(false);
-              setCategoryFilter("all");
-              setTypeFilter("all");
-              setSearchTerm("");
-            }}
-            className={`flex items-baseline justify-between gap-3 px-4 py-3 text-left transition-colors sm:block ${
-              !filterLowStockOnly && categoryFilter === "all" && typeFilter === "all" && !searchTerm
-                ? "bg-[#EEF5F0]/45 dark:bg-emerald-950/20"
-                : "hover:bg-muted/40"
+      <div className="space-y-4">
+        {/* ══ SURFACE 1: EXECUTIVE OVERVIEW + PROPORTIONAL CATEGORY BAR ══ */}
+        <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
+          <div
+            className={`grid divide-y divide-border/80 sm:divide-y-0 sm:divide-x ${
+              isCostVisible ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-2"
             }`}
           >
-            <p className="text-xs font-medium text-muted-foreground">รายการทั้งหมด</p>
-            <div className="flex items-baseline gap-2 sm:mt-1">
-              <span className="text-xl font-semibold tabular-nums text-foreground">{items.length}</span>
-              <span className="text-xs tabular-nums text-muted-foreground">({formatQty(totalUnits)} หน่วย)</span>
-            </div>
-          </button>
+            {isCostVisible ? (
+              <>
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className={`col-span-2 px-4 py-3.5 text-left transition-colors sm:col-span-1 sm:px-5 sm:py-4 ${
+                    !hasActiveFilters ? "bg-[#EEF5F0]/45 dark:bg-emerald-950/20" : "hover:bg-muted/35"
+                  }`}
+                >
+                  <p className="text-xs font-medium text-muted-foreground">มูลค่ารวมสุทธิ</p>
+                  <p className="mt-1 text-xl font-bold tracking-tight tabular-nums text-foreground sm:text-2xl">
+                    ฿{formatMoney(totalValuation)}
+                  </p>
+                  <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
+                    {items.length} รายการ · {formatQty(totalUnits)} หน่วย
+                  </p>
+                </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              const nextState = !filterLowStockOnly;
-              setFilterLowStockOnly(nextState);
-              if (nextState) {
-                setCategoryFilter("all");
-                setTypeFilter("all");
-                setSearchTerm("");
-              }
-            }}
-            className={`flex items-baseline justify-between gap-3 px-4 py-3 text-left transition-colors sm:block ${
-              filterLowStockOnly ? "bg-rose-50/70 dark:bg-rose-950/25" : "hover:bg-muted/40"
-            }`}
-          >
-            <p className="text-xs font-medium text-muted-foreground">ใกล้หมด</p>
-            <div className="flex items-baseline gap-2 sm:mt-1">
-              <span
-                className={`text-xl font-semibold tabular-nums ${
-                  lowStockCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-[#14532D] dark:text-emerald-400"
-                }`}
-              >
-                {lowStockCount}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {lowStockCount > 0 ? "รายการต้องเติม" : "ปกติทั้งหมด"}
-              </span>
-            </div>
-          </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterLowStockOnly(false);
+                    setCategoryFilter("all");
+                    setTypeFilter((t) => (t === "inventory" ? "all" : "inventory"));
+                  }}
+                  className={`px-4 py-3.5 text-left transition-colors sm:px-5 sm:py-4 ${
+                    typeFilter === "inventory" ? "bg-[#EEF5F0]/45 dark:bg-emerald-950/20" : "hover:bg-muted/35"
+                  }`}
+                >
+                  <p className="text-xs font-medium text-muted-foreground">งบลงทุน / ครุภัณฑ์</p>
+                  <p className="mt-1 text-lg font-bold tracking-tight tabular-nums text-foreground sm:text-xl">
+                    ฿{formatMoney(capexValuation)}
+                  </p>
+                  <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
+                    {capexCount} รายการ
+                    {depositValuation > 0 && ` · มัดจำ ฿${Math.round(depositValuation).toLocaleString("th-TH")}`}
+                  </p>
+                </button>
 
-          {isCostVisible && (
-            <div className="flex items-baseline justify-between gap-3 px-4 py-3 sm:block">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-medium text-muted-foreground">มูลค่ารวม (ต้นทุนสุทธิ)</p>
-                {categoryBreakdown.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowCategorySummary((v) => !v)}
-                    className="hidden items-center gap-1 text-[11px] font-medium text-[#14532D] hover:underline sm:inline-flex dark:text-emerald-400"
-                  >
-                    <Layers className="h-3 w-3" />
-                    {showCategorySummary ? "ซ่อนสรุปหมวด" : "สรุปตามหมวด"}
-                    {showCategorySummary ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterLowStockOnly(false);
+                    setCategoryFilter("all");
+                    setTypeFilter((t) => (t === "consumable" ? "all" : "consumable"));
+                  }}
+                  className={`border-l border-border/80 px-4 py-3.5 text-left transition-colors sm:border-l-0 sm:px-5 sm:py-4 ${
+                    typeFilter === "consumable" ? "bg-[#EEF5F0]/45 dark:bg-emerald-950/20" : "hover:bg-muted/35"
+                  }`}
+                >
+                  <p className="text-xs font-medium text-muted-foreground">สต๊อกหมุนเวียน / น้ำยา</p>
+                  <p className="mt-1 text-lg font-bold tracking-tight tabular-nums text-foreground sm:text-xl">
+                    ฿{formatMoney(consumableValuation)}
+                  </p>
+                  <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
+                    {consumableCount} รายการ
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextState = !filterLowStockOnly;
+                    setFilterLowStockOnly(nextState);
+                    if (nextState) {
+                      setCategoryFilter("all");
+                      setTypeFilter("all");
+                      setSearchTerm("");
+                    }
+                  }}
+                  className={`col-span-2 border-t border-border/80 px-4 py-3.5 text-left transition-colors sm:col-span-1 sm:border-t-0 sm:px-5 sm:py-4 ${
+                    filterLowStockOnly ? "bg-rose-50/70 dark:bg-rose-950/25" : "hover:bg-muted/35"
+                  }`}
+                >
+                  <p className="text-xs font-medium text-muted-foreground">สต๊อกใกล้หมด</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span
+                      className={`text-lg font-bold tracking-tight tabular-nums sm:text-xl ${
+                        lowStockCount > 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-[#14532D] dark:text-emerald-400"
+                      }`}
+                    >
+                      {lowStockCount}
+                    </span>
+                    <span className="text-xs font-medium text-muted-foreground">
+                      {lowStockCount > 0 ? "รายการต้องเติม" : "ปกติทั้งหมด"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {lowStockCount > 0 ? "แตะเพื่อกรองรายการที่ต้องสั่งซื้อ" : "ทุกหมวดอยู่ในเกณฑ์ปกติ"}
+                  </p>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className={`px-4 py-3.5 text-left transition-colors sm:px-5 sm:py-4 ${
+                    !hasActiveFilters ? "bg-[#EEF5F0]/45 dark:bg-emerald-950/20" : "hover:bg-muted/35"
+                  }`}
+                >
+                  <p className="text-xs font-medium text-muted-foreground">รายการทั้งหมด</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span className="text-xl font-bold tabular-nums text-foreground">{items.length}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">({formatQty(totalUnits)} หน่วย)</span>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextState = !filterLowStockOnly;
+                    setFilterLowStockOnly(nextState);
+                    if (nextState) {
+                      setCategoryFilter("all");
+                      setTypeFilter("all");
+                      setSearchTerm("");
+                    }
+                  }}
+                  className={`px-4 py-3.5 text-left transition-colors sm:px-5 sm:py-4 ${
+                    filterLowStockOnly ? "bg-rose-50/70 dark:bg-rose-950/25" : "hover:bg-muted/35"
+                  }`}
+                >
+                  <p className="text-xs font-medium text-muted-foreground">สต๊อกใกล้หมด</p>
+                  <div className="mt-1 flex items-baseline gap-2">
+                    <span
+                      className={`text-xl font-bold tabular-nums ${
+                        lowStockCount > 0
+                          ? "text-rose-600 dark:text-rose-400"
+                          : "text-[#14532D] dark:text-emerald-400"
+                      }`}
+                    >
+                      {lowStockCount}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {lowStockCount > 0 ? "รายการต้องเติม" : "ปกติทั้งหมด"}
+                    </span>
+                  </div>
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Proportional Cost Bar + Wrapped Interactive Category Legend (Zero Horizontal Scrollbar!) */}
+          {isCostVisible && categoryBreakdown.length > 1 && (
+            <div className="space-y-3 border-t border-border/80 bg-muted/20 px-4 py-3 sm:px-5">
+              {/* 6px Segmented Bar */}
+              <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted/80">
+                {categoryBreakdown.map((cat) => {
+                  const pct = totalValuation > 0 ? (cat.totalValue / totalValuation) * 100 : 0;
+                  if (pct <= 0) return null;
+                  const tone = getCategoryTone(cat.category);
+                  const active = categoryFilter === "all" || categoryFilter === cat.category;
+                  return (
+                    <button
+                      key={cat.category}
+                      type="button"
+                      title={`${cat.category}: ฿${formatMoney(cat.totalValue)} (${pct.toFixed(1)}%)`}
+                      onClick={() => {
+                        setFilterLowStockOnly(false);
+                        setCategoryFilter(categoryFilter === cat.category ? "all" : cat.category);
+                      }}
+                      style={{ width: `${Math.max(pct, 1.5)}%` }}
+                      className={`${tone.dot} h-full transition-opacity first:rounded-l-full last:rounded-r-full ${
+                        active ? "opacity-90 hover:opacity-100" : "opacity-25 hover:opacity-55"
+                      }`}
+                    />
+                  );
+                })}
               </div>
-              <div className="flex items-baseline gap-2 sm:mt-1">
-                <span className="text-xl font-semibold tabular-nums text-foreground">
-                  ฿{formatMoney(totalValuation)}
-                </span>
-                <span className="text-xs text-muted-foreground">{categoryBreakdown.length} หมวด</span>
-              </div>
-            </div>
-          )}
-        </div>
 
-        {/* Compact Category Chips (always single-line, clickable filter) */}
-        {isCostVisible && categoryBreakdown.length > 1 && (
-          <div className="space-y-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterLowStockOnly(false);
-                  setCategoryFilter("all");
-                }}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
-                  categoryFilter === "all" && !filterLowStockOnly
-                    ? "border-[#14532D] bg-[#EEF5F0] text-[#14532D] dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-300"
-                    : "border-border bg-card text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                ทุกหมวด ({items.length})
-              </button>
-              {categoryBreakdown.map((cat) => {
-                const pct = totalValuation > 0 ? Math.round((cat.totalValue / totalValuation) * 100) : 0;
-                const active = categoryFilter === cat.category;
-                const tone = getCategoryTone(cat.category);
-                return (
+              {/* Wrapped Interactive Legend Pills */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
-                    key={cat.category}
                     type="button"
                     onClick={() => {
                       setFilterLowStockOnly(false);
-                      setCategoryFilter(active ? "all" : cat.category);
+                      setCategoryFilter("all");
                     }}
-                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors ${
-                      active
-                        ? "border-foreground/40 bg-foreground/5 text-foreground"
-                        : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      categoryFilter === "all" && !filterLowStockOnly
+                        ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                        : "border-border bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground"
                     }`}
                   >
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
-                    <span>{cat.category}</span>
-                    <span className="opacity-75">฿{Math.round(cat.totalValue).toLocaleString("th-TH")}</span>
-                    <span className="text-[11px] opacity-60">{pct}%</span>
+                    ทุกหมวด ({items.length})
                   </button>
-                );
-              })}
-            </div>
+                  {categoryBreakdown.map((cat) => {
+                    const pct = totalValuation > 0 ? Math.round((cat.totalValue / totalValuation) * 100) : 0;
+                    const active = categoryFilter === cat.category;
+                    const tone = getCategoryTone(cat.category);
+                    return (
+                      <button
+                        key={cat.category}
+                        type="button"
+                        onClick={() => {
+                          setFilterLowStockOnly(false);
+                          setCategoryFilter(active ? "all" : cat.category);
+                        }}
+                        className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
+                          active
+                            ? "border-[#14532D] bg-[#EEF5F0] text-[#14532D] ring-1 ring-[#14532D]/20 dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-300"
+                            : "border-border bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+                        }`}
+                      >
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
+                        <span className="text-foreground">{cat.category}</span>
+                        <span className="text-muted-foreground">
+                          ฿{Math.round(cat.totalValue).toLocaleString("th-TH")}
+                        </span>
+                        <span className="text-[11px] opacity-65">{pct}%</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-            {showCategorySummary && (
-              <div className="overflow-x-auto rounded-xl border border-border bg-card">
-                <table className="w-full min-w-[440px] text-xs tabular-nums">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/40 text-left text-muted-foreground">
-                      <th className="px-3.5 py-2 font-medium">หมวดหมู่</th>
-                      <th className="px-3 py-2 text-right font-medium">รายการ</th>
-                      <th className="px-3 py-2 text-right font-medium">หน่วยรวม</th>
-                      <th className="px-3 py-2 text-right font-medium">มูลค่าสุทธิ</th>
-                      <th className="px-3.5 py-2 text-right font-medium">สัดส่วน</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {categoryBreakdown.map((cat) => {
-                      const pct = totalValuation > 0 ? (cat.totalValue / totalValuation) * 100 : 0;
-                      const active = categoryFilter === cat.category;
-                      return (
-                        <tr
-                          key={cat.category}
-                          onClick={() => {
-                            setFilterLowStockOnly(false);
-                            setCategoryFilter(active ? "all" : cat.category);
-                          }}
-                          className={`cursor-pointer transition-colors hover:bg-muted/40 ${
-                            active ? "bg-[#EEF5F0]/60 dark:bg-emerald-950/30" : ""
-                          }`}
-                        >
-                          <td className="px-3.5 py-2 font-medium text-foreground">
-                            <span className="inline-flex items-center gap-2">
-                              <span className={`h-2 w-2 shrink-0 rounded-full ${getCategoryTone(cat.category).dot}`} />
-                              {cat.category}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2 text-right text-muted-foreground">{cat.count}</td>
-                          <td className="px-3 py-2 text-right text-muted-foreground">{formatQty(cat.totalUnits)}</td>
-                          <td className="px-3 py-2 text-right font-medium text-foreground">฿{formatMoney(cat.totalValue)}</td>
-                          <td className="px-3.5 py-2 text-right text-muted-foreground">{pct.toFixed(1)}%</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Unified Single-Row Filter Bar (all controls exact h-9) */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[12rem] flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="text"
-              placeholder="ค้นหารหัส SKU, ชื่อสินค้า หรือหมวดหมู่"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="h-9 bg-card pl-9 text-sm"
-            />
-          </div>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as "all" | "consumable" | "inventory")}
-            className="h-9 max-w-full min-w-0 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-foreground"
-          >
-            <option value="all">ทุกประเภท ({items.length})</option>
-            <option value="consumable">วัสดุสิ้นเปลือง/น้ำยา ({consumableCount})</option>
-            <option value="inventory">ครุภัณฑ์/ตกแต่ง ({assetCount})</option>
-          </select>
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="h-9 max-w-full min-w-0 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-foreground"
-          >
-            <option value="all">ทุกหมวดหมู่</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-          {usedCount > 0 && (
-            <Button
-              type="button"
-              variant={conditionFilter === "used" ? "default" : "outline"}
-              onClick={() => setConditionFilter((c) => (c === "used" ? "all" : "used"))}
-              className={`h-9 text-[13px] ${
-                conditionFilter === "used" ? "bg-amber-600 text-white hover:bg-amber-500" : ""
-              }`}
-            >
-              มือสอง ({usedCount})
-            </Button>
-          )}
-          {outOfStockCount > 0 && (
-            <Button
-              type="button"
-              variant={filterOutOfStockOnly ? "default" : "outline"}
-              onClick={() => setFilterOutOfStockOnly((v) => !v)}
-              className={`h-9 text-[13px] ${
-                filterOutOfStockOnly ? "bg-foreground text-background hover:bg-foreground/90" : ""
-              }`}
-            >
-              หมด (0) ({outOfStockCount})
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant={filterLowStockOnly ? "default" : "outline"}
-            onClick={() => {
-              const nextState = !filterLowStockOnly;
-              setFilterLowStockOnly(nextState);
-              if (nextState) {
-                setCategoryFilter("all");
-                setTypeFilter("all");
-                setSearchTerm("");
-              }
-            }}
-            className={`h-9 gap-1.5 text-[13px] ${
-              filterLowStockOnly ? "bg-rose-600 text-white hover:bg-rose-500" : ""
-            }`}
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            ใกล้หมด
-          </Button>
-        </div>
-
-        {/* Standard POS Table View Bar: Group By + Sort Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-medium text-muted-foreground">จัดกลุ่ม:</span>
-            <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-xs">
-              {(
-                [
-                  { id: "none", label: "รายการปกติ" },
-                  { id: "category", label: "ตามหมวดหมู่" },
-                  { id: "status", label: "ตามสถานะ" },
-                ] as const
-              ).map((opt) => (
                 <button
-                  key={opt.id}
                   type="button"
-                  onClick={() => {
-                    setGroupMode(opt.id);
-                    setCollapsedGroups(new Set());
-                  }}
-                  className={`h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
-                    groupMode === opt.id
-                      ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
-                      : "text-muted-foreground hover:text-foreground"
+                  onClick={() => setShowCategorySummary((v) => !v)}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  {showCategorySummary ? "ซ่อนตารางสรุป" : "ตารางสรุปหมวด"}
+                  {showCategorySummary ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+
+              {showCategorySummary && (
+                <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                  <table className="w-full min-w-[440px] text-xs tabular-nums">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/40 text-left text-muted-foreground">
+                        <th className="px-3.5 py-2 font-medium">หมวดหมู่</th>
+                        <th className="px-3 py-2 text-right font-medium">รายการ</th>
+                        <th className="px-3 py-2 text-right font-medium">หน่วยรวม</th>
+                        <th className="px-3 py-2 text-right font-medium">มูลค่าสุทธิ</th>
+                        <th className="px-3.5 py-2 text-right font-medium">สัดส่วน</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {categoryBreakdown.map((cat) => {
+                        const pct = totalValuation > 0 ? (cat.totalValue / totalValuation) * 100 : 0;
+                        const active = categoryFilter === cat.category;
+                        return (
+                          <tr
+                            key={cat.category}
+                            onClick={() => {
+                              setFilterLowStockOnly(false);
+                              setCategoryFilter(active ? "all" : cat.category);
+                            }}
+                            className={`cursor-pointer transition-colors hover:bg-muted/40 ${
+                              active ? "bg-[#EEF5F0]/60 dark:bg-emerald-950/30" : ""
+                            }`}
+                          >
+                            <td className="px-3.5 py-2 font-medium text-foreground">
+                              <span className="inline-flex items-center gap-2">
+                                <span className={`h-2 w-2 shrink-0 rounded-full ${getCategoryTone(cat.category).dot}`} />
+                                {cat.category}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 text-right text-muted-foreground">{cat.count}</td>
+                            <td className="px-3 py-2 text-right text-muted-foreground">{formatQty(cat.totalUnits)}</td>
+                            <td className="px-3 py-2 text-right font-medium text-foreground">฿{formatMoney(cat.totalValue)}</td>
+                            <td className="px-3.5 py-2 text-right text-muted-foreground">{pct.toFixed(1)}%</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* ══ SURFACE 2: UNIFIED MODERN POS DATA TABLE CARD ══ */}
+        <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
+          {/* Card Header Bar 1: Segmented Type Tabs + Quick Chips + Search */}
+          <div className="flex flex-col gap-3 border-b border-border px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Segmented Type Control (replaces ugly native <select>) */}
+              <div className="inline-flex max-w-full overflow-x-auto rounded-lg border border-border bg-muted/45 p-0.5 scrollbar-none">
+                {(
+                  [
+                    { id: "all", label: "ทั้งหมด", count: items.length },
+                    { id: "consumable", label: "วัสดุ/น้ำยา", count: consumableCount },
+                    { id: "inventory", label: "ครุภัณฑ์/ตกแต่ง", count: assetCount },
+                  ] as const
+                ).map((tab) => {
+                  const active = typeFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setTypeFilter(tab.id)}
+                      className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-all ${
+                        active
+                          ? "bg-card text-foreground shadow-[0_1px_2px_rgba(28,25,23,0.08)]"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
+                          active ? "bg-muted text-foreground" : "text-muted-foreground/80"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Non-cost staff category dropdown (only shown when category legend above is hidden) */}
+              {!isCostVisible && categories.length > 1 && (
+                <div className="relative">
+                  <select
+                    aria-label="กรองตามหมวดหมู่"
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="h-9 appearance-none rounded-lg border border-border bg-background pr-8 pl-3 text-xs font-medium text-foreground focus:border-[#14532D] focus:outline-none"
+                  >
+                    <option value="all">ทุกหมวดหมู่</option>
+                    {categories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                </div>
+              )}
+
+              {usedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setConditionFilter((c) => (c === "used" ? "all" : "used"))}
+                  className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                    conditionFilter === "used"
+                      ? "border-amber-600 bg-amber-600 text-white"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  {opt.label}
+                  มือสอง ({usedCount})
                 </button>
-              ))}
+              )}
+
+              {outOfStockCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setFilterOutOfStockOnly((v) => !v)}
+                  className={`inline-flex h-9 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                    filterOutOfStockOnly
+                      ? "border-foreground bg-foreground text-background"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  หมด ({outOfStockCount})
+                </button>
+              )}
+
+              {lowStockCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextState = !filterLowStockOnly;
+                    setFilterLowStockOnly(nextState);
+                    if (nextState) {
+                      setCategoryFilter("all");
+                      setTypeFilter("all");
+                      setSearchTerm("");
+                    }
+                  }}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                    filterLowStockOnly
+                      ? "border-rose-600 bg-rose-600 text-white"
+                      : "border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100/70 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                  }`}
+                >
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  ใกล้หมด ({lowStockCount})
+                </button>
+              )}
             </div>
-            {groupedSections && groupedSections.length > 1 && (
-              <button
-                type="button"
-                onClick={toggleAllGroups}
-                className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-              >
-                {collapsedGroups.size >= groupedSections.length ? "กางทุกกลุ่ม" : "พับทุกกลุ่ม"}
-              </button>
-            )}
-          </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">เรียงตาม:</span>
-            <select
-              aria-label="เรียงรายการตาม"
-              value={sortKey}
-              onChange={(e) => {
-                const next = e.target.value as SortKey;
-                setSortKey(next);
-                setSortDir(next === "total_value" || next === "unit_cost" ? "desc" : "asc");
-              }}
-              className="h-7 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground"
-            >
-              <option value="sku">รหัส SKU</option>
-              <option value="name">ชื่อสินค้า (ก–ฮ)</option>
-              <option value="category">หมวดหมู่</option>
-              <option value="qty">คงเหลือ</option>
-              <option value="min">ขั้นต่ำ</option>
-              {isCostVisible && <option value="unit_cost">ต้นทุน/หน่วย</option>}
-              {isCostVisible && <option value="total_value">มูลค่ารวม</option>}
-              <option value="status">สถานะสต๊อก</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
-              title={sortDir === "asc" ? "กำลังเรียงจากน้อยไปมาก (กดเพื่อสลับ)" : "กำลังเรียงจากมากไปน้อย (กดเพื่อสลับ)"}
-              aria-label="สลับทิศทางการเรียง"
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              {sortDir === "asc" ? (
-                <>
-                  <ArrowUp className="h-3 w-3" /> น้อย→มาก
-                </>
-              ) : (
-                <>
-                  <ArrowDown className="h-3 w-3" /> มาก→น้อย
-                </>
+            {/* Clean Search Input with Instant Clear */}
+            <div className="relative w-full lg:w-72">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="text"
+                placeholder="ค้นหา SKU, ชื่อสินค้า, หมวดหมู่..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="h-9 bg-background pr-8 pl-9 text-sm"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm("")}
+                  aria-label="ล้างคำค้นหา"
+                  className="absolute top-1/2 right-2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               )}
-            </button>
+            </div>
           </div>
-        </div>
 
-        {/* Active Filter Context Bar */}
-        {(filterLowStockOnly || filterOutOfStockOnly || categoryFilter !== "all" || typeFilter !== "all" || conditionFilter !== "all" || searchTerm.trim()) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
-            <span className="tabular-nums">
-              แสดง {sortedItems.length} จาก {items.length} รายการ
-              {isCostVisible && (
-                <>
-                  {" "}
-                  · มูลค่ารวมในตัวกรอง{" "}
-                  <strong className="text-foreground">฿{formatMoney(filteredValuation)}</strong>
-                </>
+          {/* Card Header Bar 2: Active Count + Group By + Custom-Styled Sort */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/80 bg-muted/25 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 tabular-nums text-muted-foreground">
+              <span>
+                แสดง <strong className="font-semibold text-foreground">{sortedItems.length}</strong> จาก{" "}
+                {items.length} รายการ
+                {isCostVisible && (
+                  <>
+                    {" "}
+                    · <strong className="font-semibold text-foreground">฿{formatMoney(filteredValuation)}</strong>
+                  </>
+                )}
+              </span>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <X className="h-3 w-3" /> ล้างตัวกรอง
+                </button>
               )}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setFilterLowStockOnly(false);
-                setFilterOutOfStockOnly(false);
-                setCategoryFilter("all");
-                setTypeFilter("all");
-                setConditionFilter("all");
-                setSearchTerm("");
-              }}
-              className="font-medium text-foreground underline-offset-2 hover:underline"
-            >
-              ล้างตัวกรอง
-            </button>
-          </div>
-        )}
+            </div>
 
-        {/* Inventory Table / Mobile Cards */}
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
-          {/* Mobile & Small Tablet Card View (< md) */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5">
+                <span className="hidden text-[11px] text-muted-foreground sm:inline">จัดกลุ่ม:</span>
+                <div className="inline-flex rounded-lg border border-border bg-card p-0.5">
+                  {(
+                    [
+                      { id: "none", label: "ปกติ" },
+                      { id: "category", label: "หมวดหมู่" },
+                      { id: "status", label: "สถานะ" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setGroupMode(opt.id);
+                        setCollapsedGroups(new Set());
+                      }}
+                      className={`h-7 rounded-md px-2 text-[11px] font-medium transition-colors ${
+                        groupMode === opt.id
+                          ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {groupedSections && groupedSections.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={toggleAllGroups}
+                    className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  >
+                    {collapsedGroups.size >= groupedSections.length ? "กางทั้งหมด" : "พับทั้งหมด"}
+                  </button>
+                )}
+              </div>
+
+              <div className="inline-flex items-center gap-1">
+                <div className="relative">
+                  <select
+                    aria-label="เรียงรายการตาม"
+                    value={sortKey}
+                    onChange={(e) => {
+                      const next = e.target.value as SortKey;
+                      setSortKey(next);
+                      setSortDir(next === "total_value" || next === "unit_cost" ? "desc" : "asc");
+                    }}
+                    className="h-8 appearance-none rounded-lg border border-border bg-card pr-7 pl-2.5 text-xs font-medium text-foreground focus:border-[#14532D] focus:outline-none"
+                  >
+                    <option value="sku">เรียง: รหัส SKU</option>
+                    <option value="name">เรียง: ชื่อ (ก–ฮ)</option>
+                    <option value="category">เรียง: หมวดหมู่</option>
+                    <option value="qty">เรียง: คงเหลือ</option>
+                    <option value="min">เรียง: ขั้นต่ำ</option>
+                    {isCostVisible && <option value="unit_cost">เรียง: ต้นทุน/หน่วย</option>}
+                    {isCostVisible && <option value="total_value">เรียง: มูลค่ารวม</option>}
+                    <option value="status">เรียง: สถานะ</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute top-1/2 right-2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
+                  title={sortDir === "asc" ? "น้อยไปมาก (กดเพื่อสลับ)" : "มากไปน้อย (กดเพื่อสลับ)"}
+                  aria-label="สลับทิศทางการเรียง"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5" /> : <ArrowDown className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Mobile Card View (< md) */}
           <div className="divide-y divide-border md:hidden">
             {groupedSections ? (
               groupedSections.map((group) => {
@@ -1532,7 +1715,7 @@ export function InventoryClient({
                   <th className="w-[82px] px-2.5 py-2.5 text-right whitespace-nowrap">
                     {renderSortHeader("qty", "คงเหลือ", "right")}
                   </th>
-                  <th className="w-[70px] px-2.5 py-2.5 text-right whitespace-nowrap">
+                  <th className="hidden w-[70px] px-2.5 py-2.5 text-right whitespace-nowrap lg:table-cell">
                     {renderSortHeader("min", "ขั้นต่ำ", "right")}
                   </th>
                   {isCostVisible && (
@@ -1580,7 +1763,7 @@ export function InventoryClient({
                             <td className="px-3 py-2.5 text-right whitespace-nowrap text-xs font-semibold tabular-nums text-foreground">
                               {formatQty(group.totalUnits)}
                             </td>
-                            <td className="px-3 py-2.5 text-right text-xs text-muted-foreground">—</td>
+                            <td className="hidden px-3 py-2.5 text-right text-xs text-muted-foreground lg:table-cell">—</td>
                             {isCostVisible && <td className="px-3 py-2.5" />}
                             {isCostVisible && (
                               <td className="px-3 py-2.5 text-right whitespace-nowrap text-xs font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
@@ -1614,7 +1797,7 @@ export function InventoryClient({
                     <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums text-foreground">
                       {formatQty(filteredUnits)}
                     </td>
-                    <td className="px-3 py-3 text-right text-muted-foreground">—</td>
+                    <td className="hidden px-3 py-3 text-right text-muted-foreground lg:table-cell">—</td>
                     {isCostVisible && <td className="px-3 py-3 text-right text-muted-foreground">—</td>}
                     {isCostVisible && (
                       <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums text-sm font-bold text-[#14532D] dark:text-emerald-400">
@@ -1629,7 +1812,7 @@ export function InventoryClient({
               )}
             </table>
           </div>
-        </div>
+        </section>
       </div>
 
       <datalist id="inventory-category-suggestions">

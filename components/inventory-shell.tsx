@@ -40,27 +40,27 @@ export function InventoryShell({
   const items = NAV.filter((item) => canView(role, item.module, permissions));
 
   return (
-    <div className="space-y-4">
-      <header className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <header className="space-y-3.5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <h1 className="text-lg font-semibold tracking-tight text-foreground sm:text-xl">
+            <h1 className="text-xl font-bold tracking-tight text-foreground sm:text-2xl">
               {title}
             </h1>
             {description ? (
-              <p className="mt-0.5 text-xs text-muted-foreground sm:text-[13px]">
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
                 {description}
               </p>
             ) : null}
           </div>
           {actions ? (
-            <div className="flex flex-wrap items-center gap-2">{actions}</div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
           ) : null}
         </div>
 
         <nav
           aria-label="เมนูคลังสินค้า"
-          className="flex gap-1 overflow-x-auto border-b border-border pb-px scrollbar-none"
+          className="flex items-center gap-1 overflow-x-auto rounded-xl border border-border/80 bg-muted/45 p-1 scrollbar-none"
         >
           {items.map((item) => {
             const active = item.exact
@@ -72,13 +72,13 @@ export function InventoryShell({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] font-medium transition-colors",
+                  "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium transition-all",
                   active
-                    ? "border-[#14532D] text-[#14532D] dark:border-emerald-400 dark:text-emerald-300"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
+                    ? "bg-card text-[#14532D] shadow-[0_1px_2px_rgba(28,25,23,0.08)] ring-1 ring-border/70 dark:text-emerald-300"
+                    : "text-muted-foreground hover:bg-card/60 hover:text-foreground"
                 )}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 {item.label}
               </Link>
             );
