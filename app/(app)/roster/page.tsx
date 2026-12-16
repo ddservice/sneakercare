@@ -25,7 +25,7 @@ export default async function RosterPage() {
       initialStaff={staff}
       shopHours={shopHours}
       initialClosures={closures}
-      canGenerate={canWrite(profile.role, "roster")}
+      canGenerate={canWrite(profile.role, "roster", profile.module_permissions)}
     />
   );
 }

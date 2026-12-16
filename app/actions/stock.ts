@@ -183,7 +183,7 @@ export async function createWaste(_prev: StockActionState, formData: FormData): 
 
 export async function setMinStockLevel(_prev: StockActionState, formData: FormData): Promise<StockActionState> {
   const profile = await requireProfile();
-  if (!canWrite(profile.role, "dashboard")) {
+  if (!canWrite(profile.role, "dashboard", profile.module_permissions)) {
     return { error: "ไม่มีสิทธิ์แก้จุดสั่งซื้อขั้นต่ำ" };
   }
 

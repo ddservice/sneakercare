@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { text } from "@/lib/db-rows";
-import { requireProfile, requireAdmin } from "@/lib/auth";
+import { requireProfile, requireAdmin, requireModuleView } from "@/lib/auth";
+import { canView } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -27,6 +28,10 @@ import { SettingsNav } from "@/components/settings-nav";
 export default async function SettingsPage() {
   const profile = await requireProfile();
   requireAdmin(profile);
+  requireModuleView(profile, "settings");
+  const canViewUsers = canView(profile.role, "users", profile.module_permissions);
+  const canViewAudit = canView(profile.role, "audit", profile.module_permissions);
+  const canViewItems = canView(profile.role, "items", profile.module_permissions);
 
   const supabase = await createClient();
   const [{ data: statusRows }, { data: branches }, shopProfile, backupNotifyEnabled, managed, usageConfig, usageCatalog] = await Promise.all([
@@ -47,7 +52,7 @@ export default async function SettingsPage() {
         title="ตั้งค่า"
         description="ข้อมูลร้าน หัวบิล เลขผู้เสียภาษี สาขา ผู้ใช้ และการแจ้งเตือน"
       />
-      <SettingsNav />
+      <SettingsNav role={profile.role} permissions={profile.module_permissions} />
 
       {/* ── Shop Branding & Tax Profile Form ── */}
       <ShopProfileForm initialProfile={shopProfile} />
@@ -61,7 +66,9 @@ export default async function SettingsPage() {
       />
 
       {/* ── Quick Admin Links ── */}
+      {(canViewUsers || canViewAudit || canViewItems) && (
       <div className="grid gap-4 sm:grid-cols-3">
+        {canViewUsers && (
         <Link href="/admin/users" className="group">
           <Card className="border-slate-200 p-5 transition-all hover:border-teal-400 hover:shadow-sm dark:border-slate-800">
             <div className="flex items-center gap-3.5">
@@ -77,7 +84,9 @@ export default async function SettingsPage() {
             </div>
           </Card>
         </Link>
+        )}
 
+        {canViewAudit && (
         <Link href="/admin/audit" className="group">
           <Card className="border-slate-200 p-5 transition-all hover:border-teal-400 hover:shadow-sm dark:border-slate-800">
             <div className="flex items-center gap-3.5">
@@ -93,7 +102,9 @@ export default async function SettingsPage() {
             </div>
           </Card>
         </Link>
+        )}
 
+        {canViewItems && (
         <Link href="/admin/items" className="group">
           <Card className="border-slate-200 p-5 transition-all hover:border-teal-400 hover:shadow-sm dark:border-slate-800">
             <div className="flex items-center gap-3.5">
@@ -109,7 +120,9 @@ export default async function SettingsPage() {
             </div>
           </Card>
         </Link>
+        )}
       </div>
+      )}
 
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Telegram Low-Stock Notification (7 cols) */}

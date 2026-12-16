@@ -13,7 +13,7 @@ import Link from "next/link";
 export default async function StockInPage() {
   const profile = await requireProfile();
   requireModuleView(profile, "stock-in");
-  const canEdit = canWrite(profile.role, "stock-in");
+  const canEdit = canWrite(profile.role, "stock-in", profile.module_permissions);
   const supabase = await createClient();
 
   const branchId = await getSelectedBranchId(profile);
@@ -22,7 +22,7 @@ export default async function StockInPage() {
   // หรือ hardcode UUID ของ tenant #1 — เปลี่ยนเป็นบล็อกแล้วขอให้เลือกสาขาก่อนเสมอ
   if (!branchId) {
     return (
-      <InventoryShell title="รับของเข้า" description="บันทึกของที่ซื้อมาเข้าคลังของสาขาที่เลือก" role={profile.role}>
+      <InventoryShell title="รับของเข้า" description="บันทึกของที่ซื้อมาเข้าคลังของสาขาที่เลือก" role={profile.role} permissions={profile.module_permissions}>
         <NeedBranchEmpty
           title="เลือกสาขาก่อนรับของเข้าคลัง"
           description="ต้องระบุสาขาให้ชัดก่อนบันทึก เพื่อไม่ให้ของไปลงผิดร้านหรือผิดนิติบุคคล"
@@ -39,10 +39,10 @@ export default async function StockInPage() {
     .order("name");
   if (tenantId) itemsQuery = itemsQuery.eq("tenant_id", tenantId);
   const { data: items, error: itemsError } = await itemsQuery;
-  if (itemsError) return <InventoryShell title="เพิ่มสินค้าเข้าคลัง" role={profile.role}><p role="alert" className="text-sm text-destructive">โหลดรายการสินค้าไม่สำเร็จ กรุณาลองใหม่อีกครั้ง</p></InventoryShell>;
+  if (itemsError) return <InventoryShell title="เพิ่มสินค้าเข้าคลัง" role={profile.role} permissions={profile.module_permissions}><p role="alert" className="text-sm text-destructive">โหลดรายการสินค้าไม่สำเร็จ กรุณาลองใหม่อีกครั้ง</p></InventoryShell>;
 
   return (
-    <InventoryShell title="เพิ่มสินค้าเข้าคลัง" description="บันทึกซื้อแยกครั้ง เก็บร้านค้าและราคาต่อหน่วยไว้เปรียบเทียบ" role={profile.role} actions={<Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ประวัติซื้อ / เทียบราคา</Link>}>
+    <InventoryShell title="เพิ่มสินค้าเข้าคลัง" description="บันทึกซื้อแยกครั้ง เก็บร้านค้าและราคาต่อหน่วยไว้เปรียบเทียบ" role={profile.role} permissions={profile.module_permissions} actions={<Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ประวัติซื้อ / เทียบราคา</Link>}>
       <InventoryFormPanel>
         {canEdit ? (
           <StockInForm

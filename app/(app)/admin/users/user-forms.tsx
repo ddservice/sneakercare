@@ -5,11 +5,22 @@ import {
   inviteUser,
   updateUser,
   updateUserBranchAccess,
+  updateUserModulePermissions,
   sendPasswordReset,
   deleteUser,
   type UserActionState,
 } from "@/app/actions/users";
-import { Building2 } from "lucide-react";
+import { Building2, Shield } from "lucide-react";
+import {
+  APP_MODULES,
+  MODULE_PERMISSION_GROUPS,
+  ROLE_LABEL,
+  canView as roleCanView,
+  canWrite as roleCanWrite,
+  type ModuleKey,
+  type ModulePermissionMap,
+  type Role,
+} from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +46,7 @@ export type UserRow = {
   is_active: boolean;
   email: string | null;
   granted_branch_ids: string[];
+  module_permissions: ModulePermissionMap;
 };
 
 function BranchFields({
@@ -241,6 +253,254 @@ export function BranchAccessForm({
                 className="w-full text-xs text-muted-foreground hover:text-foreground"
               >
                 รีเซ็ตกลับเป็นค่าเริ่มต้นตามกิจการหลัก
+              </Button>
+            </form>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+const MODULE_DISPLAY_LABEL: Partial<Record<ModuleKey, string>> = {
+  audit: "ประวัติการใช้งาน (Audit Log)",
+  history: "ประวัติเคลื่อนไหวคลัง",
+  "stock-in": "รับของเข้า / ต้นทุนซื้อ",
+  "stock-out": "เบิกใช้งาน / ของเสีย",
+  adjustments: "ตรวจนับ / ปรับปรุงสต๊อก",
+  settings: "ตั้งค่าร้านและเอกสาร",
+  users: "จัดการผู้ใช้และสิทธิ์",
+  items: "แคตตาล็อกสินค้ากลาง",
+  reports: "รายงานและส่งออกบัญชี",
+};
+
+function buildInitialPermissionState(role: Role, overrides: ModulePermissionMap): Record<ModuleKey, { can_view: boolean; can_write: boolean }> {
+  const result = {} as Record<ModuleKey, { can_view: boolean; can_write: boolean }>;
+  for (const mod of APP_MODULES) {
+    const canV = roleCanView(role, mod.key, overrides);
+    const canW = roleCanWrite(role, mod.key, overrides);
+    result[mod.key] = { can_view: canV, can_write: canW };
+  }
+  return result;
+}
+
+export function ModulePermissionsForm({ user }: { user: UserRow }) {
+  const [open, setOpen] = useState(false);
+  const role = user.role as Role;
+  const [matrix, setMatrix] = useState(() =>
+    buildInitialPermissionState(role, user.module_permissions)
+  );
+  const [state, action, pending] = useActionState<UserActionState, FormData>(
+    updateUserModulePermissions,
+    undefined
+  );
+  const [prev, setPrev] = useState(state);
+  if (state !== prev) {
+    setPrev(state);
+    if (state?.success) setOpen(false);
+  }
+
+  const hasSavedOverrides = Object.keys(user.module_permissions).length > 0;
+
+  let hiddenCount = 0;
+  let readonlyCount = 0;
+  for (const mod of APP_MODULES) {
+    const defV = roleCanView(role, mod.key);
+    const defW = roleCanWrite(role, mod.key);
+    if (!defV) continue;
+    const cur = matrix[mod.key];
+    if (!cur?.can_view) hiddenCount += 1;
+    else if (defW && !cur.can_write) readonlyCount += 1;
+  }
+
+  function setModuleAccess(key: ModuleKey, level: "hidden" | "view" | "write") {
+    setMatrix((cur) => ({
+      ...cur,
+      [key]: {
+        can_view: level !== "hidden",
+        can_write: level === "write",
+      },
+    }));
+  }
+
+  function resetMatrixInUi() {
+    setMatrix(buildInitialPermissionState(role, {}));
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setMatrix(buildInitialPermissionState(role, user.module_permissions));
+      }}
+    >
+      <DialogTrigger
+        render={
+          <Button size="sm" variant="outline" className="gap-1.5">
+            <Shield className="h-3.5 w-3.5" /> กำหนดเมนู
+          </Button>
+        }
+      />
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            <span>กำหนดสิทธิ์เมนู — {user.display_name}</span>
+            <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              {ROLE_LABEL[role] ?? role}
+            </span>
+          </DialogTitle>
+        </DialogHeader>
+
+        <div className="space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>กำหนดได้ว่าจะให้เห็น ซ่อน หรือดูอย่างเดียวในแต่ละเมนู</span>
+            <button
+              type="button"
+              onClick={resetMatrixInUi}
+              className="shrink-0 font-medium text-[#14532D] hover:underline dark:text-emerald-400"
+            >
+              เปิดครบตามบทบาท
+            </button>
+          </div>
+
+          <form action={action} className="space-y-4">
+            <input type="hidden" name="user_id" value={user.id} />
+            <input type="hidden" name="mode" value="custom" />
+            <input type="hidden" name="permissions_json" value={JSON.stringify(matrix)} />
+
+            <div className="max-h-[55vh] space-y-4 overflow-y-auto pr-1">
+              {MODULE_PERMISSION_GROUPS.map((group) => (
+                <div key={group.id} className="space-y-1.5">
+                  <div className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    {group.label}
+                  </div>
+                  <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+                    {group.keys.map((key) => {
+                      const mod = APP_MODULES.find((m) => m.key === key);
+                      if (!mod) return null;
+                      const defV = roleCanView(role, key);
+                      const defW = roleCanWrite(role, key);
+                      const cur = matrix[key] ?? { can_view: defV, can_write: defW };
+                      const level: "hidden" | "view" | "write" = !cur.can_view
+                        ? "hidden"
+                        : cur.can_write
+                          ? "write"
+                          : "view";
+                      const label = MODULE_DISPLAY_LABEL[key] ?? mod.label;
+
+                      return (
+                        <div
+                          key={key}
+                          className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs ${
+                            !defV ? "bg-muted/35 opacity-60" : ""
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <span className="font-medium text-foreground">{label}</span>
+                          </div>
+
+                          {!defV ? (
+                            <span className="shrink-0 rounded-md bg-muted px-2 py-1 text-[11px] text-muted-foreground">
+                              {(mod.viewRoles as readonly string[]).includes("co_admin")
+                                ? "ผู้ช่วย/แอดมินขึ้นไป"
+                                : "เฉพาะแอดมิน"}
+                            </span>
+                          ) : defW ? (
+                            <div className="inline-flex shrink-0 rounded-lg border border-border bg-muted/50 p-0.5 text-[11px]">
+                              {(
+                                [
+                                  { id: "hidden", text: "ซ่อน" },
+                                  { id: "view", text: "ดูอย่างเดียว" },
+                                  { id: "write", text: "ดู + แก้ไข" },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => setModuleAccess(key, opt.id)}
+                                  className={`h-7 rounded-md px-2 font-medium transition-colors ${
+                                    level === opt.id
+                                      ? opt.id === "hidden"
+                                        ? "bg-rose-600 text-white"
+                                        : opt.id === "view"
+                                          ? "bg-amber-500 text-white"
+                                          : "bg-[#14532D] text-white dark:bg-emerald-600"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  }`}
+                                >
+                                  {opt.text}
+                                </button>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="inline-flex shrink-0 rounded-lg border border-border bg-muted/50 p-0.5 text-[11px]">
+                              {(
+                                [
+                                  { id: "hidden", text: "ซ่อน" },
+                                  { id: "view", text: "ดูได้" },
+                                ] as const
+                              ).map((opt) => (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => setModuleAccess(key, opt.id)}
+                                  className={`h-7 rounded-md px-2.5 font-medium transition-colors ${
+                                    level === opt.id
+                                      ? opt.id === "hidden"
+                                        ? "bg-rose-600 text-white"
+                                        : "bg-[#14532D] text-white dark:bg-emerald-600"
+                                      : "text-muted-foreground hover:text-foreground"
+                                  }`}
+                                >
+                                  {opt.text}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {state?.error && <p className="text-xs text-destructive">{state.error}</p>}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {hiddenCount === 0 && readonlyCount === 0
+                  ? "เปิดครบตามค่าเริ่มต้นของบทบาท"
+                  : [
+                      hiddenCount > 0 ? `ซ่อน ${hiddenCount} เมนู` : null,
+                      readonlyCount > 0 ? `ดูอย่างเดียว ${readonlyCount} เมนู` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+              </span>
+              <Button
+                type="submit"
+                disabled={pending}
+                className="bg-[#14532D] text-white hover:bg-[#166534] dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              >
+                {pending ? "กำลังบันทึก..." : "บันทึกสิทธิ์เมนู"}
+              </Button>
+            </div>
+          </form>
+
+          {hasSavedOverrides && (
+            <form action={action} className="border-t border-border pt-2.5">
+              <input type="hidden" name="user_id" value={user.id} />
+              <input type="hidden" name="mode" value="default" />
+              <Button
+                type="submit"
+                variant="ghost"
+                size="sm"
+                disabled={pending}
+                className="w-full text-xs text-muted-foreground hover:text-foreground"
+              >
+                รีเซ็ตสิทธิ์เมนูกลับเป็นค่าเริ่มต้นของบทบาท
               </Button>
             </form>
           )}

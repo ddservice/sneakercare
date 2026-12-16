@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const profile = await requireProfile();
-  const mainNav = mainNavItemsFor(profile.role);
+  const mainNav = mainNavItemsFor(profile.role, profile.module_permissions);
   const [selectedBranchId, branches, lowStockCount] = await Promise.all([
     getSelectedBranchId(profile),
     getActiveBranches(),

@@ -12,7 +12,7 @@ export default async function PurchasePricesPage({ searchParams }: { searchParam
   const profile = await requireProfile();
   requireModuleView(profile, 'stock-in');
   const branchId = await getSelectedBranchId(profile);
-  if (!branchId) return <InventoryShell title="ราคาซื้อ / ร้านค้า" role={profile.role}><NeedBranchEmpty title="เลือกสาขาเพื่อดูราคาซื้อ" description="แสดงเฉพาะประวัติซื้อของสาขาที่เลือก" /></InventoryShell>;
+  if (!branchId) return <InventoryShell title="ราคาซื้อ / ร้านค้า" role={profile.role} permissions={profile.module_permissions}><NeedBranchEmpty title="เลือกสาขาเพื่อดูราคาซื้อ" description="แสดงเฉพาะประวัติซื้อของสาขาที่เลือก" /></InventoryShell>;
   const params = await searchParams;
   const today = bangkokToday();
   const from = params.from || new Date(Date.parse(`${today}T00:00:00Z`) - 365*86400000).toISOString().slice(0,10);
@@ -23,7 +23,7 @@ export default async function PurchasePricesPage({ searchParams }: { searchParam
   const result = valid ? await db.rpc('inv_fn_purchase_history', { p_branch_id:branchId,p_from:from,p_to:to }) : null;
   const error = !valid ? 'เลือกช่วงวันที่จริง เรียงจากเก่าไปใหม่ และไม่เกิน 1 ปี' : result?.error ? purchaseRpcError(result.error) : null;
   const rows = Array.isArray(result?.data) ? result.data as unknown as PurchaseReceipt[] : [];
-  return <InventoryShell title="ประวัติซื้อ / ต้นทุน" description="ทะเบียนสั่งซื้อ เปรียบเทียบราคาร้านค้า และต้นทุนสุทธิรวมค่าส่งและส่วนลด" role={profile.role} actions={<Link href="/stock-in" className="inline-flex min-h-10 items-center rounded-lg bg-[#14532D] px-3.5 text-sm font-medium text-white hover:bg-[#14532D]/90 dark:bg-emerald-600 dark:hover:bg-emerald-500">+ รับสินค้าเข้าคลัง</Link>}>
+  return <InventoryShell title="ประวัติซื้อ / ต้นทุน" description="ทะเบียนสั่งซื้อ เปรียบเทียบราคาร้านค้า และต้นทุนสุทธิรวมค่าส่งและส่วนลด" role={profile.role} permissions={profile.module_permissions} actions={<Link href="/stock-in" className="inline-flex min-h-10 items-center rounded-lg bg-[#14532D] px-3.5 text-sm font-medium text-white hover:bg-[#14532D]/90 dark:bg-emerald-600 dark:hover:bg-emerald-500">+ รับสินค้าเข้าคลัง</Link>}>
     <form className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-4">
       <label className="space-y-1 text-xs font-medium text-muted-foreground">ตั้งแต่วันที่<input aria-label="ตั้งแต่วันที่" name="from" type="date" required defaultValue={from} className="block h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" /></label>
       <label className="space-y-1 text-xs font-medium text-muted-foreground">ถึงวันที่<input aria-label="ถึงวันที่" name="to" type="date" required defaultValue={to} className="block h-10 rounded-lg border border-border bg-background px-3 text-sm text-foreground" /></label>

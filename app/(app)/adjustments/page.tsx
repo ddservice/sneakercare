@@ -12,7 +12,7 @@ import { PendingAdjustmentsList } from "./pending-list";
 export default async function AdjustmentsPage() {
   const profile = await requireProfile();
   requireModuleView(profile, "adjustments");
-  const canEdit = canWrite(profile.role, "adjustments");
+  const canEdit = canWrite(profile.role, "adjustments", profile.module_permissions);
   const branchId = await getSelectedBranchId(profile);
   const supabase = await createClient();
   const tenantId = await tenantFilter(profile);
@@ -50,7 +50,7 @@ export default async function AdjustmentsPage() {
   }
 
   return (
-    <InventoryShell title="ตรวจนับสต๊อก" description="ปรับยอดให้ตรงกับการนับจริง — Co-Admin ต้องรอ Admin อนุมัติ" role={profile.role}>
+    <InventoryShell title="ตรวจนับสต๊อก" description="ปรับยอดให้ตรงกับการนับจริง — Co-Admin ต้องรอ Admin อนุมัติ" role={profile.role} permissions={profile.module_permissions}>
       <div className="space-y-6">
         {canEdit && branchId ? (
           <InventoryFormPanel>

@@ -1,8 +1,15 @@
-import { requireProfile, requireAdmin } from "@/lib/auth";
+import { requireProfile, requireAdmin, requireModuleView } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getActiveBranches } from "@/lib/branch";
-import { ROLE_LABEL, type Role } from "@/lib/permissions";
+import {
+  ALL_MODULE_KEYS,
+  APP_MODULES,
+  ROLE_LABEL,
+  type ModuleKey,
+  type ModulePermissionMap,
+  type Role,
+} from "@/lib/permissions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -10,6 +17,7 @@ import {
   BranchAccessForm,
   EditUserForm,
   InviteUserForm,
+  ModulePermissionsForm,
   UserAccountActions,
   type BranchOption,
   type UserRow,
@@ -21,6 +29,7 @@ import { SettingsNav } from "@/components/settings-nav";
 export default async function AdminUsersPage() {
   const profile = await requireProfile();
   requireAdmin(profile);
+  requireModuleView(profile, "users");
   const isSuperAdmin = profile.role === "super_admin";
 
   const supabase = await createClient();
@@ -38,11 +47,12 @@ export default async function AdminUsersPage() {
 
     const emailById = new Map<string, string>();
     const accessByUser = new Map<string, string[]>();
+    const permsByUser = new Map<string, ModulePermissionMap>();
     const tenantNameById = new Map<string, string>();
 
     try {
       const admin = createAdminClient();
-      const [{ data: authList }, accessRes, tenantRes] = await Promise.all([
+      const [{ data: authList }, accessRes, tenantRes, permRes] = await Promise.all([
         admin.auth.admin.listUsers({ perPage: 1000 }),
         isSuperAdmin
           ? admin.from("user_branch_access").select("user_id, branch_id")
@@ -50,6 +60,11 @@ export default async function AdminUsersPage() {
         isSuperAdmin
           ? admin.from("tenants").select("id, name")
           : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+        isSuperAdmin
+          ? admin.from("user_module_permissions").select("user_id, module_key, can_view, can_write")
+          : Promise.resolve({
+              data: [] as { user_id: string; module_key: string; can_view: boolean; can_write: boolean }[],
+            }),
       ]);
       for (const u of authList?.users ?? []) {
         if (u.email) emailById.set(u.id, u.email);
@@ -58,6 +73,16 @@ export default async function AdminUsersPage() {
         const list = accessByUser.get(row.user_id) ?? [];
         list.push(row.branch_id);
         accessByUser.set(row.user_id, list);
+      }
+      const validKeySet = new Set<string>(ALL_MODULE_KEYS);
+      for (const row of permRes.data ?? []) {
+        if (!validKeySet.has(row.module_key)) continue;
+        const map = permsByUser.get(row.user_id) ?? {};
+        map[row.module_key as ModuleKey] = {
+          can_view: Boolean(row.can_view),
+          can_write: Boolean(row.can_write),
+        };
+        permsByUser.set(row.user_id, map);
       }
       for (const t of tenantRes.data ?? []) {
         tenantNameById.set(t.id, t.name);
@@ -76,6 +101,7 @@ export default async function AdminUsersPage() {
       is_active: bool(u.is_active, true),
       email: emailById.get(u.id) ?? null,
       granted_branch_ids: accessByUser.get(u.id) ?? [],
+      module_permissions: permsByUser.get(u.id) ?? {},
     }));
     branches = withId(branchRows).map((b) => ({
       id: b.id,
@@ -120,18 +146,58 @@ export default async function AdminUsersPage() {
     );
   }
 
+  const moduleLabelByKey = new Map<string, string>(
+    APP_MODULES.map((m) => [m.key, m.key === "audit" ? "ประวัติการใช้งาน" : m.label])
+  );
+
+  function renderModulePermSummary(user: UserRow) {
+    if (user.role === "super_admin") {
+      return <span className="text-xs text-muted-foreground">ทุกเมนู</span>;
+    }
+    const entries = Object.entries(user.module_permissions);
+    if (entries.length === 0) {
+      return <span className="text-xs text-muted-foreground">ตามบทบาท</span>;
+    }
+    const hidden = entries
+      .filter(([, p]) => p && !p.can_view)
+      .map(([k]) => moduleLabelByKey.get(k) ?? k);
+    const readonly = entries
+      .filter(([, p]) => p && p.can_view && !p.can_write)
+      .map(([k]) => moduleLabelByKey.get(k) ?? k);
+    return (
+      <div className="flex flex-wrap gap-1">
+        {hidden.length > 0 && (
+          <Badge
+            variant="outline"
+            className="border-rose-200 bg-rose-50 text-[11px] font-medium text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+          >
+            ซ่อน: {hidden.length <= 2 ? hidden.join(", ") : `${hidden.length} เมนู`}
+          </Badge>
+        )}
+        {readonly.length > 0 && (
+          <Badge
+            variant="outline"
+            className="border-amber-200 bg-amber-50 text-[11px] font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+          >
+            ดูอย่างเดียว: {readonly.length <= 2 ? readonly.join(", ") : `${readonly.length} เมนู`}
+          </Badge>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="ผู้ใช้และสิทธิ์"
         description={
           isSuperAdmin
-            ? "เชิญบัญชี กำหนดบทบาท และกำหนดสิทธิ์รายสาขาได้ว่าแต่ละคนมองเห็นสาขาใดบ้าง"
+            ? "เชิญบัญชี กำหนดบทบาท สาขาที่มองเห็น และสิทธิ์เข้าถึงเมนูรายบุคคล"
             : "เชิญบัญชี กำหนดบทบาท และสาขาของกิจการนี้"
         }
         actions={<InviteUserForm branches={branches} />}
       />
-      <SettingsNav />
+      <SettingsNav role={profile.role} permissions={profile.module_permissions} />
       <Card>
         <CardContent className="p-0 sm:pt-4">
           {/* Mobile Card View (< md) */}
@@ -153,9 +219,18 @@ export default async function AdminUsersPage() {
                   <div className="text-[11px] font-medium text-muted-foreground">สาขาที่มองเห็นได้</div>
                   {renderBranchAccessSummary(user)}
                 </div>
+                {isSuperAdmin && (
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-medium text-muted-foreground">สิทธิ์เมนู</div>
+                    {renderModulePermSummary(user)}
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {isSuperAdmin && user.role !== "super_admin" && (
-                    <BranchAccessForm user={user} branches={branches} />
+                    <>
+                      <BranchAccessForm user={user} branches={branches} />
+                      <ModulePermissionsForm user={user} />
+                    </>
                   )}
                   <EditUserForm user={user} branches={branches} />
                   <UserAccountActions user={user} />
@@ -178,6 +253,7 @@ export default async function AdminUsersPage() {
                   <TableHead>อีเมล / ชื่อผู้ใช้</TableHead>
                   <TableHead>บทบาท</TableHead>
                   <TableHead>สาขาที่มองเห็นได้</TableHead>
+                  {isSuperAdmin && <TableHead>สิทธิ์เมนู</TableHead>}
                   <TableHead>สถานะ</TableHead>
                   <TableHead className="text-right">จัดการ</TableHead>
                 </TableRow>
@@ -192,6 +268,7 @@ export default async function AdminUsersPage() {
                     </TableCell>
                     <TableCell>{ROLE_LABEL[user.role as Role] ?? user.role}</TableCell>
                     <TableCell>{renderBranchAccessSummary(user)}</TableCell>
+                    {isSuperAdmin && <TableCell>{renderModulePermSummary(user)}</TableCell>}
                     <TableCell>
                       <Badge variant={user.is_active ? "default" : "outline"}>
                         {user.is_active ? "ใช้งานอยู่" : "ปิดใช้งาน"}
@@ -200,7 +277,10 @@ export default async function AdminUsersPage() {
                     <TableCell className="text-right">
                       <div className="flex flex-wrap items-center justify-end gap-2">
                         {isSuperAdmin && user.role !== "super_admin" && (
-                          <BranchAccessForm user={user} branches={branches} />
+                          <>
+                            <BranchAccessForm user={user} branches={branches} />
+                            <ModulePermissionsForm user={user} />
+                          </>
                         )}
                         <EditUserForm user={user} branches={branches} />
                         <UserAccountActions user={user} />
@@ -210,7 +290,7 @@ export default async function AdminUsersPage() {
                 ))}
                 {users.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center text-muted-foreground">
+                    <TableCell colSpan={isSuperAdmin ? 7 : 6} className="text-center text-muted-foreground">
                       ยังไม่มีผู้ใช้
                     </TableCell>
                   </TableRow>

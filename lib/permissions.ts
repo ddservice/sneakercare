@@ -196,6 +196,39 @@ export const APP_MODULES: readonly AppModule[] = [
   },
 ] as const;
 
+export type ModulePermission = {
+  can_view: boolean;
+  can_write: boolean;
+};
+
+export type ModulePermissionMap = Partial<Record<ModuleKey, ModulePermission>>;
+
+export const ALL_MODULE_KEYS: readonly ModuleKey[] = APP_MODULES.map((m) => m.key);
+
+export type ModulePermissionGroup = {
+  id: string;
+  label: string;
+  keys: readonly ModuleKey[];
+};
+
+export const MODULE_PERMISSION_GROUPS: readonly ModulePermissionGroup[] = [
+  {
+    id: "service_finance",
+    label: "งานบริการและการเงิน",
+    keys: ["dashboard", "pos", "invoicing", "expenses", "tax-filing", "statistics", "reports"],
+  },
+  {
+    id: "inventory",
+    label: "คลังสินค้าและสต๊อก",
+    keys: ["inventory", "stock-in", "stock-out", "adjustments", "history", "items"],
+  },
+  {
+    id: "people_admin",
+    label: "บุคลากรและการตั้งค่าระบบ",
+    keys: ["roster", "settings", "users", "audit"],
+  },
+];
+
 // ⚠️ super_admin ผ่านทุกจุดในไฟล์นี้เสมอ (ชั้น UI เท่านั้น) — "เห็นได้ทุกอย่างทุก tenant"
 // เป็นนิยามของ role นี้โดยตรง ไม่ใช่ความสะดวก ⇒ ไม่ต้องไล่แก้ viewRoles/writeRoles ของ
 // AppModule ทุกตัว (เสี่ยงพลาดตกหล่นบางโมดูลแบบเงียบๆ เหมือนที่เคยเกิดกับ INTENTIONALLY_OPEN
@@ -206,30 +239,72 @@ function isSuperAdmin(role: Role): boolean {
   return role === "super_admin";
 }
 
-export function canView(role: Role, key: ModuleKey): boolean {
+export function canView(
+  role: Role,
+  key: ModuleKey,
+  overrides?: ModulePermissionMap
+): boolean {
   if (isSuperAdmin(role)) return true;
   const mod = APP_MODULES.find((m) => m.key === key);
   if (!mod) return false;
-  return (mod.viewRoles as readonly string[]).includes(role);
+  const roleAllowed = (mod.viewRoles as readonly string[]).includes(role);
+  if (!roleAllowed) return false;
+  const ov = overrides?.[key];
+  return ov ? ov.can_view : true;
 }
 
-export function canWrite(role: Role, key: ModuleKey): boolean {
+export function canWrite(
+  role: Role,
+  key: ModuleKey,
+  overrides?: ModulePermissionMap
+): boolean {
   if (isSuperAdmin(role)) return true;
   const mod = APP_MODULES.find((m) => m.key === key);
   if (!mod) return false;
-  return (mod.writeRoles as readonly string[]).includes(role);
+  const roleAllowed = (mod.writeRoles as readonly string[]).includes(role);
+  if (!roleAllowed) return false;
+  const ov = overrides?.[key];
+  return ov ? ov.can_view && ov.can_write : true;
 }
 
-export function visibleModulesFor(role: Role): readonly AppModule[] {
+export function visibleModulesFor(
+  role: Role,
+  overrides?: ModulePermissionMap
+): readonly AppModule[] {
   if (isSuperAdmin(role)) return APP_MODULES;
-  return APP_MODULES.filter((m) => (m.viewRoles as readonly string[]).includes(role));
+  return APP_MODULES.filter((m) => canView(role, m.key, overrides));
 }
 
-export function mainNavItemsFor(role: Role): readonly AppModule[] {
+export function mainNavItemsFor(
+  role: Role,
+  overrides?: ModulePermissionMap
+): readonly AppModule[] {
   if (isSuperAdmin(role)) return APP_MODULES.filter((m) => m.isMainTab);
-  return APP_MODULES.filter(
-    (m) => m.isMainTab && (m.viewRoles as readonly string[]).includes(role)
-  );
+  return APP_MODULES.filter((m) => {
+    if (!m.isMainTab) return false;
+    if (m.key === "settings") {
+      // ถ้าเปิดอย่างน้อย 1 หน้าในกลุ่มตั้งค่า (ตั้งค่า / ผู้ใช้ / ประวัติการใช้งาน) ให้ยังเข้ากลุ่มตั้งค่าได้
+      return (
+        canView(role, "settings", overrides) ||
+        canView(role, "users", overrides) ||
+        canView(role, "audit", overrides)
+      );
+    }
+    return canView(role, m.key, overrides);
+  }).map((m) => {
+    if (m.key !== "settings" || canView(role, "settings", overrides)) return m;
+    // ถ้าซ่อน /settings แต่ยังเปิด /admin/users หรือ /admin/audit ให้ลิงก์ไปยังหน้าที่เปิดอยู่แทน
+    const fallbackHref = canView(role, "users", overrides) ? "/admin/users" : "/admin/audit";
+    return { ...m, href: fallbackHref };
+  });
+}
+
+export function firstAllowedHref(
+  role: Role,
+  overrides?: ModulePermissionMap
+): string {
+  const main = mainNavItemsFor(role, overrides);
+  return main[0]?.href ?? "/account";
 }
 
 export function canSeeCost(role: Role): boolean {

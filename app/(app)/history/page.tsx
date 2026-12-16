@@ -155,6 +155,7 @@ export default async function HistoryPage({
       title="ประวัติคลัง"
       description={`ความเคลื่อนไหวสต๊อก ${count ?? 0} รายการ ในช่วงที่เลือก`}
       role={profile.role}
+      permissions={profile.module_permissions}
     >
       <div className="space-y-5">
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">

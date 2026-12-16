@@ -18,6 +18,12 @@ do $$ begin
    or has_table_privilege('authenticated','public.inv_purchase_receipts','delete') then
    raise exception 'Purchase receipt mutation boundary missing';
  end if;
+ if has_table_privilege('authenticated','public.user_module_permissions','insert')
+   or has_table_privilege('authenticated','public.user_module_permissions','update')
+   or has_table_privilege('authenticated','public.user_module_permissions','delete')
+   or has_table_privilege('anon','public.user_module_permissions','select') then
+   raise exception 'User module permissions boundary missing';
+ end if;
  if not exists(select 1 from pg_trigger where tgrelid='public.profiles'::regclass and tgname='rrs_guard_profile') then raise exception 'Profile guard missing'; end if;
 end $$;
 do $$ declare actor uuid; begin

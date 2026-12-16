@@ -7,6 +7,13 @@ import { createClient } from "@/lib/supabase/server";
 import { logAudit } from "@/lib/audit";
 import type { UserRole } from "@/lib/supabase/database.types";
 import { requireTenantId } from "@/lib/tenant";
+import {
+  ALL_MODULE_KEYS,
+  canView as roleCanView,
+  canWrite as roleCanWrite,
+  type ModuleKey,
+  type Role,
+} from "@/lib/permissions";
 
 export type UserActionState = { error?: string; success?: boolean } | undefined;
 
@@ -402,6 +409,133 @@ export async function updateUserBranchAccess(
       action: "set_branch_access",
       target_name: target.display_name,
       branches: validBranches.map((b) => ({ id: b.id, name: b.name })),
+    },
+  });
+
+  revalidatePath("/admin/users");
+  revalidatePath("/", "layout");
+  return { success: true };
+}
+
+/**
+ * Super Admin กำหนดสิทธิ์การเข้าถึงรายเมนู/โมดูลต่อผู้ใช้ (migration 0057: public.user_module_permissions)
+ * - mode = "default": ลบ override ทั้งหมด กลับไปใช้สิทธิ์เริ่มต้นของบทบาท (Role)
+ * - mode = "custom": บันทึกเฉพาะรายการที่ต่างจากค่าเริ่มต้นของบทบาท (จำกัดภายในเพดานสิทธิ์ของบทบาทนั้นเพื่อไม่ให้ขัดกับ RLS)
+ */
+export async function updateUserModulePermissions(
+  _prev: UserActionState,
+  formData: FormData
+): Promise<UserActionState> {
+  const profile = await requireProfile();
+  requireAdmin(profile);
+  if (profile.role !== "super_admin") {
+    return { error: "เฉพาะผู้ดูแลระบบ (Super Admin) เท่านั้นที่กำหนดสิทธิ์เมนูรายบุคคลได้" };
+  }
+
+  const userId = String(formData.get("user_id") ?? "").trim();
+  const mode = String(formData.get("mode") ?? "custom").trim();
+  if (!userId) return { error: "ไม่พบผู้ใช้ที่ต้องการกำหนดสิทธิ์" };
+
+  const admin = createAdminClient();
+  const { data: target } = await admin
+    .from("profiles")
+    .select("id, display_name, role, tenant_id")
+    .eq("id", userId)
+    .maybeSingle();
+  if (!target) return { error: "ไม่พบผู้ใช้นี้ในระบบ" };
+
+  const targetRole = String(target.role ?? "staff").toLowerCase().replace("-", "_") as Role;
+  if (targetRole === "super_admin") {
+    return { error: "Super Admin เข้าถึงได้ทุกเมนูอยู่แล้ว ไม่ต้องกำหนดรายเมนู" };
+  }
+
+  if (mode === "default") {
+    const { error: delErr } = await admin
+      .from("user_module_permissions")
+      .delete()
+      .eq("user_id", userId);
+    if (delErr) return { error: `รีเซ็ตสิทธิ์เมนูไม่สำเร็จ: ${delErr.message}` };
+
+    await logAudit({
+      action: "UPDATE",
+      entity: "user",
+      entity_id: userId,
+      actor_id: profile.id,
+      actor_name: profile.display_name,
+      tenant_id: target.tenant_id ?? undefined,
+      detail: { action: "reset_module_permissions", target_name: target.display_name },
+    });
+    revalidatePath("/admin/users");
+    revalidatePath("/", "layout");
+    return { success: true };
+  }
+
+  const rawJson = String(formData.get("permissions_json") ?? "{}");
+  let parsed: Record<string, { can_view?: unknown; can_write?: unknown }>;
+  try {
+    const obj = JSON.parse(rawJson);
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) {
+      return { error: "รูปแบบข้อมูลสิทธิ์เมนูไม่ถูกต้อง" };
+    }
+    parsed = obj as Record<string, { can_view?: unknown; can_write?: unknown }>;
+  } catch {
+    return { error: "อ่านข้อมูลสิทธิ์เมนูไม่สำเร็จ" };
+  }
+
+  const rowsToInsert: {
+    user_id: string;
+    module_key: ModuleKey;
+    can_view: boolean;
+    can_write: boolean;
+    granted_by: string;
+  }[] = [];
+
+  for (const key of ALL_MODULE_KEYS) {
+    const defaultView = roleCanView(targetRole, key);
+    const defaultWrite = roleCanWrite(targetRole, key);
+    if (!defaultView) continue; // บังคับตามเพดาน Role ไม่ให้ UI ขัดกับ Postgres RLS
+
+    const entry = parsed[key];
+    const nextView = entry ? Boolean(entry.can_view) : defaultView;
+    const nextWrite = nextView && defaultWrite ? Boolean(entry?.can_write ?? defaultWrite) : false;
+
+    // เก็บเฉพาะแถวที่ต่างจากค่าเริ่มต้นของบทบาท เพื่อให้จัดการง่ายและอัตโนมัติเมื่อเพิ่มโมดูลใหม่
+    if (nextView !== defaultView || nextWrite !== defaultWrite) {
+      rowsToInsert.push({
+        user_id: userId,
+        module_key: key,
+        can_view: nextView,
+        can_write: nextWrite,
+        granted_by: profile.id,
+      });
+    }
+  }
+
+  const { error: clearErr } = await admin
+    .from("user_module_permissions")
+    .delete()
+    .eq("user_id", userId);
+  if (clearErr) return { error: `ล้างสิทธิ์เมนูเดิมไม่สำเร็จ: ${clearErr.message}` };
+
+  if (rowsToInsert.length > 0) {
+    const { error: insErr } = await admin
+      .from("user_module_permissions")
+      .insert(rowsToInsert);
+    if (insErr) return { error: `บันทึกสิทธิ์เมนูไม่สำเร็จ: ${insErr.message}` };
+  }
+
+  await logAudit({
+    action: "UPDATE",
+    entity: "user",
+    entity_id: userId,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    tenant_id: target.tenant_id ?? undefined,
+    detail: {
+      action: "set_module_permissions",
+      target_name: target.display_name,
+      hidden_modules: rowsToInsert.filter((r) => !r.can_view).map((r) => r.module_key),
+      readonly_modules: rowsToInsert.filter((r) => r.can_view && !r.can_write).map((r) => r.module_key),
     },
   });
 

@@ -292,7 +292,7 @@ export default async function AuditLogPage({
           </div>
         }
       />
-      <SettingsNav />
+      <SettingsNav role={profile.role} permissions={profile.module_permissions} />
       <UnderlineNav
         aria-label="สายบันทึก"
         value={source}

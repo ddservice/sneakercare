@@ -13,7 +13,7 @@ import { ToggleActiveButton } from "./toggle-active-button";
 export default async function AdminItemsPage() {
   const profile = await requireProfile();
   requireModuleView(profile, "items");
-  const canEdit = canWrite(profile.role, "items");
+  const canEdit = canWrite(profile.role, "items", profile.module_permissions);
 
   const supabase = await createClient();
   // ⚠️ [แก้บั๊กจริง 2026-09-17] เดิมไม่กรอง tenant เลย — super_admin เห็นแคตตาล็อกของทุก tenant

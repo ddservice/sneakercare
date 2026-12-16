@@ -10,7 +10,7 @@ import {
   History,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { canView, type ModuleKey, type Role } from "@/lib/permissions";
+import { canView, type ModuleKey, type ModulePermissionMap, type Role } from "@/lib/permissions";
 
 const NAV = [
   { href: "/inventory", label: "สต๊อก", icon: Boxes, exact: true, module: "inventory" as const },
@@ -26,16 +26,18 @@ export function InventoryShell({
   description,
   actions,
   role,
+  permissions,
   children,
 }: {
   title: string;
   description?: string;
   actions?: React.ReactNode;
   role: Role;
+  permissions?: ModulePermissionMap;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const items = NAV.filter((item) => canView(role, item.module));
+  const items = NAV.filter((item) => canView(role, item.module, permissions));
 
   return (
     <div className="space-y-4">

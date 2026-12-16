@@ -66,7 +66,7 @@ export default async function PosPage({
       initialOrders={formattedOrders}
       pageInfo={info}
       services={catalog}
-      canManageServices={canWrite(profile.role, "pos")}
+      canManageServices={canWrite(profile.role, "pos", profile.module_permissions)}
       allowLegacyCatalog={isFirstTenant}
     />
   );

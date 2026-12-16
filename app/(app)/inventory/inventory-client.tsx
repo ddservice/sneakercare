@@ -31,7 +31,7 @@ import {
 import Link from "next/link";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { InventoryShell } from "@/components/inventory-shell";
-import type { Role } from "@/lib/permissions";
+import type { ModulePermissionMap, Role } from "@/lib/permissions";
 
 export type InventoryRow = {
   id: string;
@@ -130,11 +130,13 @@ export function InventoryClient({
   isCostVisible,
   canEdit,
   role,
+  permissions,
 }: {
   initialItems: InventoryRow[];
   isCostVisible: boolean;
   canEdit: boolean;
   role: Role;
+  permissions?: ModulePermissionMap;
 }) {
   const [items, setItems] = useState<InventoryRow[]>(initialItems);
   const [isPending, startTransition] = useTransition();
@@ -455,6 +457,7 @@ export function InventoryClient({
           : "ดูยอดคงเหลือและจุดสั่งซื้อขั้นต่ำของสาขาที่เลือก"
       }
       role={role}
+      permissions={permissions}
       actions={
         <>
           {canEdit && (

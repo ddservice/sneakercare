@@ -36,7 +36,7 @@ export default async function TaxFilingPage() {
       initialPp30Filings={pp30Filings}
       initialStagedReceipts={stagedReceipts}
       initialETaxOutbox={etaxOutbox}
-      canClosePeriod={canWrite(profile.role, "tax-filing")}
+      canClosePeriod={canWrite(profile.role, "tax-filing", profile.module_permissions)}
       shopProfile={shopProfile}
     />
   );

@@ -13,14 +13,14 @@ import { WasteForm } from "./waste-form";
 export default async function StockOutPage() {
   const profile = await requireProfile();
   requireModuleView(profile, "stock-out");
-  const canEdit = canWrite(profile.role, "stock-out");
+  const canEdit = canWrite(profile.role, "stock-out", profile.module_permissions);
   const showWaste = canRecordWaste(profile.role);
   const supabase = await createClient();
   const branchId = await getSelectedBranchId(profile);
 
   if (!branchId) {
     return (
-      <InventoryShell title="เบิกใช้งาน" description="ตัดสต๊อกเมื่อเบิกใช้หน้าร้าน หรือตัดของเสีย" role={profile.role}>
+      <InventoryShell title="เบิกใช้งาน" description="ตัดสต๊อกเมื่อเบิกใช้หน้าร้าน หรือตัดของเสีย" role={profile.role} permissions={profile.module_permissions}>
         <NeedBranchEmpty
           title="เลือกสาขาก่อนเบิกหรือตัดของเสีย"
           description="ต้องระบุสาขาให้ชัดก่อนบันทึก เพื่อไม่ให้ตัดสต๊อกผิดร้าน"

@@ -1401,6 +1401,18 @@ isOneToOne: false
                     "branch_id"?: string,"created_at"?: string,"granted_by"?: string | null,"user_id"?: string
                   }
                   Relationships: []
+                },"user_module_permissions": {
+                  Row: {
+                    "can_view": boolean,"can_write": boolean,"granted_by": string | null,"module_key": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "can_view"?: boolean,"can_write"?: boolean,"granted_by"?: string | null,"module_key": string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "can_view"?: boolean,"can_write"?: boolean,"granted_by"?: string | null,"module_key"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: []
                 },"ui_permissions": {
                   Row: {
                     "feature_key": string,"role": string,"updated_at": string,"updated_by": string | null,"visible": boolean

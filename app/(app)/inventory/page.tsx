@@ -14,7 +14,7 @@ export default async function InventoryHubPage() {
   const selectedBranchId = await getSelectedBranchId(profile);
   const supabase = await createClient();
   const isCostVisible = canSeeCost(profile.role);
-  const canEdit = canWrite(profile.role, "inventory");
+  const canEdit = canWrite(profile.role, "inventory", profile.module_permissions);
   // ⚠️ [แก้บั๊กจริง 2026-09-17] `items` (แคตตาล็อกกลาง) query ด้านล่างเดิมไม่กรอง tenant เลย
   // พึ่ง RLS อย่างเดียว — super_admin RLS เห็นทุก tenant เสมอไม่สนใจสาขาที่เลือกไว้ จึงเห็น
   // แคตตาล็อกของทุก tenant ปนกันตอนเลือกสาขาของ tenant ใดก็ตาม (สินค้าของ tenant อื่นจะโชว์
@@ -88,6 +88,7 @@ export default async function InventoryHubPage() {
       isCostVisible={isCostVisible}
       canEdit={canEdit}
       role={profile.role}
+      permissions={profile.module_permissions}
     />
   );
 }

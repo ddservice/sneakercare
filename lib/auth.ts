@@ -2,7 +2,14 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { canView, canWrite, type ModuleKey } from "@/lib/permissions";
+import {
+  ALL_MODULE_KEYS,
+  canView,
+  canWrite,
+  firstAllowedHref,
+  type ModuleKey,
+  type ModulePermissionMap,
+} from "@/lib/permissions";
 
 /**
  * `redirect()` ของ Next.js ทำงานด้วยการ throw error พิเศษที่มี `digest` ขึ้นต้นด้วย
@@ -22,6 +29,8 @@ export type Profile = {
   branch_id: string | null;
   // null เฉพาะ super_admin (ดู migration 0030) — ทุก role อื่นมีค่าเสมอ
   tenant_id: string | null;
+  /** สิทธิ์รายเมนูที่ Super Admin กำหนดเฉพาะบุคคล (migration 0057) — ว่าง = ใช้ค่าเริ่มต้นของ Role */
+  module_permissions?: ModulePermissionMap;
 };
 
 export const requireProfile = cache(async (): Promise<Profile> => {
@@ -71,6 +80,31 @@ export const requireProfile = cache(async (): Promise<Profile> => {
             ? "co_admin"
             : "staff";
 
+    let modulePermissions: ModulePermissionMap | undefined;
+    if (role !== "super_admin") {
+      try {
+        const { data: permRows } = await supabase
+          .from("user_module_permissions")
+          .select("module_key, can_view, can_write")
+          .eq("user_id", profile.id);
+        if (permRows && permRows.length > 0) {
+          const validKeys = new Set<string>(ALL_MODULE_KEYS);
+          const map: ModulePermissionMap = {};
+          for (const row of permRows) {
+            if (validKeys.has(row.module_key)) {
+              map[row.module_key as ModuleKey] = {
+                can_view: Boolean(row.can_view),
+                can_write: Boolean(row.can_write),
+              };
+            }
+          }
+          if (Object.keys(map).length > 0) modulePermissions = map;
+        }
+      } catch {
+        // กรณีฐานข้อมูลทดสอบ/fixture ยังไม่มีตาราง 0057 ให้ใช้ค่าเริ่มต้นของ Role
+      }
+    }
+
     return {
       id: profile.id,
       username: profile.username,
@@ -78,6 +112,7 @@ export const requireProfile = cache(async (): Promise<Profile> => {
       role,
       branch_id: profile.branch_id,
       tenant_id: profile.tenant_id,
+      ...(modulePermissions ? { module_permissions: modulePermissions } : {}),
     };
   } catch (err: unknown) {
     // Next.js สั่ง redirect ด้วยการ throw error ที่มี digest ขึ้นต้นว่า NEXT_REDIRECT
@@ -89,18 +124,21 @@ export const requireProfile = cache(async (): Promise<Profile> => {
 
 export function requireAdmin(profile: Profile) {
   if (profile.role !== "admin" && profile.role !== "super_admin") {
-    redirect("/dashboard");
+    redirect(firstAllowedHref(profile.role, profile.module_permissions));
   }
 }
 
 export function requireModuleView(profile: Profile, key: ModuleKey) {
-  if (!canView(profile.role, key)) {
-    redirect("/dashboard");
+  if (!canView(profile.role, key, profile.module_permissions)) {
+    const fallback = firstAllowedHref(profile.role, profile.module_permissions);
+    // กัน redirect วนซ้ำหากหน้าปลายทางตรงกับโมดูลที่ถูกปิดพอดี
+    redirect(fallback === `/${key}` ? "/account" : fallback);
   }
 }
 
 export function requireModuleWrite(profile: Profile, key: ModuleKey) {
-  if (!canWrite(profile.role, key)) {
-    redirect("/dashboard");
+  if (!canWrite(profile.role, key, profile.module_permissions)) {
+    const fallback = firstAllowedHref(profile.role, profile.module_permissions);
+    redirect(fallback === `/${key}` ? "/account" : fallback);
   }
 }
