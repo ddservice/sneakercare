@@ -1215,8 +1215,8 @@ export function InventoryClient({
             </div>
 
             {showCategorySummary && (
-              <div className="overflow-hidden rounded-xl border border-border bg-card">
-                <table className="w-full text-xs tabular-nums">
+              <div className="overflow-x-auto rounded-xl border border-border bg-card">
+                <table className="w-full min-w-[440px] text-xs tabular-nums">
                   <thead>
                     <tr className="border-b border-border bg-muted/40 text-left text-muted-foreground">
                       <th className="px-3.5 py-2 font-medium">หมวดหมู่</th>
@@ -1276,7 +1276,7 @@ export function InventoryClient({
           <select
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as "all" | "consumable" | "inventory")}
-            className="h-9 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-foreground"
+            className="h-9 max-w-full min-w-0 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-foreground"
           >
             <option value="all">ทุกประเภท ({items.length})</option>
             <option value="consumable">วัสดุสิ้นเปลือง/น้ำยา ({consumableCount})</option>
@@ -1285,7 +1285,7 @@ export function InventoryClient({
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="h-9 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-foreground"
+            className="h-9 max-w-full min-w-0 rounded-lg border border-border bg-card px-2.5 text-[13px] font-medium text-foreground"
           >
             <option value="all">ทุกหมวดหมู่</option>
             {categories.map((c) => (
@@ -1452,8 +1452,8 @@ export function InventoryClient({
 
         {/* Inventory Table / Mobile Cards */}
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
-          {/* Mobile Card View (< sm) */}
-          <div className="divide-y divide-border sm:hidden">
+          {/* Mobile & Small Tablet Card View (< md) */}
+          <div className="divide-y divide-border md:hidden">
             {groupedSections ? (
               groupedSections.map((group) => {
                 const isCollapsed = collapsedGroups.has(group.key);
@@ -1514,41 +1514,41 @@ export function InventoryClient({
             )}
           </div>
 
-          {/* Desktop Table View (>= sm) */}
-          <div className="hidden overflow-x-auto sm:block">
+          {/* Desktop Table View (>= md) */}
+          <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 border-b border-border bg-muted/85 backdrop-blur-xs">
                 <tr className="text-left text-[11px] font-semibold tracking-wide text-muted-foreground">
-                  <th className="min-w-[260px] px-4 py-3 whitespace-nowrap">
-                    <div className="flex items-center gap-3">
+                  <th className="min-w-[200px] px-3.5 py-2.5 whitespace-nowrap">
+                    <div className="flex items-center gap-2.5">
                       {renderSortHeader("sku", "รหัส", "left")}
                       <span className="text-border">/</span>
                       {renderSortHeader("name", "ชื่อสินค้า", "left")}
                     </div>
                   </th>
-                  <th className="w-[175px] px-3 py-3 whitespace-nowrap">
+                  <th className="w-[155px] px-2.5 py-2.5 whitespace-nowrap">
                     {renderSortHeader("category", "หมวดหมู่", "left")}
                   </th>
-                  <th className="w-[96px] px-3 py-3 text-right whitespace-nowrap">
+                  <th className="w-[82px] px-2.5 py-2.5 text-right whitespace-nowrap">
                     {renderSortHeader("qty", "คงเหลือ", "right")}
                   </th>
-                  <th className="w-[84px] px-3 py-3 text-right whitespace-nowrap">
+                  <th className="w-[70px] px-2.5 py-2.5 text-right whitespace-nowrap">
                     {renderSortHeader("min", "ขั้นต่ำ", "right")}
                   </th>
                   {isCostVisible && (
-                    <th className="w-[116px] px-3 py-3 text-right whitespace-nowrap">
+                    <th className="w-[104px] px-2.5 py-2.5 text-right whitespace-nowrap">
                       {renderSortHeader("unit_cost", "ต้นทุน/หน่วย", "right")}
                     </th>
                   )}
                   {isCostVisible && (
-                    <th className="w-[124px] px-3 py-3 text-right whitespace-nowrap">
+                    <th className="w-[110px] px-2.5 py-2.5 text-right whitespace-nowrap">
                       {renderSortHeader("total_value", "มูลค่ารวม", "right")}
                     </th>
                   )}
-                  <th className="w-[104px] px-3 py-3 text-center whitespace-nowrap">
+                  <th className="w-[92px] px-2.5 py-2.5 text-center whitespace-nowrap">
                     {renderSortHeader("status", "สถานะ", "center")}
                   </th>
-                  <th className="w-[144px] px-4 py-3 text-right whitespace-nowrap font-semibold">
+                  <th className="w-[132px] px-3.5 py-2.5 text-right whitespace-nowrap font-semibold">
                     จัดการ
                   </th>
                 </tr>

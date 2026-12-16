@@ -178,7 +178,8 @@ export default async function BillingNotesPage() {
         </div>
 
         {/* Line Items Table */}
-        <table className="w-full border-collapse mb-4 text-[11px]">
+        <div className="mb-4 overflow-x-auto print:overflow-visible">
+        <table className="w-full min-w-[460px] border-collapse text-[11px] print:min-w-0">
           <thead>
             <tr className="bg-teal-800 text-white text-left">
               <th className="p-2 text-center w-8">#</th>
@@ -198,6 +199,7 @@ export default async function BillingNotesPage() {
             ))}
           </tbody>
         </table>
+        </div>
 
         {/* Summary Footer */}
         <div className="flex justify-between items-center bg-slate-100 border border-slate-300 rounded p-2.5 mb-4 text-[11px]">

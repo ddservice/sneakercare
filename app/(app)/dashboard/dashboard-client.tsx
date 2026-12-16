@@ -1093,7 +1093,7 @@ export function DashboardClient({
           </div>
 
           {/* Desktop Table View (>= sm) */}
-          <div className="hidden max-h-[400px] overflow-y-auto sm:block">
+          <div className="hidden max-h-[400px] overflow-auto sm:block">
             <table className="w-full text-xs">
               <thead className="sticky top-0 z-10 border-b border-border bg-muted/80 backdrop-blur-xs text-[11px] font-semibold tracking-wide text-muted-foreground">
                 <tr>

@@ -143,11 +143,12 @@ export function ServiceUsageForm({
               }
             });
           }}
-          className="h-8 bg-teal-700 text-xs text-white hover:bg-emerald-600"
+          className="h-8 bg-[#14532D] text-xs text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
         >
           {pending ? "กำลังบันทึก…" : "เพิ่มสูตรฉบับร่าง"}
         </Button>
-        <table className="w-full text-left">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[460px] text-left">
           <thead className="border-b text-slate-500">
             <tr>
               <th className="py-1.5 font-medium">บริการ</th>
@@ -212,6 +213,7 @@ export function ServiceUsageForm({
             )}
           </tbody>
         </table>
+        </div>
       </CardContent>
     </Card>
   );

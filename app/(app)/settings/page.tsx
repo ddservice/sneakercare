@@ -1,16 +1,13 @@
-import Link from "next/link";
 import { text } from "@/lib/db-rows";
 import { requireProfile, requireAdmin, requireModuleView } from "@/lib/auth";
-import { canView } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  Users,
-  ShieldCheck,
   Send,
-  PackagePlus,
   Key,
   DatabaseBackup,
+  ChevronDown,
+  SlidersHorizontal,
 } from "lucide-react";
 import { TelegramTokenForm } from "../admin/settings/telegram-token-form";
 import { BranchChatIdForm } from "../admin/settings/branch-chat-id-form";
@@ -29,9 +26,6 @@ export default async function SettingsPage() {
   const profile = await requireProfile();
   requireAdmin(profile);
   requireModuleView(profile, "settings");
-  const canViewUsers = canView(profile.role, "users", profile.module_permissions);
-  const canViewAudit = canView(profile.role, "audit", profile.module_permissions);
-  const canViewItems = canView(profile.role, "items", profile.module_permissions);
 
   const supabase = await createClient();
   const [{ data: statusRows }, { data: branches }, shopProfile, backupNotifyEnabled, managed, usageConfig, usageCatalog] = await Promise.all([
@@ -50,98 +44,44 @@ export default async function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="ตั้งค่า"
-        description="ข้อมูลร้าน หัวบิล เลขผู้เสียภาษี สาขา ผู้ใช้ และการแจ้งเตือน"
+        description="ข้อมูลร้าน โลโก้ เลขผู้เสียภาษี PromptPay สาขา และการแจ้งเตือนระบบ"
       />
       <SettingsNav role={profile.role} permissions={profile.module_permissions} />
 
-      {/* ── Shop Branding & Tax Profile Form ── */}
+      {/* ── Core Settings: Shop Branding, Tax & PromptPay ── */}
       <ShopProfileForm initialProfile={shopProfile} />
 
-      <ServiceUsageForm initialConfig={usageConfig} services={usageCatalog.services} items={usageCatalog.items} />
-
+      {/* ── Branches & Tenants ── */}
       <BranchManager
         branches={managed.branches}
         tenants={managed.tenants}
         isSuperAdmin={profile.role === "super_admin"}
       />
 
-      {/* ── Quick Admin Links ── */}
-      {(canViewUsers || canViewAudit || canViewItems) && (
-      <div className="grid gap-4 sm:grid-cols-3">
-        {canViewUsers && (
-        <Link href="/admin/users" className="group">
-          <Card className="border-slate-200 p-5 transition-all hover:border-teal-400 hover:shadow-sm dark:border-slate-800">
-            <div className="flex items-center gap-3.5">
-              <div className="rounded-xl bg-teal-50 p-3 text-teal-600 group-hover:bg-teal-600 group-hover:text-white transition-all dark:bg-teal-950 dark:text-teal-400">
-                <Users className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-teal-600">
-                  จัดการผู้ใช้ & สิทธิ์
-                </div>
-                <div className="text-xs text-slate-500">เชิญพนักงาน กำหนดสิทธิ์ และสาขา</div>
-              </div>
-            </div>
-          </Card>
-        </Link>
-        )}
-
-        {canViewAudit && (
-        <Link href="/admin/audit" className="group">
-          <Card className="border-slate-200 p-5 transition-all hover:border-teal-400 hover:shadow-sm dark:border-slate-800">
-            <div className="flex items-center gap-3.5">
-              <div className="rounded-xl bg-teal-50 p-3 text-teal-600 group-hover:bg-teal-600 group-hover:text-white transition-all dark:bg-teal-950 dark:text-teal-400">
-                <ShieldCheck className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-teal-600">
-                  Audit Log ตรวจสอบ
-                </div>
-                <div className="text-xs text-slate-500">ประวัติความปลอดภัยที่ลบ/แก้ไม่ได้</div>
-              </div>
-            </div>
-          </Card>
-        </Link>
-        )}
-
-        {canViewItems && (
-        <Link href="/admin/items" className="group">
-          <Card className="border-slate-200 p-5 transition-all hover:border-teal-400 hover:shadow-sm dark:border-slate-800">
-            <div className="flex items-center gap-3.5">
-              <div className="rounded-xl bg-teal-50 p-3 text-teal-600 group-hover:bg-teal-600 group-hover:text-white transition-all dark:bg-teal-950 dark:text-teal-400">
-                <PackagePlus className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-teal-600">
-                  แคตตาล็อกสินค้ากลาง
-                </div>
-                <div className="text-xs text-slate-500">เพิ่ม/แก้ไขรายการสินค้าและน้ำยา</div>
-              </div>
-            </div>
-          </Card>
-        </Link>
-        )}
-      </div>
-      )}
-
-      <div className="grid gap-8 lg:grid-cols-12">
-        {/* Telegram Low-Stock Notification (7 cols) */}
-        <div className="lg:col-span-7 space-y-6">
-          <Card className="border-slate-200 shadow-xs dark:border-slate-800">
-            <CardHeader className="border-b border-slate-100 dark:border-slate-800 pb-4">
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <Send className="h-4 w-4 text-teal-600" />
-                การแจ้งเตือนสต๊อกต่ำ — Telegram Bot
+      {/* ── Notifications & Backups (Collapsible Disclosure) ── */}
+      <details className="group rounded-xl border border-border bg-card">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-semibold text-foreground select-none hover:bg-muted/40">
+          <span className="flex items-center gap-2.5">
+            <Send className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+            <span>การแจ้งเตือน Telegram และสำรองข้อมูลอัตโนมัติ</span>
+          </span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="grid gap-6 border-t border-border p-5 lg:grid-cols-2">
+          <Card className="border-border shadow-none">
+            <CardHeader className="border-b border-border pb-3">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <Send className="h-4 w-4 text-muted-foreground" />
+                แจ้งเตือนสต๊อกต่ำ — Telegram Bot
               </CardTitle>
-              <CardDescription>
-                ระบบจะส่งข้อความเข้ากลุ่มพนักงานอัตโนมัติเมื่อสินค้ามีจำนวนต่ำกว่าเกณฑ์
+              <CardDescription className="text-xs">
+                ส่งข้อความเข้ากลุ่มสาขาอัตโนมัติเมื่อสินค้าที่เปิดแจ้งเตือนต่ำกว่าขั้นต่ำ
               </CardDescription>
             </CardHeader>
-            <CardContent className="p-6 space-y-6">
+            <CardContent className="space-y-5 p-4">
               <TelegramTokenForm status={status} />
-
-              <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              <div className="space-y-3 border-t border-border pt-4">
+                <div className="text-xs font-semibold text-muted-foreground">
                   Chat ID ของกลุ่ม Telegram ต่อสาขา
                 </div>
                 {(branches ?? []).map((branch) => (
@@ -153,46 +93,60 @@ export default async function SettingsPage() {
                   />
                 ))}
                 {(!branches || branches.length === 0) && (
-                  <p className="text-sm text-slate-400">ยังไม่มีสาขาในระบบ</p>
+                  <p className="text-xs text-muted-foreground">ยังไม่มีสาขาในระบบ</p>
                 )}
               </div>
             </CardContent>
           </Card>
 
-          {/* แจ้งเตือนสำรองข้อมูลกลางดึก — คนละเรื่องกับแจ้งเตือนสต๊อกต่ำด้านบน */}
-          <Card className="border-slate-200 shadow-xs dark:border-slate-800">
-            <CardHeader className="border-b border-slate-100 dark:border-slate-800 pb-4">
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <DatabaseBackup className="h-4 w-4 text-teal-600" />
-                การแจ้งเตือนสำรองข้อมูลกลางดึก
+          <Card className="border-border shadow-none">
+            <CardHeader className="border-b border-border pb-3">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <DatabaseBackup className="h-4 w-4 text-muted-foreground" />
+                แจ้งเตือนสำรองข้อมูลกลางดึก
               </CardTitle>
-              <CardDescription>
-                ระบบสำรองฐานข้อมูลอัตโนมัติทุกคืนตี 3 และส่งออก CSV รายเดือนตี 4 —
-                ตั้งได้ว่าจะให้ส่งข้อความตอน “สำเร็จ” เข้ากลุ่มพนักงานหรือไม่
+              <CardDescription className="text-xs">
+                ระบบสำรองฐานข้อมูลอัตโนมัติทุกคืนตี 3 และส่งออก CSV รายเดือนตี 4
               </CardDescription>
             </CardHeader>
-            <CardContent className="p-6">
+            <CardContent className="p-4">
               <BackupNotifyForm initialEnabled={backupNotifyEnabled} />
             </CardContent>
           </Card>
         </div>
+      </details>
 
-        {/* Permission Matrix (5 cols) */}
-        <div className="lg:col-span-5 space-y-6">
-          <Card className="border-slate-200 shadow-xs dark:border-slate-800">
-            <CardHeader className="border-b border-slate-100 dark:border-slate-800 pb-4">
-              <CardTitle className="text-base font-bold flex items-center gap-2">
-                <Key className="h-4 w-4 text-teal-600" />
-                แผนผังสิทธิ์การใช้งาน (RBAC)
+      {/* ── Advanced & Reference (Collapsed by Default) ── */}
+      <details className="group rounded-xl border border-border bg-card">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-semibold text-foreground select-none hover:bg-muted/40">
+          <span className="flex items-center gap-2.5">
+            <SlidersHorizontal className="h-4 w-4 text-muted-foreground" />
+            <span>ตั้งค่าขั้นสูงและแผนผังสิทธิ์ (RBAC / สูตรตัดสต๊อกฉบับร่าง)</span>
+          </span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="space-y-6 border-t border-border p-5">
+          <ServiceUsageForm
+            initialConfig={usageConfig}
+            services={usageCatalog.services}
+            items={usageCatalog.items}
+          />
+          <Card className="border-border shadow-none">
+            <CardHeader className="border-b border-border pb-3">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <Key className="h-4 w-4 text-muted-foreground" />
+                แผนผังสิทธิ์การใช้งานตามบทบาท (RBAC)
               </CardTitle>
-              <CardDescription>สิทธิ์ระดับฐานข้อมูล (PostgreSQL RLS)</CardDescription>
+              <CardDescription className="text-xs">
+                สิทธิ์พื้นฐานระดับฐานข้อมูล (PostgreSQL RLS) — กำหนดสิทธิ์รายเมนูเพิ่มเติมได้ที่แท็บ «ผู้ใช้และสิทธิ์»
+              </CardDescription>
             </CardHeader>
-            <CardContent className="p-4">
+            <CardContent className="overflow-x-auto p-4">
               <PermissionMatrix />
             </CardContent>
           </Card>
         </div>
-      </div>
+      </details>
     </div>
   );
 }

@@ -898,8 +898,8 @@ export function DailyEntryClient({
 
                   {/* Added Extra Lines Table */}
                   {extraLines.length > 0 && (
-                    <div className="rounded-lg border border-amber-200 bg-white overflow-hidden mt-2">
-                      <table className="w-full text-xs">
+                    <div className="mt-2 overflow-x-auto rounded-lg border border-border bg-card">
+                      <table className="w-full min-w-[300px] text-xs">
                         <thead className="bg-amber-100/60 text-amber-900 font-semibold border-b border-amber-200">
                           <tr>
                             <th className="px-2.5 py-1.5 text-left">รายการบริการเสริม</th>
@@ -1395,7 +1395,7 @@ export function DailyEntryClient({
 
               {/* Desktop Records Table (>= sm) */}
               <div className="hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
-                <div className="max-h-[580px] overflow-y-auto">
+                <div className="max-h-[580px] overflow-auto">
                   <table className="w-full text-xs">
                     <thead className="sticky top-0 z-10 border-b border-border bg-muted/80 backdrop-blur-xs font-semibold text-muted-foreground">
                       <tr>

@@ -744,7 +744,8 @@ export function TaxFilingClient({
                   </div>
                 </div>
               )}
-              <table className="w-full text-left">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[420px] text-left">
                 <thead className="border-b text-slate-500">
                   <tr>
                     <th className="py-1.5 font-medium">วันที่</th>
@@ -792,6 +793,7 @@ export function TaxFilingClient({
                   )}
                 </tbody>
               </table>
+              </div>
             </CardContent>
           </Card>
           <Card className="border-slate-200 shadow-sm">
@@ -860,7 +862,8 @@ export function TaxFilingClient({
                   </div>
                 </div>
               )}
-              <table className="w-full text-left">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-left">
                 <thead className="border-b text-slate-500">
                   <tr>
                     <th className="py-1.5 font-medium">สถานะ</th>
@@ -930,6 +933,7 @@ export function TaxFilingClient({
                   )}
                 </tbody>
               </table>
+              </div>
             </CardContent>
           </Card>
           <Card className="border-slate-200 shadow-sm">

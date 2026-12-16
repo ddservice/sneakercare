@@ -1203,23 +1203,23 @@ export function ExpensesClient({
                       else setActiveTab("opex");
                     }
                   }}
-                  className={`rounded-xl border p-3.5 transition-all cursor-pointer ${
+                  className={`cursor-pointer rounded-xl border p-3.5 transition-colors ${
                     isSelected
-                      ? "ring-2 ring-teal-600 shadow-md bg-white border-teal-600"
-                      : `${cat.colorClass.bg} ${cat.colorClass.border} hover:shadow-xs hover:border-slate-400`
+                      ? "border-[#14532D] bg-card ring-1 ring-[#14532D] dark:border-emerald-500 dark:ring-emerald-500"
+                      : "border-border bg-card hover:bg-muted/40"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-lg">{cat.icon}</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${cat.colorClass.bar}`} />
                       <div>
-                        <div className="font-bold text-xs text-slate-900">{cat.shortLabel}</div>
-                        <div className="text-[10px] text-slate-500 font-medium line-clamp-1">
+                        <div className="text-xs font-semibold text-foreground">{cat.shortLabel}</div>
+                        <div className="line-clamp-1 text-[10px] font-medium text-muted-foreground">
                           {cat.count} รายการ
                         </div>
                       </div>
                     </div>
-                    <Badge variant="outline" className={`text-[10px] font-medium shrink-0 ${cat.colorClass.badge}`}>
+                    <Badge variant="outline" className="shrink-0 border-border bg-muted/60 text-[10px] font-medium tabular-nums text-foreground">
                       {cat.percentage}%
                     </Badge>
                   </div>
@@ -1286,11 +1286,14 @@ export function ExpensesClient({
                 if (cat.key === "payroll") setActiveTab("payroll");
                 else if (activeTab === "payroll") setActiveTab("opex");
               }}
-              className={`h-7 text-[11px] font-bold gap-1 ${
-                selectedCategoryFilter === cat.key ? "bg-teal-800 text-white" : "bg-white text-slate-700"
+              className={`h-7 gap-1.5 text-[11px] font-medium ${
+                selectedCategoryFilter === cat.key
+                  ? "bg-[#14532D] text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+                  : "bg-card text-foreground"
               }`}
             >
-              <span>{cat.icon}</span> {cat.shortLabel}
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${selectedCategoryFilter === cat.key ? "bg-white dark:bg-[#0C1610]" : cat.colorClass.bar}`} />
+              {cat.shortLabel}
             </Button>
           ))}
         </div>
@@ -1616,8 +1619,9 @@ export function ExpensesClient({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${catMeta.colorClass.badge}`}>
-                            <span>{catMeta.icon}</span> {catMeta.shortLabel}
+                          <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium ${catMeta.colorClass.badge}`}>
+                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${catMeta.colorClass.bar}`} />
+                            {catMeta.shortLabel}
                           </span>
                           <span className="text-[11px] tabular-nums text-muted-foreground">{item.month}</span>
                         </div>
@@ -1658,7 +1662,7 @@ export function ExpensesClient({
             </div>
 
             {/* Desktop Table View (>= sm) */}
-            <div className="hidden max-h-[500px] overflow-y-auto sm:block">
+            <div className="hidden max-h-[500px] overflow-auto sm:block">
               <table className="w-full text-xs">
                 <thead className="sticky top-0 z-10 border-b border-border bg-muted/80 backdrop-blur-xs font-semibold text-muted-foreground">
                   <tr>
@@ -1680,9 +1684,10 @@ export function ExpensesClient({
                         <td className="px-4 py-2.5 tabular-nums text-muted-foreground">{item.month}</td>
                         <td className="px-3 py-2.5">
                           <span
-                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${catMeta.colorClass.badge}`}
+                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap ${catMeta.colorClass.badge}`}
                           >
-                            <span>{catMeta.icon}</span> {catMeta.shortLabel}
+                            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${catMeta.colorClass.bar}`} />
+                            {catMeta.shortLabel}
                           </span>
                         </td>
                         <td className="px-3 py-2.5 font-semibold text-foreground">
@@ -1883,7 +1888,7 @@ export function ExpensesClient({
                   >
                     {CATEGORY_LIST.filter((c) => c.key !== "payroll").map((c) => (
                       <option key={c.key} value={c.key}>
-                        {c.icon} {c.label}
+                        {c.label}
                       </option>
                     ))}
                   </select>
@@ -1892,7 +1897,7 @@ export function ExpensesClient({
 
               {/* Predefined Presets Chips */}
               <div className="space-y-1">
-                <Label className="text-[11px] font-bold text-slate-500">⚡ เลือกรายการด่วน:</Label>
+                <Label className="text-[11px] font-semibold text-muted-foreground">รายการด่วน (แตะเพื่อกรอกชื่อ):</Label>
                 <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto p-1 bg-slate-50 rounded-lg border border-slate-200">
                   {EXPENSE_CATEGORIES[expCategory]?.presets.map((preset) => (
                     <button

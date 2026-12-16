@@ -126,7 +126,7 @@ export function CustomersClient({ customers }: { customers: CustomerDirectoryEnt
       <PosNav />
 
       {/* Unified 3-column POS Summary Strip */}
-      <div className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-xl border border-border bg-card">
+      <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         <div className="p-3.5 sm:p-4">
           <p className="text-[11px] font-medium text-muted-foreground">ลูกค้าทั้งหมด</p>
           <p className="mt-1 text-lg font-bold tabular-nums text-foreground sm:text-xl">
