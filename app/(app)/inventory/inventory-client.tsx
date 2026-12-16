@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, useMemo } from "react";
+import { Fragment, useRef, useState, useTransition, useMemo } from "react";
 import {
   updateInventoryItem,
   createInventoryItem,
@@ -25,16 +25,21 @@ import {
   Bell,
   BellOff,
   ArrowUpFromLine,
+  ArrowDownToLine,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpDown,
   Layers,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   ImagePlus,
   Loader2,
 } from "lucide-react";
 import Link from "next/link";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { InventoryShell } from "@/components/inventory-shell";
-import { skuPrefixFor, suggestNextSku } from "@/lib/inventory-sku";
+import { isDepositCategory, skuPrefixFor, suggestNextSku } from "@/lib/inventory-sku";
 import type { ModulePermissionMap, Role } from "@/lib/permissions";
 
 export type InventoryRow = {
@@ -64,9 +69,31 @@ const SUGGESTED_CATEGORIES = [
   "อุปกรณ์ซักและถนอม",
   "ครุภัณฑ์/เครื่องใช้ไฟฟ้า",
   "งานตกแต่ง/ก่อสร้างร้าน",
+  "เงินมัดจำ/ประกันสถานที่",
   "บรรจุภัณฑ์",
   "ทั่วไป",
 ];
+
+type SortKey = "sku" | "name" | "category" | "qty" | "min" | "unit_cost" | "total_value" | "status";
+type SortDir = "asc" | "desc";
+type GroupMode = "none" | "category" | "status";
+
+function itemStatusRank(item: InventoryRow): number {
+  if (item.min_stock_level <= 0) return 3; // ไม่ต้องเติม
+  if (item.is_low_stock && !item.alert_muted) return 0; // ใกล้หมด (ต้องเติม)
+  if (item.is_low_stock && item.alert_muted) return 1; // ใกล้หมด (ปิดแจ้งเตือน)
+  return 2; // ปกติ
+}
+
+function itemStatusGroup(item: InventoryRow): { key: string; label: string; dot: string; order: number } {
+  if (item.min_stock_level <= 0) {
+    return { key: "no_min", label: "ไม่ต้องเติม (ไม่มีขั้นต่ำ)", dot: "bg-stone-400 dark:bg-stone-500", order: 2 };
+  }
+  if (item.is_low_stock) {
+    return { key: "low", label: "ใกล้หมด / ต้องสั่งเพิ่ม", dot: "bg-rose-600 dark:bg-rose-400", order: 0 };
+  }
+  return { key: "ok", label: "สต๊อกปกติ", dot: "bg-emerald-600 dark:bg-emerald-400", order: 1 };
+}
 
 function formatMoney(n: number) {
   return n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -149,6 +176,13 @@ function getCategoryTone(category: string, itemType?: string): CategoryTone {
       pill: "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
     };
   }
+  if (isDepositCategory(c)) {
+    return {
+      dot: "bg-indigo-600 dark:bg-indigo-400",
+      bar: "border-l-[3px] border-l-indigo-600 dark:border-l-indigo-500",
+      pill: "bg-indigo-50 text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300",
+    };
+  }
   if (c.includes("ตกแต่ง") || c.includes("ก่อสร้าง") || c.includes("เฟอร์นิเจอร์")) {
     return {
       dot: "bg-violet-600 dark:bg-violet-400",
@@ -186,12 +220,17 @@ export function InventoryClient({
   const [items, setItems] = useState<InventoryRow[]>(initialItems);
   const [isPending, startTransition] = useTransition();
 
-  // Search & Filter State
+  // Search, Filter, Sort & Group State
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "consumable" | "inventory">("all");
   const [conditionFilter, setConditionFilter] = useState<"all" | "new" | "used">("all");
   const [filterLowStockOnly, setFilterLowStockOnly] = useState(false);
+  const [filterOutOfStockOnly, setFilterOutOfStockOnly] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>("sku");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
+  const [groupMode, setGroupMode] = useState<GroupMode>("none");
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [showCategorySummary, setShowCategorySummary] = useState(false);
   const [previewItem, setPreviewItem] = useState<InventoryRow | null>(null);
   const [uploadingThumb, setUploadingThumb] = useState(false);
@@ -326,17 +365,145 @@ export function InventoryClient({
       const matchType = typeFilter === "all" || item.item_type === typeFilter;
       const itemCond = item.item_condition === "used" ? "used" : "new";
       const matchCond = conditionFilter === "all" || itemCond === conditionFilter;
-      const matchLow = !filterLowStockOnly || item.is_low_stock;
-      return matchSearch && matchCat && matchType && matchCond && matchLow;
+      const matchLow = !filterLowStockOnly || (item.is_low_stock && !item.alert_muted);
+      const matchOut = !filterOutOfStockOnly || item.current_qty <= 0;
+      return matchSearch && matchCat && matchType && matchCond && matchLow && matchOut;
     });
-  }, [items, searchTerm, categoryFilter, typeFilter, conditionFilter, filterLowStockOnly]);
+  }, [items, searchTerm, categoryFilter, typeFilter, conditionFilter, filterLowStockOnly, filterOutOfStockOnly]);
+
+  const sortedItems = useMemo(() => {
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...filteredItems].sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case "sku":
+          cmp = (a.sku || "ZZZ").localeCompare(b.sku || "ZZZ", "en", { numeric: true, sensitivity: "base" });
+          break;
+        case "name":
+          cmp = a.name.localeCompare(b.name, "th");
+          break;
+        case "category":
+          cmp = (a.category || "ทั่วไป").localeCompare(b.category || "ทั่วไป", "th");
+          break;
+        case "qty":
+          cmp = a.current_qty - b.current_qty;
+          break;
+        case "min":
+          cmp = a.min_stock_level - b.min_stock_level;
+          break;
+        case "unit_cost":
+          cmp = a.avg_unit_cost - b.avg_unit_cost;
+          break;
+        case "total_value":
+          cmp = a.total_value - b.total_value;
+          break;
+        case "status":
+          cmp = itemStatusRank(a) - itemStatusRank(b);
+          break;
+      }
+      if (cmp !== 0) return cmp * dir;
+      const skuTie = (a.sku || "ZZZ").localeCompare(b.sku || "ZZZ", "en", { numeric: true, sensitivity: "base" });
+      if (skuTie !== 0) return skuTie;
+      return a.name.localeCompare(b.name, "th");
+    });
+  }, [filteredItems, sortKey, sortDir]);
+
+  const groupedSections = useMemo(() => {
+    if (groupMode === "none") return null;
+    const map = new Map<
+      string,
+      {
+        key: string;
+        label: string;
+        dot: string;
+        order: number;
+        items: InventoryRow[];
+        totalUnits: number;
+        totalValue: number;
+      }
+    >();
+
+    for (const item of sortedItems) {
+      if (groupMode === "category") {
+        const cat = item.category || "ทั่วไป";
+        const tone = getCategoryTone(cat, item.item_type);
+        const cur = map.get(cat) ?? {
+          key: cat,
+          label: cat,
+          dot: tone.dot,
+          order: 0,
+          items: [],
+          totalUnits: 0,
+          totalValue: 0,
+        };
+        cur.items.push(item);
+        cur.totalUnits += item.current_qty || 0;
+        cur.totalValue += item.total_value || 0;
+        map.set(cat, cur);
+      } else {
+        const st = itemStatusGroup(item);
+        const cur = map.get(st.key) ?? {
+          key: st.key,
+          label: st.label,
+          dot: st.dot,
+          order: st.order,
+          items: [],
+          totalUnits: 0,
+          totalValue: 0,
+        };
+        cur.items.push(item);
+        cur.totalUnits += item.current_qty || 0;
+        cur.totalValue += item.total_value || 0;
+        map.set(st.key, cur);
+      }
+    }
+
+    const list = Array.from(map.values());
+    if (groupMode === "status") {
+      return list.sort((a, b) => a.order - b.order);
+    }
+    return list.sort((a, b) =>
+      isCostVisible
+        ? b.totalValue - a.totalValue || b.items.length - a.items.length
+        : b.items.length - a.items.length || a.label.localeCompare(b.label, "th")
+    );
+  }, [sortedItems, groupMode, isCostVisible]);
+
+  function handleSort(col: SortKey) {
+    if (sortKey === col) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(col);
+      setSortDir(col === "total_value" || col === "unit_cost" ? "desc" : "asc");
+    }
+  }
+
+  function toggleGroupCollapsed(key: string) {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  function toggleAllGroups() {
+    if (!groupedSections) return;
+    if (collapsedGroups.size >= groupedSections.length) {
+      setCollapsedGroups(new Set());
+    } else {
+      setCollapsedGroups(new Set(groupedSections.map((g) => g.key)));
+    }
+  }
 
   // Summary Metrics
   const lowStockCount = items.filter((i) => i.is_low_stock && !i.alert_muted).length;
+  const outOfStockCount = items.filter((i) => i.current_qty <= 0).length;
   const usedCount = items.filter((i) => i.item_condition === "used").length;
   const totalUnits = items.reduce((acc, row) => acc + (row.current_qty || 0), 0);
   const totalValuation = items.reduce((acc, row) => acc + (row.total_value || 0), 0);
-  const filteredValuation = filteredItems.reduce((acc, row) => acc + (row.total_value || 0), 0);
+  const filteredUnits = sortedItems.reduce((acc, row) => acc + (row.current_qty || 0), 0);
+  const filteredValuation = sortedItems.reduce((acc, row) => acc + (row.total_value || 0), 0);
   const consumableCount = items.filter((i) => i.item_type === "consumable").length;
   const assetCount = items.filter((i) => i.item_type !== "consumable").length;
 
@@ -532,7 +699,8 @@ export function InventoryClient({
   }
 
   function exportToExcel() {
-    const stockSheet = items.map((i, idx) => {
+    const isFiltered = sortedItems.length !== items.length;
+    const stockSheet = sortedItems.map((i, idx) => {
       const row: Record<string, string | number> = {
         ลำดับ: idx + 1,
         รหัสสินค้า: i.sku || "-",
@@ -570,7 +738,328 @@ export function InventoryClient({
     }
 
     downloadJsonWorkbook(`DD-Care_Inventory_${new Date().toISOString().slice(0, 10)}.xlsx`, sheets);
-    toast.success("ดาวน์โหลดไฟล์ Excel คลังสินค้าเรียบร้อย");
+    toast.success(
+      isFiltered
+        ? `ดาวน์โหลดไฟล์ Excel (${sortedItems.length} รายการตามตัวกรอง) เรียบร้อย`
+        : `ดาวน์โหลดไฟล์ Excel (${sortedItems.length} รายการ) เรียบร้อย`
+    );
+  }
+
+  function renderSortHeader(col: SortKey, label: string, align: "left" | "right" | "center" = "left") {
+    const active = sortKey === col;
+    const justify =
+      align === "right" ? "justify-end" : align === "center" ? "justify-center" : "justify-start";
+    return (
+      <button
+        type="button"
+        onClick={() => handleSort(col)}
+        className={`group inline-flex w-full items-center gap-1 whitespace-nowrap font-semibold transition-colors hover:text-foreground ${justify} ${
+          active ? "text-foreground" : "text-muted-foreground"
+        }`}
+      >
+        <span>{label}</span>
+        {active ? (
+          sortDir === "asc" ? (
+            <ArrowUp className="h-3 w-3 shrink-0 text-[#14532D] dark:text-emerald-400" />
+          ) : (
+            <ArrowDown className="h-3 w-3 shrink-0 text-[#14532D] dark:text-emerald-400" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 shrink-0 opacity-35 transition-opacity group-hover:opacity-80" />
+        )}
+      </button>
+    );
+  }
+
+  function renderMobileCard(item: InventoryRow) {
+    const tone = getCategoryTone(item.category, item.item_type);
+    const noMin = item.min_stock_level <= 0;
+    return (
+      <div
+        key={item.id}
+        className={`space-y-2.5 p-4 ${tone.bar} ${
+          item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2.5">
+          <div className="flex min-w-0 items-start gap-2.5">
+            {item.image_url && (
+              <button
+                type="button"
+                onClick={() => setPreviewItem(item)}
+                className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/40"
+                title="ดูรูปขนาดใหญ่"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- thumbnail จาก Supabase Storage */}
+                <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {item.sku && (
+                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
+                    {item.sku}
+                  </span>
+                )}
+                <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${tone.pill}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+                  {item.category || "ทั่วไป"}
+                </span>
+                {item.item_condition === "used" && (
+                  <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
+                    มือสอง
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 text-sm font-semibold leading-snug text-foreground">{item.name}</div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                {itemTypeLabel(item.item_type)} · {noMin ? "ไม่มีขั้นต่ำ" : `ขั้นต่ำ ${formatQty(item.min_stock_level)} ${item.base_unit}`}
+              </div>
+            </div>
+          </div>
+          <div className="shrink-0 text-right">
+            <div
+              className={`text-base font-semibold tabular-nums ${
+                item.is_low_stock && !item.alert_muted
+                  ? "text-rose-600 dark:text-rose-400"
+                  : "text-foreground"
+              }`}
+            >
+              {formatQty(item.current_qty)}{" "}
+              <span className="text-xs font-normal text-muted-foreground">{item.base_unit}</span>
+            </div>
+            <div className="mt-0.5 flex items-center justify-end gap-1">
+              {noMin ? (
+                <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  ไม่ต้องเติม
+                </span>
+              ) : item.is_low_stock ? (
+                <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+                  ใกล้หมด
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-[11px] font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
+                  ปกติ
+                </span>
+              )}
+              {!noMin && item.alert_muted && (
+                <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
+                  <BellOff className="h-3 w-3" />
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {isCostVisible && (
+          <div className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground tabular-nums">
+            <span>
+              เฉลี่ย ฿{formatMoney(item.avg_unit_cost)}/{item.base_unit}
+            </span>
+            <span className="font-semibold text-foreground">รวม ฿{formatMoney(item.total_value)}</span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex items-center gap-1.5">
+            {canEdit && (
+              <Link href={`/stock-in?item=${encodeURIComponent(item.item_id)}`}>
+                <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-xs">
+                  <ArrowDownToLine className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" /> รับเข้า
+                </Button>
+              </Link>
+            )}
+            <Link href="/stock-out">
+              <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-xs">
+                <ArrowUpFromLine className="h-3.5 w-3.5" /> เบิกใช้
+              </Button>
+            </Link>
+          </div>
+          {canEdit && (
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => handleToggleMute(item)}
+                className={`h-9 w-9 p-0 ${item.alert_muted ? "text-amber-600" : "text-muted-foreground"}`}
+                title={item.alert_muted ? "เปิดแจ้งเตือน" : "ปิดแจ้งเตือน"}
+              >
+                {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleOpenEdit(item)}
+                className="h-9 gap-1 px-3 text-xs"
+              >
+                <Edit2 className="h-3.5 w-3.5" /> แก้ไข
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => handleDeleteItem(item)}
+                className="h-9 w-9 p-0 text-muted-foreground hover:text-rose-600"
+                title="ลบรายการ"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  function renderDesktopRow(item: InventoryRow) {
+    const tone = getCategoryTone(item.category, item.item_type);
+    const noMin = item.min_stock_level <= 0;
+    return (
+      <tr
+        key={item.id}
+        className={`transition-colors hover:bg-muted/40 ${
+          item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
+        }`}
+      >
+        <td className={`py-2.5 pr-4 pl-3.5 ${tone.bar}`}>
+          <div className="flex items-start gap-2.5">
+            {item.image_url && (
+              <button
+                type="button"
+                onClick={() => setPreviewItem(item)}
+                className="h-9 w-9 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/40 transition-opacity hover:opacity-85"
+                title="คลิกดูรูปขนาดใหญ่"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element -- thumbnail จาก Supabase Storage */}
+                <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
+              </button>
+            )}
+            {item.sku && (
+              <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
+                {item.sku}
+              </span>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium text-foreground">{item.name}</span>
+                {item.item_condition === "used" && (
+                  <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
+                    มือสอง
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                หน่วย: {item.base_unit} · {itemTypeLabel(item.item_type)}
+              </div>
+            </div>
+          </div>
+        </td>
+        <td className="px-3 py-2.5 whitespace-nowrap">
+          <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ${tone.pill}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+            {item.category || "ทั่วไป"}
+          </span>
+        </td>
+        <td
+          className={`px-3 py-2.5 text-right whitespace-nowrap tabular-nums ${
+            item.is_low_stock && !item.alert_muted
+              ? "font-semibold text-rose-600 dark:text-rose-400"
+              : "text-foreground"
+          }`}
+        >
+          {formatQty(item.current_qty)}
+        </td>
+        <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums text-muted-foreground">
+          {noMin ? "—" : formatQty(item.min_stock_level)}
+        </td>
+        {isCostVisible && (
+          <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums text-muted-foreground">
+            {formatMoney(item.avg_unit_cost)}
+          </td>
+        )}
+        {isCostVisible && (
+          <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums font-medium text-foreground">
+            {formatMoney(item.total_value)}
+          </td>
+        )}
+        <td className="px-3 py-2.5 text-center whitespace-nowrap">
+          {noMin ? (
+            <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              ไม่ต้องเติม
+            </span>
+          ) : item.is_low_stock ? (
+            <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
+              ใกล้หมด
+            </span>
+          ) : (
+            <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-xs font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
+              ปกติ
+            </span>
+          )}
+          {!noMin && item.alert_muted && (
+            <span className="mt-0.5 flex items-center justify-center gap-0.5 text-[10px] text-muted-foreground">
+              <BellOff className="h-3 w-3" /> ปิดแจ้ง
+            </span>
+          )}
+        </td>
+        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+          <div className="inline-flex items-center gap-0.5">
+            {canEdit && (
+              <Link
+                href={`/stock-in?item=${encodeURIComponent(item.item_id)}`}
+                title="รับสินค้านี้เข้าคลัง"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#14532D] transition-colors hover:bg-[#EEF5F0] dark:text-emerald-400 dark:hover:bg-emerald-950/50"
+              >
+                <ArrowDownToLine className="h-4 w-4" />
+              </Link>
+            )}
+            {canEdit && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => handleToggleMute(item)}
+                className={`h-8 w-8 p-0 ${
+                  item.alert_muted ? "text-amber-600 hover:bg-amber-50" : "text-muted-foreground"
+                }`}
+                title={
+                  item.alert_muted
+                    ? "เปิดแจ้งเตือนสต๊อกต่ำอีกครั้ง"
+                    : "ปิดแจ้งเตือนสต๊อกต่ำ (เช่น ครุภัณฑ์/ตกแต่ง หรือของที่สั่งทีละน้อย)"
+                }
+              >
+                {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+              </Button>
+            )}
+            {canEdit && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => handleOpenEdit(item)}
+                className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <Edit2 className="h-3.5 w-3.5" /> แก้ไข
+              </Button>
+            )}
+            {canEdit && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => handleDeleteItem(item)}
+                className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
+                title="ลบรายการ"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+        </td>
+      </tr>
+    );
   }
 
   return (
@@ -817,6 +1306,18 @@ export function InventoryClient({
               มือสอง ({usedCount})
             </Button>
           )}
+          {outOfStockCount > 0 && (
+            <Button
+              type="button"
+              variant={filterOutOfStockOnly ? "default" : "outline"}
+              onClick={() => setFilterOutOfStockOnly((v) => !v)}
+              className={`h-9 text-[13px] ${
+                filterOutOfStockOnly ? "bg-foreground text-background hover:bg-foreground/90" : ""
+              }`}
+            >
+              หมด (0) ({outOfStockCount})
+            </Button>
+          )}
           <Button
             type="button"
             variant={filterLowStockOnly ? "default" : "outline"}
@@ -838,11 +1339,92 @@ export function InventoryClient({
           </Button>
         </div>
 
+        {/* Standard POS Table View Bar: Group By + Sort Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground">จัดกลุ่ม:</span>
+            <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-xs">
+              {(
+                [
+                  { id: "none", label: "รายการปกติ" },
+                  { id: "category", label: "ตามหมวดหมู่" },
+                  { id: "status", label: "ตามสถานะ" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setGroupMode(opt.id);
+                    setCollapsedGroups(new Set());
+                  }}
+                  className={`h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
+                    groupMode === opt.id
+                      ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {groupedSections && groupedSections.length > 1 && (
+              <button
+                type="button"
+                onClick={toggleAllGroups}
+                className="text-[11px] font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              >
+                {collapsedGroups.size >= groupedSections.length ? "กางทุกกลุ่ม" : "พับทุกกลุ่ม"}
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-medium text-muted-foreground">เรียงตาม:</span>
+            <select
+              aria-label="เรียงรายการตาม"
+              value={sortKey}
+              onChange={(e) => {
+                const next = e.target.value as SortKey;
+                setSortKey(next);
+                setSortDir(next === "total_value" || next === "unit_cost" ? "desc" : "asc");
+              }}
+              className="h-7 rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground"
+            >
+              <option value="sku">รหัส SKU</option>
+              <option value="name">ชื่อสินค้า (ก–ฮ)</option>
+              <option value="category">หมวดหมู่</option>
+              <option value="qty">คงเหลือ</option>
+              <option value="min">ขั้นต่ำ</option>
+              {isCostVisible && <option value="unit_cost">ต้นทุน/หน่วย</option>}
+              {isCostVisible && <option value="total_value">มูลค่ารวม</option>}
+              <option value="status">สถานะสต๊อก</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
+              title={sortDir === "asc" ? "กำลังเรียงจากน้อยไปมาก (กดเพื่อสลับ)" : "กำลังเรียงจากมากไปน้อย (กดเพื่อสลับ)"}
+              aria-label="สลับทิศทางการเรียง"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              {sortDir === "asc" ? (
+                <>
+                  <ArrowUp className="h-3 w-3" /> น้อย→มาก
+                </>
+              ) : (
+                <>
+                  <ArrowDown className="h-3 w-3" /> มาก→น้อย
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
         {/* Active Filter Context Bar */}
-        {(filterLowStockOnly || categoryFilter !== "all" || typeFilter !== "all" || conditionFilter !== "all" || searchTerm.trim()) && (
+        {(filterLowStockOnly || filterOutOfStockOnly || categoryFilter !== "all" || typeFilter !== "all" || conditionFilter !== "all" || searchTerm.trim()) && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
             <span className="tabular-nums">
-              แสดง {filteredItems.length} จาก {items.length} รายการ
+              แสดง {sortedItems.length} จาก {items.length} รายการ
               {isCostVisible && (
                 <>
                   {" "}
@@ -855,6 +1437,7 @@ export function InventoryClient({
               type="button"
               onClick={() => {
                 setFilterLowStockOnly(false);
+                setFilterOutOfStockOnly(false);
                 setCategoryFilter("all");
                 setTypeFilter("all");
                 setConditionFilter("all");
@@ -871,141 +1454,62 @@ export function InventoryClient({
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
           {/* Mobile Card View (< sm) */}
           <div className="divide-y divide-border sm:hidden">
-            {filteredItems.map((item) => {
-              const tone = getCategoryTone(item.category, item.item_type);
-              const noMin = item.min_stock_level <= 0;
-              return (
-              <div
-                key={item.id}
-                className={`space-y-2.5 p-4 ${tone.bar} ${
-                  item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex min-w-0 items-start gap-2.5">
-                    {item.image_url && (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewItem(item)}
-                        className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/40"
-                        title="ดูรูปขนาดใหญ่"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element -- thumbnail จาก Supabase Storage */}
-                        <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
-                      </button>
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {item.sku && (
-                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
-                            {item.sku}
-                          </span>
-                        )}
-                        <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${tone.pill}`}>
-                          <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-                          {item.category || "ทั่วไป"}
-                        </span>
-                        {item.item_condition === "used" && (
-                          <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
-                            มือสอง
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-1 text-sm font-semibold leading-snug text-foreground">{item.name}</div>
-                      <div className="mt-0.5 text-xs text-muted-foreground">
-                        {itemTypeLabel(item.item_type)} · {noMin ? "ไม่มีขั้นต่ำ" : `ขั้นต่ำ ${formatQty(item.min_stock_level)} ${item.base_unit}`}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <div
-                      className={`text-base font-semibold tabular-nums ${
-                        item.is_low_stock && !item.alert_muted
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-foreground"
-                      }`}
+            {groupedSections ? (
+              groupedSections.map((group) => {
+                const isCollapsed = collapsedGroups.has(group.key);
+                return (
+                  <div key={group.key}>
+                    <button
+                      type="button"
+                      onClick={() => toggleGroupCollapsed(group.key)}
+                      className="flex w-full items-center justify-between gap-2 bg-muted/55 px-3.5 py-2.5 text-left"
                     >
-                      {formatQty(item.current_qty)}{" "}
-                      <span className="text-xs font-normal text-muted-foreground">{item.base_unit}</span>
-                    </div>
-                    <div className="mt-0.5 flex items-center justify-end gap-1">
-                      {noMin ? (
-                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                          ไม่ต้องเติม
+                      <span className="flex min-w-0 items-center gap-2">
+                        {isCollapsed ? (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        )}
+                        <span className={`h-2 w-2 shrink-0 rounded-full ${group.dot}`} />
+                        <span className="truncate text-xs font-semibold text-foreground">{group.label}</span>
+                        <span className="rounded-full bg-background px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                          {group.items.length}
                         </span>
-                      ) : item.is_low_stock ? (
-                        <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                          ใกล้หมด
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-[11px] font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
-                          ปกติ
-                        </span>
-                      )}
-                      {!noMin && item.alert_muted && (
-                        <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
-                          <BellOff className="h-3 w-3" />
-                        </span>
-                      )}
-                    </div>
+                      </span>
+                      <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
+                        {isCostVisible
+                          ? `฿${formatMoney(group.totalValue)}`
+                          : `${formatQty(group.totalUnits)} หน่วย`}
+                      </span>
+                    </button>
+                    {!isCollapsed && (
+                      <div className="divide-y divide-border">
+                        {group.items.map((item) => renderMobileCard(item))}
+                      </div>
+                    )}
                   </div>
-                </div>
+                );
+              })
+            ) : (
+              sortedItems.map((item) => renderMobileCard(item))
+            )}
 
-                {isCostVisible && (
-                  <div className="flex items-center justify-between rounded-lg bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground tabular-nums">
-                    <span>
-                      เฉลี่ย ฿{formatMoney(item.avg_unit_cost)}/{item.base_unit}
-                    </span>
-                    <span className="font-semibold text-foreground">รวม ฿{formatMoney(item.total_value)}</span>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <Link href="/stock-out">
-                    <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-xs">
-                      <ArrowUpFromLine className="h-3.5 w-3.5" /> เบิกใช้
-                    </Button>
-                  </Link>
-                  {canEdit && (
-                    <div className="flex items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleToggleMute(item)}
-                        className={`h-9 w-9 p-0 ${item.alert_muted ? "text-amber-600" : "text-muted-foreground"}`}
-                        title={item.alert_muted ? "เปิดแจ้งเตือน" : "ปิดแจ้งเตือน"}
-                      >
-                        {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleOpenEdit(item)}
-                        className="h-9 gap-1 px-3 text-xs"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" /> แก้ไข
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleDeleteItem(item)}
-                        className="h-9 w-9 p-0 text-muted-foreground hover:text-rose-600"
-                        title="ลบรายการ"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              </div>
-              );
-            })}
-            {filteredItems.length === 0 && (
+            {sortedItems.length === 0 && (
               <div className="px-4 py-12 text-center text-sm text-muted-foreground">
                 ไม่พบรายการที่ตรงกับคำค้นหา
+              </div>
+            )}
+
+            {sortedItems.length > 0 && (
+              <div className="flex items-center justify-between bg-muted/50 px-4 py-2.5 text-xs tabular-nums">
+                <span className="font-semibold text-foreground">
+                  รวม {sortedItems.length} รายการ ({formatQty(filteredUnits)} หน่วย)
+                </span>
+                {isCostVisible && (
+                  <span className="font-bold text-[#14532D] dark:text-emerald-400">
+                    ฿{formatMoney(filteredValuation)}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -1013,160 +1517,87 @@ export function InventoryClient({
           {/* Desktop Table View (>= sm) */}
           <div className="hidden overflow-x-auto sm:block">
             <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
-                  <th className="px-4 py-3 font-semibold">รหัส / สินค้า</th>
-                  <th className="px-3 py-3 font-semibold">หมวดหมู่</th>
-                  <th className="px-3 py-3 text-right font-semibold">คงเหลือ</th>
-                  <th className="px-3 py-3 text-right font-semibold">ขั้นต่ำ</th>
-                  {isCostVisible && <th className="px-3 py-3 text-right font-semibold">ต้นทุนเฉลี่ย/หน่วย</th>}
-                  {isCostVisible && <th className="px-3 py-3 text-right font-semibold">มูลค่ารวม</th>}
-                  <th className="px-3 py-3 text-center font-semibold">สถานะ</th>
-                  <th className="px-4 py-3 text-right font-semibold"> </th>
+              <thead className="sticky top-0 z-10 border-b border-border bg-muted/85 backdrop-blur-xs">
+                <tr className="text-left text-[11px] font-semibold tracking-wide text-muted-foreground">
+                  <th className="min-w-[260px] px-4 py-3 whitespace-nowrap">
+                    <div className="flex items-center gap-3">
+                      {renderSortHeader("sku", "รหัส", "left")}
+                      <span className="text-border">/</span>
+                      {renderSortHeader("name", "ชื่อสินค้า", "left")}
+                    </div>
+                  </th>
+                  <th className="w-[175px] px-3 py-3 whitespace-nowrap">
+                    {renderSortHeader("category", "หมวดหมู่", "left")}
+                  </th>
+                  <th className="w-[96px] px-3 py-3 text-right whitespace-nowrap">
+                    {renderSortHeader("qty", "คงเหลือ", "right")}
+                  </th>
+                  <th className="w-[84px] px-3 py-3 text-right whitespace-nowrap">
+                    {renderSortHeader("min", "ขั้นต่ำ", "right")}
+                  </th>
+                  {isCostVisible && (
+                    <th className="w-[116px] px-3 py-3 text-right whitespace-nowrap">
+                      {renderSortHeader("unit_cost", "ต้นทุน/หน่วย", "right")}
+                    </th>
+                  )}
+                  {isCostVisible && (
+                    <th className="w-[124px] px-3 py-3 text-right whitespace-nowrap">
+                      {renderSortHeader("total_value", "มูลค่ารวม", "right")}
+                    </th>
+                  )}
+                  <th className="w-[104px] px-3 py-3 text-center whitespace-nowrap">
+                    {renderSortHeader("status", "สถานะ", "center")}
+                  </th>
+                  <th className="w-[144px] px-4 py-3 text-right whitespace-nowrap font-semibold">
+                    จัดการ
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredItems.map((item) => {
-                  const tone = getCategoryTone(item.category, item.item_type);
-                  const noMin = item.min_stock_level <= 0;
-                  return (
-                  <tr
-                    key={item.id}
-                    className={`transition-colors hover:bg-muted/40 ${
-                      item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
-                    }`}
-                  >
-                    <td className={`py-3 pr-4 pl-3.5 ${tone.bar}`}>
-                      <div className="flex items-start gap-2.5">
-                        {item.image_url && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewItem(item)}
-                            className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/40 transition-opacity hover:opacity-85"
-                            title="คลิกดูรูปขนาดใหญ่"
+                {groupedSections
+                  ? groupedSections.map((group) => {
+                      const isCollapsed = collapsedGroups.has(group.key);
+                      return (
+                        <Fragment key={group.key}>
+                          <tr
+                            onClick={() => toggleGroupCollapsed(group.key)}
+                            className="cursor-pointer bg-muted/50 transition-colors hover:bg-muted/75"
                           >
-                            {/* eslint-disable-next-line @next/next/no-img-element -- thumbnail จาก Supabase Storage */}
-                            <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
-                          </button>
-                        )}
-                        {item.sku && (
-                          <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
-                            {item.sku}
-                          </span>
-                        )}
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-medium text-foreground">{item.name}</span>
-                            {item.item_condition === "used" && (
-                              <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
-                                มือสอง
-                              </span>
+                            <td colSpan={2} className="px-4 py-2.5">
+                              <div className="flex items-center gap-2">
+                                {isCollapsed ? (
+                                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+                                )}
+                                <span className={`h-2 w-2 rounded-full ${group.dot}`} />
+                                <span className="text-xs font-semibold text-foreground">{group.label}</span>
+                                <span className="rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+                                  {group.items.length} รายการ
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5 text-right whitespace-nowrap text-xs font-semibold tabular-nums text-foreground">
+                              {formatQty(group.totalUnits)}
+                            </td>
+                            <td className="px-3 py-2.5 text-right text-xs text-muted-foreground">—</td>
+                            {isCostVisible && <td className="px-3 py-2.5" />}
+                            {isCostVisible && (
+                              <td className="px-3 py-2.5 text-right whitespace-nowrap text-xs font-semibold tabular-nums text-[#14532D] dark:text-emerald-400">
+                                ฿{formatMoney(group.totalValue)}
+                              </td>
                             )}
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            หน่วย: {item.base_unit} · {itemTypeLabel(item.item_type)}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-3 py-3 whitespace-nowrap">
-                      <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ${tone.pill}`}>
-                        <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-                        {item.category || "ทั่วไป"}
-                      </span>
-                    </td>
-                    <td
-                      className={`px-3 py-3 text-right tabular-nums ${
-                        item.is_low_stock && !item.alert_muted
-                          ? "font-semibold text-rose-600 dark:text-rose-400"
-                          : "text-foreground"
-                      }`}
-                    >
-                      {formatQty(item.current_qty)}
-                    </td>
-                    <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
-                      {noMin ? "—" : formatQty(item.min_stock_level)}
-                    </td>
-                    {isCostVisible && (
-                      <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
-                        {formatMoney(item.avg_unit_cost)}
-                      </td>
-                    )}
-                    {isCostVisible && (
-                      <td className="px-3 py-3 text-right tabular-nums font-medium text-foreground">
-                        {formatMoney(item.total_value)}
-                      </td>
-                    )}
-                    <td className="px-3 py-3 text-center whitespace-nowrap">
-                      {noMin ? (
-                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                          ไม่ต้องเติม
-                        </span>
-                      ) : item.is_low_stock ? (
-                        <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                          ใกล้หมด
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center rounded-full bg-[#EEF5F0] px-2 py-0.5 text-xs font-medium text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300">
-                          ปกติ
-                        </span>
-                      )}
-                      {!noMin && item.alert_muted && (
-                        <span className="mt-1 flex items-center justify-center gap-0.5 text-[11px] text-muted-foreground">
-                          <BellOff className="h-3 w-3" /> ปิดแจ้ง
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        {canEdit && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleToggleMute(item)}
-                            className={`h-8 w-8 p-0 ${
-                              item.alert_muted ? "text-amber-600 hover:bg-amber-50" : "text-muted-foreground"
-                            }`}
-                            title={
-                              item.alert_muted
-                                ? "เปิดแจ้งเตือนสต๊อกต่ำอีกครั้ง"
-                                : "ปิดแจ้งเตือนสต๊อกต่ำ (เช่น ครุภัณฑ์/ตกแต่ง หรือของที่สั่งทีละน้อย)"
-                            }
-                          >
-                            {item.alert_muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                          </Button>
-                        )}
-                        {canEdit && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleOpenEdit(item)}
-                            className="h-8 gap-1 px-2 text-muted-foreground hover:text-foreground"
-                          >
-                            <Edit2 className="h-3.5 w-3.5" /> แก้ไข
-                          </Button>
-                        )}
-                        {canEdit && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleDeleteItem(item)}
-                            className="h-8 w-8 p-0 text-muted-foreground hover:text-rose-600"
-                            title="ลบรายการ"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                  );
-                })}
+                            <td colSpan={2} className="px-4 py-2.5 text-right text-[11px] text-muted-foreground">
+                              {isCollapsed ? "คลิกเพื่อกาง" : "คลิกเพื่อพับ"}
+                            </td>
+                          </tr>
+                          {!isCollapsed && group.items.map((item) => renderDesktopRow(item))}
+                        </Fragment>
+                      );
+                    })
+                  : sortedItems.map((item) => renderDesktopRow(item))}
 
-                {filteredItems.length === 0 && (
+                {sortedItems.length === 0 && (
                   <tr>
                     <td colSpan={isCostVisible ? 8 : 6} className="px-4 py-12 text-center text-muted-foreground">
                       ไม่พบรายการที่ตรงกับคำค้นหา
@@ -1174,6 +1605,28 @@ export function InventoryClient({
                   </tr>
                 )}
               </tbody>
+              {sortedItems.length > 0 && (
+                <tfoot className="border-t-2 border-border bg-muted/55 text-xs font-semibold">
+                  <tr>
+                    <td colSpan={2} className="px-4 py-3 text-foreground">
+                      รวมตามที่แสดง ({sortedItems.length.toLocaleString("th-TH")} รายการ)
+                    </td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums text-foreground">
+                      {formatQty(filteredUnits)}
+                    </td>
+                    <td className="px-3 py-3 text-right text-muted-foreground">—</td>
+                    {isCostVisible && <td className="px-3 py-3 text-right text-muted-foreground">—</td>}
+                    {isCostVisible && (
+                      <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums text-sm font-bold text-[#14532D] dark:text-emerald-400">
+                        ฿{formatMoney(filteredValuation)}
+                      </td>
+                    )}
+                    <td colSpan={2} className="px-4 py-3 text-right text-[11px] font-normal text-muted-foreground">
+                      {isCostVisible ? "มูลค่าสุทธิจากต้นทุนเฉลี่ย" : ""}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </div>
@@ -1732,11 +2185,12 @@ export function InventoryClient({
                       const val = e.target.value;
                       setNewCategory(val);
                       const inferredPrefix = skuPrefixFor(val, newItemType);
-                      const nextType: "consumable" | "inventory" =
-                        inferredPrefix === "EQP" || inferredPrefix === "DEC"
-                          ? "inventory"
-                          : newItemType;
-                      if (inferredPrefix === "EQP" || inferredPrefix === "DEC") {
+                      const isNonStockPrefix =
+                        inferredPrefix === "EQP" || inferredPrefix === "DEC" || inferredPrefix === "DEP";
+                      const nextType: "consumable" | "inventory" = isNonStockPrefix
+                        ? "inventory"
+                        : newItemType;
+                      if (isNonStockPrefix) {
                         setNewItemType("inventory");
                         setNewNoMin(true);
                         setNewMin("0");
@@ -1780,6 +2234,7 @@ export function InventoryClient({
                     { label: "อุปกรณ์ซักและถนอม", type: "consumable", unit: "ชิ้น", noMin: false },
                     { label: "ครุภัณฑ์/เครื่องใช้ไฟฟ้า", type: "inventory", unit: "เครื่อง", noMin: true },
                     { label: "งานตกแต่ง/ก่อสร้างร้าน", type: "inventory", unit: "ชิ้น", noMin: true },
+                    { label: "เงินมัดจำ/ประกันสถานที่", type: "inventory", unit: "สัญญา", noMin: true },
                   ] as const
                 ).map((preset) => {
                   const tone = getCategoryTone(preset.label, preset.type);

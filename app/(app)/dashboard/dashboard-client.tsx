@@ -48,8 +48,10 @@ export type DashboardExpenseEntry = ExpenseEntryLike & {
 
 export type DashboardAssetSummary = {
   capexTotal: number;
+  depositTotal: number;
   consumableTotal: number;
   capexCount: number;
+  depositCount: number;
   consumableCount: number;
   branchLabel: string | null;
 };
@@ -908,7 +910,11 @@ export function DashboardClient({
             </Link>
           </CardHeader>
           <CardContent className="space-y-4 p-4">
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div
+              className={`grid gap-3 ${
+                assetSummary.depositTotal > 0 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3"
+              }`}
+            >
               <div className="rounded-xl border border-border bg-muted/30 p-3.5">
                 <p className="text-[11px] font-medium text-muted-foreground">
                   งบลงทุนเปิดร้าน (CapEx · ครุภัณฑ์/ตกแต่ง)
@@ -920,6 +926,19 @@ export function DashboardClient({
                   {assetSummary.capexCount.toLocaleString()} รายการทรัพย์สิน
                 </p>
               </div>
+              {assetSummary.depositTotal > 0 && (
+                <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 dark:border-indigo-900/60 dark:bg-indigo-950/20">
+                  <p className="text-[11px] font-medium text-indigo-800 dark:text-indigo-300">
+                    เงินมัดจำ/ประกันสถานที่ (ได้คืน)
+                  </p>
+                  <p className="mt-1 text-lg font-bold tabular-nums text-indigo-950 dark:text-indigo-200">
+                    ฿{assetSummary.depositTotal.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-indigo-700/80 dark:text-indigo-300/75">
+                    {assetSummary.depositCount.toLocaleString()} รายการ · ไม่นับรวมยอดคืนทุน
+                  </p>
+                </div>
+              )}
               <div className="rounded-xl border border-border bg-muted/30 p-3.5">
                 <p className="text-[11px] font-medium text-muted-foreground">
                   สต๊อกหมุนเวียน (น้ำยา / อุปกรณ์สิ้นเปลือง)
@@ -933,11 +952,15 @@ export function DashboardClient({
               </div>
               <div className="rounded-xl border border-[#D5E6DA] bg-[#EEF5F0]/60 p-3.5 dark:border-emerald-900/60 dark:bg-emerald-950/25">
                 <p className="text-[11px] font-medium text-[#14532D] dark:text-emerald-300">
-                  รวมมูลค่าคงคลังและทรัพย์สิน
+                  {assetSummary.depositTotal > 0 ? "รวมเงินลงทุน มัดจำ และสต๊อก" : "รวมมูลค่าคงคลังและทรัพย์สิน"}
                 </p>
                 <p className="mt-1 text-lg font-bold tabular-nums text-[#14532D] dark:text-emerald-300">
                   ฿
-                  {(assetSummary.capexTotal + assetSummary.consumableTotal).toLocaleString("th-TH", {
+                  {(
+                    assetSummary.capexTotal +
+                    assetSummary.depositTotal +
+                    assetSummary.consumableTotal
+                  ).toLocaleString("th-TH", {
                     minimumFractionDigits: 2,
                   })}
                 </p>

@@ -84,6 +84,7 @@ export const EXPENSE_CATEGORIES: Record<ExpenseCategoryKey, ExpenseCategoryMeta>
       "ค่าไฟฟ้าประจำเดือน",
       "ค่าอินเทอร์เน็ตและโทรศัพท์",
       "ค่าส่วนกลางและบำรุงรักษาอาคาร",
+      "ค่าซ่อมแซมอาคาร / ระบบน้ำ-ไฟฟ้า",
     ],
   },
   supplies_cogs: {
@@ -164,6 +165,7 @@ export const EXPENSE_CATEGORIES: Record<ExpenseCategoryKey, ExpenseCategoryMeta>
     },
     presets: [
       "ค่าน้ำมันและค่าเดินทางรับ-ส่งรองเท้า",
+      "ค่าซ่อมแซมและบำรุงรักษาอุปกรณ์/เฟอร์นิเจอร์",
       "อุปกรณ์สำนักงาน / สลิปพิมพ์ / หมึก",
       "สวัสดิการน้ำดื่มและของใช้ส่วนกลาง",
       "ค่าฝึกอบรมและพัฒนาทักษะช่าง",

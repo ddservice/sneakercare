@@ -14,6 +14,7 @@ type Props = {
   items: ItemOption[];
   branchId: string;
   initialRequestId: string;
+  initialItemId?: string;
   canRecordExpense?: boolean;
 };
 const number = (n: number) => n.toLocaleString('th-TH', { maximumFractionDigits: 4 });
@@ -27,16 +28,21 @@ function PurchaseForm({
   items,
   branchId,
   requestId,
+  initialItemId = "",
   canRecordExpense = false,
   onNext,
 }: Props & { requestId: string; onNext: () => void }) {
   const [state, action, pending] = useActionState<StockActionState, FormData>(createStockIn, undefined);
+  const preselected = initialItemId ? items.find((i) => i.id === initialItemId) : undefined;
   const [isNew, setNew] = useState(items.length === 0);
   const [recordExpense, setRecordExpense] = useState(false);
   const [expensePayMethod, setExpensePayMethod] = useState("บัญชีร้าน");
   const [values, setValues] = useState<Record<string,string>>({
-    item_id: '', new_item_name: '', new_item_category: 'บรรจุภัณฑ์', new_item_unit: 'ใบ', new_min_stock: '1',
-    supplier_name: '', purchase_date: bangkokToday(), purchase_unit: 'แพ็ก', purchase_qty: '', units_per_pack: '1',
+    item_id: preselected?.id ?? '', new_item_name: '', new_item_category: 'บรรจุภัณฑ์', new_item_unit: 'ใบ', new_min_stock: '1',
+    supplier_name: '', purchase_date: bangkokToday(),
+    purchase_unit: preselected?.purchase_unit || 'แพ็ก',
+    purchase_qty: '',
+    units_per_pack: String(preselected?.purchase_unit_qty || 1),
     goods_amount: '', shipping_amount: '0', discount_amount: '0', reference_note: '',
   });
   const update = (key: string, value: string) => setValues(v => ({ ...v, [key]: value }));

@@ -10,12 +10,17 @@ import { StockInForm } from "./stock-in-form";
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
 
-export default async function StockInPage() {
+export default async function StockInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ item?: string }>;
+}) {
   const profile = await requireProfile();
   requireModuleView(profile, "stock-in");
   const canEdit = canWrite(profile.role, "stock-in", profile.module_permissions);
   const canRecordExpense = canWrite(profile.role, "expenses", profile.module_permissions);
   const supabase = await createClient();
+  const requestedItemId = ((await searchParams).item ?? "").trim();
 
   const branchId = await getSelectedBranchId(profile);
 
@@ -42,20 +47,27 @@ export default async function StockInPage() {
   const { data: items, error: itemsError } = await itemsQuery;
   if (itemsError) return <InventoryShell title="เพิ่มสินค้าเข้าคลัง" role={profile.role} permissions={profile.module_permissions}><p role="alert" className="text-sm text-destructive">โหลดรายการสินค้าไม่สำเร็จ กรุณาลองใหม่อีกครั้ง</p></InventoryShell>;
 
+  const itemOptions = withId(items).map((i) => ({
+    id: i.id,
+    name: text(i.name),
+    purchase_unit: text(i.purchase_unit),
+    purchase_unit_qty: Number(i.purchase_unit_qty ?? 1),
+    base_unit: text(i.base_unit),
+  }));
+  const initialItemId =
+    requestedItemId && itemOptions.some((i) => i.id === requestedItemId)
+      ? requestedItemId
+      : "";
+
   return (
     <InventoryShell title="เพิ่มสินค้าเข้าคลัง" description="บันทึกซื้อแยกครั้ง เก็บร้านค้าและราคาต่อหน่วยไว้เปรียบเทียบ" role={profile.role} permissions={profile.module_permissions} actions={<Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ประวัติซื้อ / เทียบราคา</Link>}>
       <InventoryFormPanel>
         {canEdit ? (
           <StockInForm
-            items={withId(items).map((i) => ({
-              id: i.id,
-              name: text(i.name),
-              purchase_unit: text(i.purchase_unit),
-              purchase_unit_qty: Number(i.purchase_unit_qty ?? 1),
-              base_unit: text(i.base_unit),
-            }))}
+            items={itemOptions}
             branchId={branchId}
             initialRequestId={randomUUID()}
+            initialItemId={initialItemId}
             canRecordExpense={canRecordExpense}
           />
         ) : (

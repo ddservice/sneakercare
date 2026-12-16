@@ -1,13 +1,30 @@
-export type SkuPrefix = "STK" | "EQP" | "DEC";
+export type SkuPrefix = "STK" | "EQP" | "DEC" | "DEP";
+
+/**
+ * ตรวจสอบว่าเป็นหมวดเงินมัดจำ / เงินประกันสถานที่ (สินทรัพย์ที่ได้คืนเมื่อครบสัญญา) หรือไม่
+ */
+export function isDepositCategory(category: string | null | undefined): boolean {
+  const c = (category || "").trim().toLowerCase();
+  return (
+    c.includes("มัดจำ") ||
+    c.includes("ประกันสถานที่") ||
+    c.includes("ประกันเช่า") ||
+    c.includes("เงินประกัน")
+  );
+}
 
 /**
  * กำหนดรหัสนำหน้า (Prefix) อัตโนมัติตามหมวดหมู่และประเภทสินค้า:
+ *  - เงินมัดจำ/ประกันสถานที่                  → DEP-001
  *  - งานตกแต่ง/ก่อสร้างร้าน / เฟอร์นิเจอร์  → DEC-001
  *  - ครุภัณฑ์/เครื่องใช้ไฟฟ้า หรือประเภท inventory → EQP-001
  *  - วัสดุสิ้นเปลือง / น้ำยา / อุปกรณ์ซัก       → STK-001
  */
 export function skuPrefixFor(category: string, itemType: string): SkuPrefix {
   const c = (category || "").trim().toLowerCase();
+  if (isDepositCategory(c)) {
+    return "DEP";
+  }
   if (c.includes("ตกแต่ง") || c.includes("ก่อสร้าง") || c.includes("เฟอร์นิเจอร์")) {
     return "DEC";
   }

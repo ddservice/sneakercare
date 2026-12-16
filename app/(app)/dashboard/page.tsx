@@ -9,6 +9,7 @@ import { canSeeCost } from "@/lib/permissions";
 import { countLowStockAlerts } from "@/lib/low-stock-count";
 import { dashboardLookbackOpexMonths, dashboardLookbackStart } from "@/lib/dashboard-books";
 import { formatMoney, moneyString, parseMoney } from "@/lib/money";
+import { isDepositCategory } from "@/lib/inventory-sku";
 import {
   formatClosureRangeThai,
   parseShopClosures,
@@ -75,7 +76,7 @@ export default async function DashboardPage() {
         (() => {
           let q = supabase
             .from("items")
-            .select("id, item_type, default_min_stock_level, tenant_id")
+            .select("id, item_type, category, default_min_stock_level, tenant_id")
             .eq("is_active", true);
           if (tenantId) q = q.eq("tenant_id", tenantId);
           return q;
@@ -138,26 +139,30 @@ export default async function DashboardPage() {
   if (isCostVisible) {
     const itemMeta = new Map<
       string,
-      { itemType: string; defaultMin: number; tenantId: string | null }
+      { itemType: string; category: string; defaultMin: number; tenantId: string | null }
     >();
     for (const item of costItemsRes.data ?? []) {
       if (!item.id) continue;
       itemMeta.set(item.id, {
         itemType: item.item_type || "inventory",
+        category: item.category || "",
         defaultMin: Number(item.default_min_stock_level ?? 0),
         tenantId: item.tenant_id ?? null,
       });
     }
 
     let totalCapexSatang = BigInt(0);
+    let totalDepositSatang = BigInt(0);
     let totalConsumableSatang = BigInt(0);
     let totalCapexCount = 0;
+    let totalDepositCount = 0;
     let totalConsumableCount = 0;
 
     const byBranch = new Map<
       string,
       {
         capexSatang: bigint;
+        depositSatang: bigint;
         consumableSatang: bigint;
         lowStockCount: number;
         itemCount: number;
@@ -175,9 +180,13 @@ export default async function DashboardPage() {
       const minStock = Number(row.min_stock_level ?? meta.defaultMin ?? 0);
       const muted = Boolean(row.alert_muted);
       const lineSatang = parseMoney(moneyString(qty * unitCost));
-      const isCapex = meta.itemType !== "consumable";
+      const isDeposit = isDepositCategory(meta.category);
+      const isCapex = !isDeposit && meta.itemType !== "consumable";
 
-      if (isCapex) {
+      if (isDeposit) {
+        totalDepositSatang += lineSatang;
+        totalDepositCount += 1;
+      } else if (isCapex) {
         totalCapexSatang += lineSatang;
         totalCapexCount += 1;
       } else {
@@ -189,11 +198,13 @@ export default async function DashboardPage() {
       if (bId) {
         const cur = byBranch.get(bId) ?? {
           capexSatang: BigInt(0),
+          depositSatang: BigInt(0),
           consumableSatang: BigInt(0),
           lowStockCount: 0,
           itemCount: 0,
         };
-        if (isCapex) cur.capexSatang += lineSatang;
+        if (isDeposit) cur.depositSatang += lineSatang;
+        else if (isCapex) cur.capexSatang += lineSatang;
         else cur.consumableSatang += lineSatang;
         cur.itemCount += 1;
         if (!muted && minStock > 0 && qty <= minStock) {
@@ -203,11 +214,17 @@ export default async function DashboardPage() {
       }
     }
 
-    if (totalCapexSatang > BigInt(0) || totalConsumableSatang > BigInt(0)) {
+    if (
+      totalCapexSatang > BigInt(0) ||
+      totalDepositSatang > BigInt(0) ||
+      totalConsumableSatang > BigInt(0)
+    ) {
       assetSummary = {
         capexTotal: Number(formatMoney(totalCapexSatang)),
+        depositTotal: Number(formatMoney(totalDepositSatang)),
         consumableTotal: Number(formatMoney(totalConsumableSatang)),
         capexCount: totalCapexCount,
+        depositCount: totalDepositCount,
         consumableCount: totalConsumableCount,
         branchLabel: branchRow?.data?.name ?? (selectedBranchId ? null : "รวมทุกสาขา"),
       };
@@ -224,7 +241,7 @@ export default async function DashboardPage() {
             branchId: b.id,
             branchName: b.name,
             tenantId: b.tenant_id,
-            capexTotal: stats ? Number(formatMoney(stats.capexSatang)) : 0,
+            capexTotal: stats ? Number(formatMoney(stats.capexSatang + stats.depositSatang)) : 0,
             consumableTotal: stats ? Number(formatMoney(stats.consumableSatang)) : 0,
             lowStockCount: stats?.lowStockCount ?? 0,
             itemCount: stats?.itemCount ?? 0,
