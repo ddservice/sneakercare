@@ -22,6 +22,51 @@ const ASSET_META: Record<AssetKind, { label: string; field: "logoUrl" | "signatu
   stamp: { label: "ตราประทับบริษัท", field: "stampUrl" },
 };
 
+const MAX_UPLOAD_BYTES = 900 * 1024; // ต่ำกว่าลิมิต Nginx 1 MB เสมอ
+
+async function optimizeImageForUpload(file: File): Promise<File> {
+  // SVG หรือไฟล์ขนาดเล็กอยู่แล้ว ส่งขึ้นตรงๆ ได้เลย
+  if (file.type === "image/svg+xml" || file.size <= MAX_UPLOAD_BYTES) {
+    return file;
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("อ่านไฟล์รูปไม่สำเร็จ"));
+      el.src = url;
+    });
+    const maxDim = 900;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const outType = file.type === "image/png" ? "image/png" : "image/webp";
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), outType, 0.88)
+    );
+    if (!blob) return file;
+    if (blob.size > MAX_UPLOAD_BYTES && outType === "image/png") {
+      // ถ้า PNG พื้นใสยังเกิน 900 KB ให้แปลงเป็น WebP ซึ่งยังรองรับพื้นใสและเล็กกว่ามาก
+      const webp = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/webp", 0.85)
+      );
+      if (webp) return new File([webp], "asset.webp", { type: "image/webp" });
+    }
+    const ext = outType === "image/png" ? "png" : "webp";
+    return new File([blob], `asset.${ext}`, { type: outType });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function ShopProfileForm({ initialProfile }: { initialProfile: ShopProfile }) {
   const [profile, setProfile] = useState<ShopProfile>(initialProfile);
   const [isPending, startTransition] = useTransition();
@@ -43,15 +88,20 @@ export function ShopProfileForm({ initialProfile }: { initialProfile: ShopProfil
     });
   }
 
-  async function handleFileUpload(kind: AssetKind, file: File | undefined) {
-    if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      toast.error("ขนาดไฟล์ต้องไม่เกิน 2 MB");
+  async function handleFileUpload(kind: AssetKind, rawFile: File | undefined) {
+    if (!rawFile) return;
+    if (rawFile.size > 10 * 1024 * 1024) {
+      toast.error("ขนาดไฟล์ต้นฉบับต้องไม่เกิน 10 MB");
       return;
     }
 
     setUploadingKind(kind);
     try {
+      const file = await optimizeImageForUpload(rawFile);
+      if (file.size > MAX_UPLOAD_BYTES) {
+        toast.error("ไฟล์ยังมีขนาดใหญ่เกินไป กรุณาลดขนาดภาพให้ต่ำกว่า 900 KB");
+        return;
+      }
       const fd = new FormData();
       fd.set("kind", kind);
       fd.set("file", file);
