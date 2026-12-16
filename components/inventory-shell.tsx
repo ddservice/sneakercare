@@ -15,7 +15,7 @@ import { canView, type ModuleKey, type ModulePermissionMap, type Role } from "@/
 const NAV = [
   { href: "/inventory", label: "สต๊อก", icon: Boxes, exact: true, module: "inventory" as const },
   { href: "/stock-in", label: "รับเข้าคลัง", icon: ArrowDownToLine, exact: true, module: "stock-in" as const },
-  { href: "/stock-in/prices", label: "ประวัติซื้อ", icon: History, exact: false, module: "stock-in" as const },
+  { href: "/stock-in/prices", label: "ประวัติซื้อ", icon: History, exact: false, module: "purchase-history" as const },
   { href: "/stock-out", label: "เบิกใช้", icon: ArrowUpFromLine, exact: false, module: "stock-out" as const },
   { href: "/adjustments", label: "ตรวจนับ", icon: ClipboardList, exact: false, module: "adjustments" as const },
   { href: "/history", label: "เคลื่อนไหว", icon: History, exact: false, module: "history" as const },

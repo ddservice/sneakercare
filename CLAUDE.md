@@ -1,4 +1,9 @@
-## สถานะล่าสุด 2026-12-16 — ปุ่มบริการ POS แบบ Hybrid Tile (รูปภาพ / ป้าย S·M·L·XL / สีสุภาพ 8 โทน / แก้ไขและจัดลำดับได้) (`0062`)
+## สถานะล่าสุด 2026-12-16 — แยกสิทธิ์เมนู "ประวัติซื้อ / ต้นทุนรวม" (`purchase-history`) ออกจาก "รับของเข้าคลัง" (`stock-in`) (`0063`)
+
+- **Migration `0063_split_purchase_history_permission.sql`:** ขยาย CHECK constraint ของ `public.user_module_permissions.module_key` ให้รองรับ `'purchase-history'` พร้อมคงกฎ fail-closed (ผู้ใช้ที่เคยถูกซ่อน `'stock-in'` จะถูกซ่อน `'purchase-history'` ต่อเนื่องด้วย)
+- **สิทธิ์และ UI (`lib/permissions.ts`, `components/inventory-shell.tsx`, `app/(app)/stock-in/prices/page.tsx`, `app/(app)/stock-in/page.tsx`, `app/(app)/stock-in/stock-in-form.tsx`, `app/(app)/admin/users/user-forms.tsx`):** Super Admin สามารถตั้งให้ผู้ใช้ **รับของเข้าคลัง (`/stock-in`) ได้ แต่ซ่อนแท็บ/ลิงก์และบล็อกหน้า "ประวัติซื้อ / ต้นทุนรวม" (`/stock-in/prices`)** แยกกันอย่างอิสระที่ `/admin/users` → **กำหนดเมนู**
+
+## สถานะก่อนหน้า 2026-12-16 — ปุ่มบริการ POS แบบ Hybrid Tile (รูปภาพ / ป้าย S·M·L·XL / สีสุภาพ 8 โทน / แก้ไขและจัดลำดับได้) (`0062`)
 
 - **Migration `0062_service_visual_tiles.sql`:** เพิ่มคอลัมน์ `image_url`, `badge_text` (สูงสุด 8 ตัวอักษร), `color_key` (8 โทนสี POS สุภาพ), และ `sort_order` (ค่าเริ่มต้น 100 พร้อมจัดลำดับเริ่มต้นให้ `S → M → L → XL` และหมวดหลักเรียงเป็นระเบียบ) บน `public.services` พร้อม index `(tenant_id, sort_order, name)`
 - **ระบบปุ่ม POS (`lib/service-tiles.ts`, `components/service-tile-avatar.tsx`, `app/(app)/pos/pos-client.tsx`):**

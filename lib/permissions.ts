@@ -26,6 +26,7 @@ export type ModuleKey =
   | "statistics"
   | "stock-out"
   | "stock-in"
+  | "purchase-history"
   | "adjustments"
   | "history"
   | "reports"
@@ -148,6 +149,14 @@ export const APP_MODULES: readonly AppModule[] = [
     note: "มีช่องต้นทุน — Staff เข้าไม่ได้",
   },
   {
+    key: "purchase-history",
+    href: "/stock-in/prices",
+    label: "ประวัติซื้อ",
+    viewRoles: ["admin", "co_admin"],
+    writeRoles: [],
+    note: "ทะเบียนสั่งซื้อ เปรียบเทียบราคา และต้นทุนรวม — Staff เข้าไม่ได้",
+  },
+  {
     key: "adjustments",
     href: "/adjustments",
     label: "ปรับปรุงสต๊อก",
@@ -220,7 +229,7 @@ export const MODULE_PERMISSION_GROUPS: readonly ModulePermissionGroup[] = [
   {
     id: "inventory",
     label: "คลังสินค้าและสต๊อก",
-    keys: ["inventory", "stock-in", "stock-out", "adjustments", "history", "items"],
+    keys: ["inventory", "stock-in", "purchase-history", "stock-out", "adjustments", "history", "items"],
   },
   {
     id: "people_admin",

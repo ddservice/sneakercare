@@ -3,7 +3,7 @@ import { withId, text } from "@/lib/db-rows";
 import { createClient } from "@/lib/supabase/server";
 import { getSelectedBranchId } from "@/lib/branch";
 import { tenantFilter } from "@/lib/tenant";
-import { canWrite } from "@/lib/permissions";
+import { canView, canWrite } from "@/lib/permissions";
 import { NeedBranchEmpty } from "@/components/need-branch-empty";
 import { InventoryFormPanel, InventoryShell } from "@/components/inventory-shell";
 import { StockInForm } from "./stock-in-form";
@@ -19,6 +19,7 @@ export default async function StockInPage({
   requireModuleView(profile, "stock-in");
   const canEdit = canWrite(profile.role, "stock-in", profile.module_permissions);
   const canRecordExpense = canWrite(profile.role, "expenses", profile.module_permissions);
+  const canViewPurchaseHistory = canView(profile.role, "purchase-history", profile.module_permissions);
   const supabase = await createClient();
   const requestedItemId = ((await searchParams).item ?? "").trim();
 
@@ -60,7 +61,7 @@ export default async function StockInPage({
       : "";
 
   return (
-    <InventoryShell title="เพิ่มสินค้าเข้าคลัง" description="บันทึกซื้อแยกครั้ง เก็บร้านค้าและราคาต่อหน่วยไว้เปรียบเทียบ" role={profile.role} permissions={profile.module_permissions} actions={<Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ประวัติซื้อ / เทียบราคา</Link>}>
+    <InventoryShell title="เพิ่มสินค้าเข้าคลัง" description="บันทึกซื้อแยกครั้ง เก็บร้านค้าและราคาต่อหน่วยไว้เปรียบเทียบ" role={profile.role} permissions={profile.module_permissions} actions={canViewPurchaseHistory ? <Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ประวัติซื้อ / เทียบราคา</Link> : undefined}>
       <InventoryFormPanel>
         {canEdit ? (
           <StockInForm
@@ -69,6 +70,7 @@ export default async function StockInPage({
             initialRequestId={randomUUID()}
             initialItemId={initialItemId}
             canRecordExpense={canRecordExpense}
+            canViewPurchaseHistory={canViewPurchaseHistory}
           />
         ) : (
           <p className="text-sm text-slate-500">บัญชีนี้ดูหน้านี้ได้ แต่ไม่มีสิทธิ์บันทึกรับของเข้า</p>

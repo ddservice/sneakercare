@@ -265,7 +265,8 @@ export function BranchAccessForm({
 const MODULE_DISPLAY_LABEL: Partial<Record<ModuleKey, string>> = {
   audit: "ประวัติการใช้งาน (Audit Log)",
   history: "ประวัติเคลื่อนไหวคลัง",
-  "stock-in": "รับของเข้า / ต้นทุนซื้อ",
+  "stock-in": "รับของเข้าคลัง",
+  "purchase-history": "ประวัติซื้อ / ต้นทุนรวม",
   "stock-out": "เบิกใช้งาน / ของเสีย",
   adjustments: "ตรวจนับ / ปรับปรุงสต๊อก",
   settings: "ตั้งค่าร้านและเอกสาร",

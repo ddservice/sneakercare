@@ -16,6 +16,7 @@ type Props = {
   initialRequestId: string;
   initialItemId?: string;
   canRecordExpense?: boolean;
+  canViewPurchaseHistory?: boolean;
 };
 const number = (n: number) => n.toLocaleString('th-TH', { maximumFractionDigits: 4 });
 
@@ -30,6 +31,7 @@ function PurchaseForm({
   requestId,
   initialItemId = "",
   canRecordExpense = false,
+  canViewPurchaseHistory = false,
   onNext,
 }: Props & { requestId: string; onNext: () => void }) {
   const [state, action, pending] = useActionState<StockActionState, FormData>(createStockIn, undefined);
@@ -158,7 +160,9 @@ function PurchaseForm({
         {state.expenseWarning && <InventoryAlert tone="error">{state.expenseWarning}</InventoryAlert>}
         <div className="flex flex-wrap gap-3">
           <Button type="button" onClick={onNext}>รับเข้ารายการถัดไป</Button>
-          <Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ดูประวัติและเปรียบเทียบร้าน</Link>
+          {canViewPurchaseHistory && (
+            <Link href="/stock-in/prices" className="inline-flex min-h-11 items-center text-sm underline">ดูประวัติและเปรียบเทียบร้าน</Link>
+          )}
           {state.expensePosted && (
             <Link href="/expenses" className="inline-flex min-h-11 items-center text-sm underline">ดูรายการค่าใช้จ่าย</Link>
           )}
