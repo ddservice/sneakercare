@@ -74,6 +74,57 @@ function itemTypeLabel(t: string) {
   return t === "consumable" ? "วัสดุสิ้นเปลือง" : "ครุภัณฑ์/คงคลัง";
 }
 
+type CategoryTone = {
+  dot: string;
+  bar: string;
+  pill: string;
+};
+
+/** โทนสีมาตรฐานแยกหมวดสินค้า (เรียบ คม สบายตา ทั้ง Light และ Dark Mode) */
+function getCategoryTone(category: string, itemType?: string): CategoryTone {
+  const c = (category || "").toLowerCase();
+  if (c.includes("น้ำยา") || c.includes("เคมี") || c.includes("ทำความสะอาด")) {
+    return {
+      dot: "bg-emerald-600 dark:bg-emerald-400",
+      bar: "border-l-[3px] border-l-emerald-600 dark:border-l-emerald-500",
+      pill: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
+    };
+  }
+  if (c.includes("อุปกรณ์") || c.includes("ถนอม") || c.includes("แปรง") || c.includes("บรรจุ")) {
+    return {
+      dot: "bg-sky-600 dark:bg-sky-400",
+      bar: "border-l-[3px] border-l-sky-600 dark:border-l-sky-500",
+      pill: "bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300",
+    };
+  }
+  if (c.includes("ครุภัณฑ์") || c.includes("ไฟฟ้า") || c.includes("เครื่อง")) {
+    return {
+      dot: "bg-amber-600 dark:bg-amber-400",
+      bar: "border-l-[3px] border-l-amber-600 dark:border-l-amber-500",
+      pill: "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300",
+    };
+  }
+  if (c.includes("ตกแต่ง") || c.includes("ก่อสร้าง") || c.includes("เฟอร์นิเจอร์")) {
+    return {
+      dot: "bg-violet-600 dark:bg-violet-400",
+      bar: "border-l-[3px] border-l-violet-600 dark:border-l-violet-500",
+      pill: "bg-violet-50 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300",
+    };
+  }
+  if (itemType === "consumable") {
+    return {
+      dot: "bg-teal-600 dark:bg-teal-400",
+      bar: "border-l-[3px] border-l-teal-600 dark:border-l-teal-500",
+      pill: "bg-teal-50 text-teal-800 dark:bg-teal-950/50 dark:text-teal-300",
+    };
+  }
+  return {
+    dot: "bg-stone-400 dark:bg-stone-500",
+    bar: "border-l-[3px] border-l-stone-300 dark:border-l-stone-600",
+    pill: "bg-muted text-muted-foreground",
+  };
+}
+
 export function InventoryClient({
   initialItems,
   isCostVisible,
@@ -107,6 +158,7 @@ export function InventoryClient({
   const [editQty, setEditQty] = useState("0");
   const [editCost, setEditCost] = useState("0");
   const [editMin, setEditMin] = useState("1");
+  const [editNoMin, setEditNoMin] = useState<boolean>(false);
   const [editMuted, setEditMuted] = useState<boolean>(false);
 
   // Create Modal State
@@ -121,6 +173,7 @@ export function InventoryClient({
   const [newQty, setNewQty] = useState("0");
   const [newCost, setNewCost] = useState("0");
   const [newMin, setNewMin] = useState("2");
+  const [newNoMin, setNewNoMin] = useState<boolean>(false);
   const [newMuted, setNewMuted] = useState(false);
 
   const categories = useMemo(() => {
@@ -184,6 +237,7 @@ export function InventoryClient({
     setEditQty(String(item.current_qty));
     setEditCost(String(item.avg_unit_cost));
     setEditMin(String(item.min_stock_level));
+    setEditNoMin(item.min_stock_level <= 0);
     setEditMuted(item.alert_muted);
   }
 
@@ -219,7 +273,8 @@ export function InventoryClient({
 
     const parsedQty = Number(editQty) || 0;
     const parsedCost = Number(editCost) || 0;
-    const parsedMin = Number(editMin) || 0;
+    const parsedMin = editNoMin ? 0 : Math.max(0, Number(editMin) || 0);
+    const effectiveMuted = editNoMin ? true : editMuted;
     const parsedPurchaseQty = Math.max(0.001, Number(editPurchaseQty) || 1);
     const cleanSku = editSku.trim() ? editSku.trim().toUpperCase() : null;
 
@@ -236,6 +291,7 @@ export function InventoryClient({
         current_qty: parsedQty,
         ...(isCostVisible ? { avg_unit_cost: parsedCost } : {}),
         min_stock_level: parsedMin,
+        alert_muted: effectiveMuted,
       });
 
       if (!res.success) {
@@ -243,40 +299,30 @@ export function InventoryClient({
         return;
       }
 
-      let muteError: string | undefined;
-      if (editMuted !== editingItem.alert_muted) {
-        const muteRes = await toggleItemAlertMute(editingItem.item_id, editMuted);
-        if (!muteRes.success) muteError = muteRes.error;
-      }
-
-      if (!muteError) {
-        toast.success(`แก้ไขข้อมูล "${editName.trim()}" เรียบร้อย`);
-        setItems((prev) =>
-          prev.map((i) =>
-            i.id === editingItem.id
-              ? {
-                  ...i,
-                  sku: cleanSku,
-                  name: editName.trim(),
-                  category: editCategory.trim() || "ทั่วไป",
-                  item_type: editItemType,
-                  base_unit: editUnit.trim() || "ชิ้น",
-                  purchase_unit: editPurchaseUnit.trim() || editUnit.trim() || "ชิ้น",
-                  purchase_unit_qty: parsedPurchaseQty,
-                  current_qty: parsedQty,
-                  avg_unit_cost: isCostVisible ? parsedCost : i.avg_unit_cost,
-                  min_stock_level: parsedMin,
-                  total_value: parsedQty * (isCostVisible ? parsedCost : i.avg_unit_cost),
-                  is_low_stock: parsedQty <= parsedMin,
-                  alert_muted: editMuted,
-                }
-              : i
-          )
-        );
-        handleCloseEdit();
-      } else {
-        toast.error(muteError || "บันทึกข้อมูลสินค้าสำเร็จ แต่ตั้งค่าแจ้งเตือนไม่สำเร็จ");
-      }
+      toast.success(`แก้ไขข้อมูล "${editName.trim()}" เรียบร้อย`);
+      setItems((prev) =>
+        prev.map((i) =>
+          i.id === editingItem.id
+            ? {
+                ...i,
+                sku: cleanSku,
+                name: editName.trim(),
+                category: editCategory.trim() || "ทั่วไป",
+                item_type: editItemType,
+                base_unit: editUnit.trim() || "ชิ้น",
+                purchase_unit: editPurchaseUnit.trim() || editUnit.trim() || "ชิ้น",
+                purchase_unit_qty: parsedPurchaseQty,
+                current_qty: parsedQty,
+                avg_unit_cost: isCostVisible ? parsedCost : i.avg_unit_cost,
+                min_stock_level: parsedMin,
+                total_value: parsedQty * (isCostVisible ? parsedCost : i.avg_unit_cost),
+                is_low_stock: parsedMin > 0 && parsedQty <= parsedMin,
+                alert_muted: effectiveMuted,
+              }
+            : i
+        )
+      );
+      handleCloseEdit();
     });
   }
 
@@ -289,7 +335,8 @@ export function InventoryClient({
 
     const parsedQty = Number(newQty) || 0;
     const parsedCost = Number(newCost) || 0;
-    const parsedMin = Number(newMin) || 0;
+    const parsedMin = newNoMin ? 0 : Math.max(0, Number(newMin) || 0);
+    const effectiveMuted = newNoMin ? true : newMuted;
     const parsedPurchaseQty = Math.max(0.001, Number(newPurchaseQty) || 1);
     const cleanSku = newSku.trim() ? newSku.trim().toUpperCase() : null;
 
@@ -305,7 +352,7 @@ export function InventoryClient({
         current_qty: parsedQty,
         ...(isCostVisible ? { avg_unit_cost: parsedCost } : {}),
         min_stock_level: parsedMin,
-        alert_muted: newMuted,
+        alert_muted: effectiveMuted,
       });
 
       if (res.success && res.item?.id) {
@@ -326,9 +373,9 @@ export function InventoryClient({
             min_stock_level: parsedMin,
             avg_unit_cost: isCostVisible ? parsedCost : 0,
             total_value: parsedQty * (isCostVisible ? parsedCost : 0),
-            is_low_stock: parsedQty <= parsedMin,
+            is_low_stock: parsedMin > 0 && parsedQty <= parsedMin,
             is_active: true,
-            alert_muted: newMuted,
+            alert_muted: effectiveMuted,
           },
           ...prev,
         ]);
@@ -337,6 +384,7 @@ export function InventoryClient({
         setNewName("");
         setNewQty("0");
         setNewCost("0");
+        setNewNoMin(false);
       } else {
         toast.error(res.error || "เกิดข้อผิดพลาดในการสร้างสินค้า");
       }
@@ -367,8 +415,8 @@ export function InventoryClient({
         รายการสินค้า: i.name,
         หน่วยนับ: i.base_unit,
         จำนวนคงเหลือ: i.current_qty,
-        จุดสั่งซื้อขั้นต่ำ: i.min_stock_level,
-        สถานะ: i.is_low_stock ? (i.alert_muted ? "ปิดแจ้งเตือน" : "ใกล้หมด") : "ปกติ",
+        จุดสั่งซื้อขั้นต่ำ: i.min_stock_level <= 0 ? "ไม่มีขั้นต่ำ" : i.min_stock_level,
+        สถานะ: i.min_stock_level <= 0 ? "ไม่ต้องเติม" : i.is_low_stock ? (i.alert_muted ? "ปิดแจ้งเตือน" : "ใกล้หมด") : "ปกติ",
       };
       if (isCostVisible) {
         row["ต้นทุนเฉลี่ย/หน่วย (บาท)"] = i.avg_unit_cost;
@@ -525,6 +573,7 @@ export function InventoryClient({
               {categoryBreakdown.map((cat) => {
                 const pct = totalValuation > 0 ? Math.round((cat.totalValue / totalValuation) * 100) : 0;
                 const active = categoryFilter === cat.category;
+                const tone = getCategoryTone(cat.category);
                 return (
                   <button
                     key={cat.category}
@@ -535,10 +584,11 @@ export function InventoryClient({
                     }}
                     className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors ${
                       active
-                        ? "border-[#14532D] bg-[#EEF5F0] text-[#14532D] dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        ? "border-foreground/40 bg-foreground/5 text-foreground"
                         : "border-border bg-card text-muted-foreground hover:text-foreground"
                     }`}
                   >
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${tone.dot}`} />
                     <span>{cat.category}</span>
                     <span className="opacity-75">฿{Math.round(cat.totalValue).toLocaleString("th-TH")}</span>
                     <span className="text-[11px] opacity-60">{pct}%</span>
@@ -574,7 +624,12 @@ export function InventoryClient({
                             active ? "bg-[#EEF5F0]/60 dark:bg-emerald-950/30" : ""
                           }`}
                         >
-                          <td className="px-3.5 py-2 font-medium text-foreground">{cat.category}</td>
+                          <td className="px-3.5 py-2 font-medium text-foreground">
+                            <span className="inline-flex items-center gap-2">
+                              <span className={`h-2 w-2 shrink-0 rounded-full ${getCategoryTone(cat.category).dot}`} />
+                              {cat.category}
+                            </span>
+                          </td>
                           <td className="px-3 py-2 text-right text-muted-foreground">{cat.count}</td>
                           <td className="px-3 py-2 text-right text-muted-foreground">{formatQty(cat.totalUnits)}</td>
                           <td className="px-3 py-2 text-right font-medium text-foreground">฿{formatMoney(cat.totalValue)}</td>
@@ -675,10 +730,13 @@ export function InventoryClient({
         <div className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
           {/* Mobile Card View (< sm) */}
           <div className="divide-y divide-border sm:hidden">
-            {filteredItems.map((item) => (
+            {filteredItems.map((item) => {
+              const tone = getCategoryTone(item.category, item.item_type);
+              const noMin = item.min_stock_level <= 0;
+              return (
               <div
                 key={item.id}
-                className={`space-y-2.5 p-4 ${
+                className={`space-y-2.5 p-4 ${tone.bar} ${
                   item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
                 }`}
               >
@@ -690,11 +748,14 @@ export function InventoryClient({
                           {item.sku}
                         </span>
                       )}
-                      <span className="text-[11px] text-muted-foreground">{item.category || "ทั่วไป"}</span>
+                      <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${tone.pill}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+                        {item.category || "ทั่วไป"}
+                      </span>
                     </div>
                     <div className="mt-1 text-sm font-semibold leading-snug text-foreground">{item.name}</div>
                     <div className="mt-0.5 text-xs text-muted-foreground">
-                      {itemTypeLabel(item.item_type)} · ขั้นต่ำ {formatQty(item.min_stock_level)} {item.base_unit}
+                      {itemTypeLabel(item.item_type)} · {noMin ? "ไม่มีขั้นต่ำ" : `ขั้นต่ำ ${formatQty(item.min_stock_level)} ${item.base_unit}`}
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
@@ -709,7 +770,11 @@ export function InventoryClient({
                       <span className="text-xs font-normal text-muted-foreground">{item.base_unit}</span>
                     </div>
                     <div className="mt-0.5 flex items-center justify-end gap-1">
-                      {item.is_low_stock ? (
+                      {noMin ? (
+                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          ไม่ต้องเติม
+                        </span>
+                      ) : item.is_low_stock ? (
                         <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
                           ใกล้หมด
                         </span>
@@ -718,7 +783,7 @@ export function InventoryClient({
                           ปกติ
                         </span>
                       )}
-                      {item.alert_muted && (
+                      {!noMin && item.alert_muted && (
                         <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
                           <BellOff className="h-3 w-3" />
                         </span>
@@ -777,7 +842,8 @@ export function InventoryClient({
                   )}
                 </div>
               </div>
-            ))}
+              );
+            })}
             {filteredItems.length === 0 && (
               <div className="px-4 py-12 text-center text-sm text-muted-foreground">
                 ไม่พบรายการที่ตรงกับคำค้นหา
@@ -801,14 +867,17 @@ export function InventoryClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredItems.map((item) => (
+                {filteredItems.map((item) => {
+                  const tone = getCategoryTone(item.category, item.item_type);
+                  const noMin = item.min_stock_level <= 0;
+                  return (
                   <tr
                     key={item.id}
                     className={`transition-colors hover:bg-muted/40 ${
                       item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
                     }`}
                   >
-                    <td className="px-4 py-3">
+                    <td className={`py-3 pr-4 pl-3.5 ${tone.bar}`}>
                       <div className="flex items-start gap-2">
                         {item.sku && (
                           <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
@@ -823,7 +892,12 @@ export function InventoryClient({
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-3 text-muted-foreground">{item.category || "ทั่วไป"}</td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <span className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium ${tone.pill}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+                        {item.category || "ทั่วไป"}
+                      </span>
+                    </td>
                     <td
                       className={`px-3 py-3 text-right tabular-nums ${
                         item.is_low_stock && !item.alert_muted
@@ -834,7 +908,7 @@ export function InventoryClient({
                       {formatQty(item.current_qty)}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
-                      {formatQty(item.min_stock_level)}
+                      {noMin ? "—" : formatQty(item.min_stock_level)}
                     </td>
                     {isCostVisible && (
                       <td className="px-3 py-3 text-right tabular-nums text-muted-foreground">
@@ -846,8 +920,12 @@ export function InventoryClient({
                         {formatMoney(item.total_value)}
                       </td>
                     )}
-                    <td className="px-3 py-3 text-center">
-                      {item.is_low_stock ? (
+                    <td className="px-3 py-3 text-center whitespace-nowrap">
+                      {noMin ? (
+                        <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                          ไม่ต้องเติม
+                        </span>
+                      ) : item.is_low_stock ? (
                         <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-950 dark:text-rose-300">
                           ใกล้หมด
                         </span>
@@ -856,7 +934,7 @@ export function InventoryClient({
                           ปกติ
                         </span>
                       )}
-                      {item.alert_muted && (
+                      {!noMin && item.alert_muted && (
                         <span className="mt-1 flex items-center justify-center gap-0.5 text-[11px] text-muted-foreground">
                           <BellOff className="h-3 w-3" /> ปิดแจ้ง
                         </span>
@@ -908,7 +986,8 @@ export function InventoryClient({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
 
                 {filteredItems.length === 0 && (
                   <tr>
@@ -1080,9 +1159,12 @@ export function InventoryClient({
                     type="number"
                     inputMode="decimal"
                     step="any"
-                    value={editMin}
+                    min="0"
+                    disabled={editNoMin}
+                    placeholder={editNoMin ? "ไม่มีขั้นต่ำ" : "เช่น 2"}
+                    value={editNoMin ? "" : editMin}
                     onChange={(e) => setEditMin(e.target.value)}
-                    className="h-10 text-sm tabular-nums"
+                    className="h-10 text-sm tabular-nums disabled:bg-muted/60"
                   />
                 </div>
                 {isCostVisible && (
@@ -1102,27 +1184,62 @@ export function InventoryClient({
 
               <label
                 className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors ${
-                  editMuted
-                    ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
-                    : "border-border bg-muted/40 text-muted-foreground hover:bg-muted/70"
+                  editNoMin
+                    ? "border-[#14532D]/40 bg-[#EEF5F0]/70 text-[#14532D] dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200"
+                    : "border-border bg-muted/40 text-foreground hover:bg-muted/70"
                 }`}
               >
                 <input
                   type="checkbox"
-                  checked={editMuted}
-                  onChange={(e) => setEditMuted(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-border accent-amber-600"
+                  checked={editNoMin}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setEditNoMin(checked);
+                    if (checked) {
+                      setEditMin("0");
+                      setEditMuted(true);
+                    } else {
+                      if (Number(editMin) <= 0) setEditMin("1");
+                      setEditMuted(false);
+                    }
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded border-border accent-[#14532D]"
                 />
                 <span>
-                  <span className="flex items-center gap-1 font-medium">
-                    {editMuted ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
-                    ปิดแจ้งเตือนสต๊อกต่ำสำหรับรายการนี้
+                  <span className="block text-xs font-semibold">
+                    ไม่มีขั้นต่ำต้องซื้อเพิ่ม (เช่น โต๊ะ ประตู ครุภัณฑ์ ของตกแต่ง)
                   </span>
-                  <span className="mt-0.5 block text-xs opacity-80">
-                    เหมาะสำหรับครุภัณฑ์ งานตกแต่งร้าน หรือของที่ตั้งใจสั่งทีละน้อย ไม่ต้องส่งแจ้งเตือนเติมสต๊อก
+                  <span className="mt-0.5 block text-[11px] opacity-80">
+                    รายการนี้จะแสดงสถานะ &ldquo;ไม่ต้องเติม&rdquo; ไม่ขึ้นสีแดงใกล้หมด และไม่ส่งแจ้งเตือนสต๊อกต่ำ
                   </span>
                 </span>
               </label>
+
+              {!editNoMin && (
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors ${
+                    editMuted
+                      ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                      : "border-border bg-muted/40 text-muted-foreground hover:bg-muted/70"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={editMuted}
+                    onChange={(e) => setEditMuted(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-border accent-amber-600"
+                  />
+                  <span>
+                    <span className="flex items-center gap-1 text-xs font-medium">
+                      {editMuted ? <BellOff className="h-3.5 w-3.5" /> : <Bell className="h-3.5 w-3.5" />}
+                      ปิดแจ้งเตือน Telegram ชั่วคราวสำหรับรายการนี้
+                    </span>
+                    <span className="mt-0.5 block text-[11px] opacity-80">
+                      ยังแสดงขั้นต่ำและสถานะใกล้หมดในตาราง แต่ไม่ส่งแจ้งเตือนเข้าแชท
+                    </span>
+                  </span>
+                </label>
+              )}
 
               <p className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                 หากเปลี่ยนจำนวนคงเหลือ ระบบจะบันทึกเป็นรายการปรับปรุงสต๊อกในประวัติคลังให้อัตโนมัติ
@@ -1196,9 +1313,12 @@ export function InventoryClient({
                         onClick={() => {
                           setNewItemType(opt.value);
                           if (opt.value === "inventory") {
+                            setNewNoMin(true);
                             setNewMin("0");
                             setNewMuted(true);
                           } else {
+                            setNewNoMin(false);
+                            if (Number(newMin) <= 0) setNewMin("2");
                             setNewMuted(false);
                           }
                         }}
@@ -1299,9 +1419,12 @@ export function InventoryClient({
                     type="number"
                     inputMode="decimal"
                     step="any"
-                    value={newMin}
+                    min="0"
+                    disabled={newNoMin}
+                    placeholder={newNoMin ? "ไม่มีขั้นต่ำ" : "เช่น 2"}
+                    value={newNoMin ? "" : newMin}
                     onChange={(e) => setNewMin(e.target.value)}
-                    className="h-10 text-sm tabular-nums"
+                    className="h-10 text-sm tabular-nums disabled:bg-muted/60"
                   />
                 </div>
                 {isCostVisible && (
@@ -1318,6 +1441,39 @@ export function InventoryClient({
                   </div>
                 )}
               </div>
+
+              <label
+                className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-sm transition-colors ${
+                  newNoMin
+                    ? "border-[#14532D]/40 bg-[#EEF5F0]/70 text-[#14532D] dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200"
+                    : "border-border bg-muted/40 text-foreground hover:bg-muted/70"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={newNoMin}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setNewNoMin(checked);
+                    if (checked) {
+                      setNewMin("0");
+                      setNewMuted(true);
+                    } else {
+                      if (Number(newMin) <= 0) setNewMin("1");
+                      setNewMuted(false);
+                    }
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded border-border accent-[#14532D]"
+                />
+                <span>
+                  <span className="block text-xs font-semibold">
+                    ไม่มีขั้นต่ำต้องซื้อเพิ่ม (เช่น โต๊ะ ประตู ครุภัณฑ์ ของตกแต่ง)
+                  </span>
+                  <span className="mt-0.5 block text-[11px] opacity-80">
+                    ไม่ต้องนับสต๊อกใกล้หมดและไม่ส่งแจ้งเตือนเติมของ
+                  </span>
+                </span>
+              </label>
 
               <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
                 <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)} className="h-10">

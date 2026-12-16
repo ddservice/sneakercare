@@ -76,7 +76,7 @@ export default async function InventoryHubPage() {
       min_stock_level: minStock,
       avg_unit_cost: unitCost,
       total_value: currentQty * unitCost,
-      is_low_stock: currentQty <= minStock,
+      is_low_stock: minStock > 0 && currentQty <= minStock,
       is_active: item.is_active ?? true,
       alert_muted: stockRow?.alert_muted ?? false,
     };

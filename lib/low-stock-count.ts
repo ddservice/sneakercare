@@ -35,7 +35,8 @@ export const countLowStockAlerts = cache(async (
   }
 
   const { data } = await q;
-  return (data ?? []).filter(
-    (row) => Number(row.current_qty ?? 0) <= Number(row.min_stock_level ?? 0)
-  ).length;
+  return (data ?? []).filter((row) => {
+    const min = Number(row.min_stock_level ?? 0);
+    return min > 0 && Number(row.current_qty ?? 0) <= min;
+  }).length;
 });

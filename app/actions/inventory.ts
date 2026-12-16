@@ -120,7 +120,9 @@ export async function updateInventoryItem(data: InventoryItemInput) {
   const newCost = canSeeCost(profile.role)
     ? Number(data.avg_unit_cost ?? existingStock?.avg_unit_cost ?? 0)
     : Number(existingStock?.avg_unit_cost ?? 0);
-  const newMin = Number(data.min_stock_level ?? 1);
+  const newMin = Number(data.min_stock_level ?? 0);
+  const nextMuted =
+    data.alert_muted !== undefined ? Boolean(data.alert_muted) : undefined;
 
   // id ของ item_stock มาจาก view alias จึงเป็น nullable — เช็คก่อนใช้เป็นเงื่อนไข .eq()
   if (existingStock?.id) {
@@ -130,6 +132,7 @@ export async function updateInventoryItem(data: InventoryItemInput) {
         current_qty: newQty,
         avg_unit_cost: newCost,
         min_stock_level: newMin,
+        ...(nextMuted !== undefined ? { alert_muted: nextMuted } : {}),
         // ⚠️ (แก้บั๊ก 2026-09-06) ตาราง item_stock ไม่มีคอลัมน์ last_counted_at
         // การใส่มาทำให้ update ล้มทั้ง statement = แก้จำนวนสต๊อกจากหน้าคลังไม่สำเร็จมาตลอด
         updated_at: new Date().toISOString(),
@@ -144,6 +147,7 @@ export async function updateInventoryItem(data: InventoryItemInput) {
       current_qty: newQty,
       avg_unit_cost: newCost,
       min_stock_level: newMin,
+      alert_muted: nextMuted ?? newMin <= 0,
       updated_at: new Date().toISOString(),
       tenant_id: tenantId,
     });
