@@ -96,6 +96,7 @@ export async function createStockIn(_prev: StockActionState, formData: FormData)
     units_per_pack: numeric("units_per_pack"), goods_amount: numeric("goods_amount"),
     shipping_amount: numeric("shipping_amount"), discount_amount: numeric("discount_amount"),
     reference_note: field("reference_note"),
+    ...(field("paid_by") ? { paid_by: field("paid_by").slice(0, 80) } : {}),
   };
   if (!isNew && !data.item_id) return { error: "สินค้า: เลือกสินค้าที่รับเข้า" };
   const error = validatePurchase(data);
@@ -358,6 +359,7 @@ export async function updatePurchaseReceipt(
       shipping_amount: input.shipping_amount,
       discount_amount: input.discount_amount,
       reference_note: input.reference_note.trim(),
+      ...(input.paid_by !== undefined ? { paid_by: input.paid_by.trim().slice(0, 80) } : {}),
     },
   });
 

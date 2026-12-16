@@ -58,6 +58,7 @@ export function PurchasePrices({
   // Ledger mode state
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [payerFilter, setPayerFilter] = useState("all");
 
   // Edit Modal state (Super Admin)
   const [editing, setEditing] = useState<PurchaseReceipt | null>(null);
@@ -69,6 +70,7 @@ export function PurchasePrices({
   const [editGoods, setEditGoods] = useState("0");
   const [editShipping, setEditShipping] = useState("0");
   const [editDiscount, setEditDiscount] = useState("0");
+  const [editPaidBy, setEditPaidBy] = useState("");
   const [editNote, setEditNote] = useState("");
 
   // Aggregate KPI totals across all receipts in range
@@ -79,6 +81,7 @@ export function PurchasePrices({
     let paid = 0;
     let units = 0;
     const catMap = new Map<string, { category: string; count: number; goods: number; paid: number }>();
+    const payerMap = new Map<string, { payer: string; count: number; paid: number }>();
 
     for (const r of rows) {
       goods += Number(r.goods_amount || 0);
@@ -92,6 +95,14 @@ export function PurchasePrices({
       cur.goods += Number(r.goods_amount || 0);
       cur.paid += Number(r.paid_amount || 0);
       catMap.set(cat, cur);
+
+      if (r.paid_by && r.paid_by.trim()) {
+        const payerKey = r.paid_by.trim();
+        const pCur = payerMap.get(payerKey) ?? { payer: payerKey, count: 0, paid: 0 };
+        pCur.count += 1;
+        pCur.paid += Number(r.paid_amount || 0);
+        payerMap.set(payerKey, pCur);
+      }
     }
 
     const netSaved = Math.round((goods - paid) * 100) / 100;
@@ -105,6 +116,7 @@ export function PurchasePrices({
       netSaved,
       savedPct,
       categories: Array.from(catMap.values()).sort((a, b) => b.paid - a.paid),
+      payers: Array.from(payerMap.values()).sort((a, b) => b.paid - a.paid),
     };
   }, [rows]);
 
@@ -116,11 +128,13 @@ export function PurchasePrices({
         r.item_name.toLowerCase().includes(q) ||
         r.supplier_name.toLowerCase().includes(q) ||
         (r.item_sku && r.item_sku.toLowerCase().includes(q)) ||
+        (r.paid_by && r.paid_by.toLowerCase().includes(q)) ||
         (r.reference_note && r.reference_note.toLowerCase().includes(q));
       const matchCat = categoryFilter === "all" || (r.item_category || "ทั่วไป") === categoryFilter;
-      return matchQ && matchCat;
+      const matchPayer = payerFilter === "all" || (r.paid_by || "").trim() === payerFilter;
+      return matchQ && matchCat && matchPayer;
     });
-  }, [rows, search, categoryFilter]);
+  }, [rows, search, categoryFilter, payerFilter]);
 
   const ledgerPaidSum = useMemo(
     () => ledgerRows.reduce((acc, r) => acc + Number(r.paid_amount || 0), 0),
@@ -137,6 +151,7 @@ export function PurchasePrices({
     setEditGoods(String(r.goods_amount));
     setEditShipping(String(r.shipping_amount));
     setEditDiscount(String(r.discount_amount));
+    setEditPaidBy(r.paid_by || "");
     setEditNote(r.reference_note || "");
   }
 
@@ -152,6 +167,7 @@ export function PurchasePrices({
       goods_amount: Number(editGoods),
       shipping_amount: Number(editShipping),
       discount_amount: Number(editDiscount),
+      paid_by: editPaidBy.trim(),
       reference_note: editNote.trim(),
     };
 
@@ -204,6 +220,7 @@ export function PurchasePrices({
       "ส่วนลด (บาท)": r.discount_amount,
       "ยอดจ่ายสุทธิ (บาท)": r.paid_amount,
       "ต้นทุนสุทธิ/หน่วย (บาท)": Number((r.paid_amount / r.base_quantity).toFixed(4)),
+      ผู้จ่าย: r.paid_by || "-",
       "เลขออเดอร์ / หมายเหตุ": r.reference_note,
     }));
 
@@ -488,19 +505,59 @@ export function PurchasePrices({
                 ))}
               </select>
             )}
+            {totals.payers.length > 0 && (
+              <select
+                value={payerFilter}
+                onChange={(e) => setPayerFilter(e.target.value)}
+                className="h-10 rounded-lg border border-border bg-card px-3 text-sm text-foreground"
+              >
+                <option value="all">ผู้จ่ายทั้งหมด</option>
+                {totals.payers.map((p) => (
+                  <option key={p.payer} value={p.payer}>
+                    ผู้จ่าย: {p.payer} (฿{Math.round(p.paid).toLocaleString("th-TH")})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
+
+          {totals.payers.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="font-medium text-muted-foreground">สรุปตามผู้จ่าย:</span>
+              {totals.payers.map((p) => {
+                const active = payerFilter === p.payer;
+                return (
+                  <button
+                    key={p.payer}
+                    type="button"
+                    onClick={() => setPayerFilter(active ? "all" : p.payer)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium tabular-nums transition-colors ${
+                      active
+                        ? "border-[#14532D] bg-[#EEF5F0] text-[#14532D] dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        : "border-border bg-card text-foreground hover:bg-muted/50"
+                    }`}
+                  >
+                    <span>{p.payer}</span>
+                    <span className="font-semibold text-[#14532D] dark:text-emerald-400">฿{money(p.paid)}</span>
+                    <span className="text-[11px] text-muted-foreground">({p.count})</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground tabular-nums">
             <span>
               แสดง {ledgerRows.length} รายการ · ยอดจ่ายสุทธิรวม{" "}
               <strong className="text-foreground">฿{money(ledgerPaidSum)}</strong>
             </span>
-            {(search || categoryFilter !== "all") && (
+            {(search || categoryFilter !== "all" || payerFilter !== "all") && (
               <button
                 type="button"
                 onClick={() => {
                   setSearch("");
                   setCategoryFilter("all");
+                  setPayerFilter("all");
                 }}
                 className="font-medium text-foreground underline-offset-2 hover:underline"
               >
@@ -525,7 +582,10 @@ export function PurchasePrices({
                         <span className="text-xs text-muted-foreground">{day(r.purchase_date)}</span>
                       </div>
                         <p className="mt-1 font-semibold leading-snug text-foreground">{r.item_name}</p>
-                        <p className="text-xs text-muted-foreground">{r.supplier_name}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {r.supplier_name}
+                          {r.paid_by ? ` · ผู้จ่าย: ${r.paid_by}` : ""}
+                        </p>
                       </div>
                       <div className="shrink-0 text-right tabular-nums">
                         <p className="font-semibold text-foreground">฿{money(r.paid_amount)}</p>
@@ -618,7 +678,14 @@ export function PurchasePrices({
                         </div>
                       </td>
                       <td className="px-3 py-3">
-                        <div className="font-medium text-foreground">{r.supplier_name}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-foreground">{r.supplier_name}</span>
+                          {r.paid_by && (
+                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+                              ผู้จ่าย: {r.paid_by}
+                            </span>
+                          )}
+                        </div>
                         {r.reference_note && (
                           <div className="mt-0.5 break-all text-xs text-muted-foreground">
                             {r.reference_note}
@@ -845,15 +912,28 @@ export function PurchasePrices({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label className="text-xs font-medium text-muted-foreground">เลขออเดอร์ / เลขใบกำกับภาษี / หมายเหตุ</Label>
-                <Input
-                  type="text"
-                  value={editNote}
-                  onChange={(e) => setEditNote(e.target.value)}
-                  placeholder="เช่น เลขที่ใบกำกับภาษี หรือเลขพัสดุ"
-                  className="h-10 text-sm"
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">ผู้จ่าย</Label>
+                  <Input
+                    type="text"
+                    maxLength={80}
+                    value={editPaidBy}
+                    onChange={(e) => setEditPaidBy(e.target.value)}
+                    placeholder="เช่น เอ็ม, บัญชีร้าน"
+                    className="h-10 text-sm"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">เลขออเดอร์ / เลขใบกำกับภาษี / หมายเหตุ</Label>
+                  <Input
+                    type="text"
+                    value={editNote}
+                    onChange={(e) => setEditNote(e.target.value)}
+                    placeholder="เช่น เลขที่ใบกำกับภาษี หรือเลขพัสดุ"
+                    className="h-10 text-sm"
+                  />
+                </div>
               </div>
 
               <p className="text-[11px] text-muted-foreground">

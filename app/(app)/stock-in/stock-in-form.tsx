@@ -45,7 +45,7 @@ function PurchaseForm({
     purchase_unit: preselected?.purchase_unit || 'แพ็ก',
     purchase_qty: '',
     units_per_pack: String(preselected?.purchase_unit_qty || 1),
-    goods_amount: '', shipping_amount: '0', discount_amount: '0', reference_note: '',
+    goods_amount: '', shipping_amount: '0', discount_amount: '0', reference_note: '', paid_by: '',
   });
   const update = (key: string, value: string) => setValues(v => ({ ...v, [key]: value }));
   const item = items.find(i => i.id === values.item_id);
@@ -102,7 +102,10 @@ function PurchaseForm({
           {field('discount_amount','ส่วนลด (บาท)',{ type:'number',min:'0',step:'0.01' })}
         </div>
         <p className="text-xs text-muted-foreground">ใช้ยอดรวมภาษีที่จ่ายจริง หากบิลมีหลายสินค้า ให้แบ่งค่าส่งให้แต่ละรายการก่อนบันทึก</p>
-        {field('reference_note','เลขบิล / ลิงก์ร้าน / หมายเหตุ',{ maxLength:500,required:false })}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {field('paid_by','ผู้จ่าย (เช่น เอ็ม, บัญชีร้าน)',{ maxLength:80,placeholder:'ระบุชื่อผู้สำรองจ่าย หรือ บัญชีร้าน',required:false })}
+          {field('reference_note','เลขบิล / ลิงก์ร้าน / หมายเหตุ',{ maxLength:500,required:false })}
+        </div>
         <div className="rounded-xl border bg-muted/40 p-4 text-sm tabular-nums" aria-live="polite">
           <p>รับเข้าคลัง <strong>{number(totals.baseQuantity)} {baseUnit}</strong></p>
           <p>ยอดสุทธิรวมค่าส่ง <strong>{number(totals.paid)} บาท</strong></p>

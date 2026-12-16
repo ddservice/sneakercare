@@ -1,4 +1,10 @@
-## สถานะล่าสุด 2026-12-16 — แยกสิทธิ์เมนู "ประวัติซื้อ / ต้นทุนรวม" (`purchase-history`) ออกจาก "รับของเข้าคลัง" (`stock-in`) (`0063`)
+## สถานะล่าสุด 2026-12-16 — ระบบระบุ "ผู้จ่าย (paid_by)" (`0064`) + ปรับดีไซน์หน้าคลังสินค้า Modern POS
+
+- **Migration `0064_payer_tracking.sql`:** เพิ่มคอลัมน์ `paid_by text` บน `public.inv_items` (และอัปเดต view `public.items` `security_invoker = on`), `public.inv_purchase_receipts` (อัปเดต RPC `inv_fn_receive_purchase` และ `inv_fn_update_purchase_receipt`), และ `public.sc_expense_entries` พร้อมกำหนดค่าเริ่มต้น `paid_by = 'เอ็ม'` ให้รายการเดิมทั้งหมดของ **SneakerCare สาขาวัดกู่เต้า**
+- **UI & สรุปยอดตามผู้จ่าย (`/inventory`, `/stock-in`, `/stock-in/prices`):** รองรับกรอก/แก้ไขชื่อผู้จ่าย (พร้อม autocomplete), แสดงป้ายผู้จ่ายบนการ์ด/ตารางและส่งออก Excel, และแสดงแถบสรุปยอดรวมแยกตามผู้จ่ายแบบคลิกกรองได้
+- **ปรับปรุง UX/UI คลังสินค้า (`107b2e9`):** แก้ global scrollbar และเพิ่ม `.scrollbar-none` ใน `app/globals.css`, ปรับแท็บ `InventoryShell` เป็น pill-in-rail, และรวม `/inventory` เป็น Executive Overview Card (พร้อม Proportional Cost Bar + Wrapped Category Legend) + Unified Responsive Data Table Card (มือถือ/แท็บเล็ต/เดสก์ท็อป)
+
+## สถานะก่อนหน้า 2026-12-16 — แยกสิทธิ์เมนู "ประวัติซื้อ / ต้นทุนรวม" (`purchase-history`) ออกจาก "รับของเข้าคลัง" (`stock-in`) (`0063`)
 
 - **Migration `0063_split_purchase_history_permission.sql`:** ขยาย CHECK constraint ของ `public.user_module_permissions.module_key` ให้รองรับ `'purchase-history'` พร้อมคงกฎ fail-closed (ผู้ใช้ที่เคยถูกซ่อน `'stock-in'` จะถูกซ่อน `'purchase-history'` ต่อเนื่องด้วย)
 - **สิทธิ์และ UI (`lib/permissions.ts`, `components/inventory-shell.tsx`, `app/(app)/stock-in/prices/page.tsx`, `app/(app)/stock-in/page.tsx`, `app/(app)/stock-in/stock-in-form.tsx`, `app/(app)/admin/users/user-forms.tsx`):** Super Admin สามารถตั้งให้ผู้ใช้ **รับของเข้าคลัง (`/stock-in`) ได้ แต่ซ่อนแท็บ/ลิงก์และบล็อกหน้า "ประวัติซื้อ / ต้นทุนรวม" (`/stock-in/prices`)** แยกกันอย่างอิสระที่ `/admin/users` → **กำหนดเมนู**

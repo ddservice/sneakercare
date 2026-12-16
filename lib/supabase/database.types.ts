@@ -561,14 +561,14 @@ isOneToOne: false
                   ]
                 },"inv_items": {
                   Row: {
-                    "base_unit": string,"category": string,"created_at": string,"default_min_stock_level": number,"id": string,"image_url": string | null,"is_active": boolean,"item_condition": string,"item_type": Database["public"]['Enums']["inv_item_type"],"name": string,"purchase_unit": string,"purchase_unit_qty": number,"sku": string | null,"tenant_id": string,"updated_at": string
+                    "base_unit": string,"category": string,"created_at": string,"default_min_stock_level": number,"id": string,"image_url": string | null,"is_active": boolean,"item_condition": string,"item_type": Database["public"]['Enums']["inv_item_type"],"name": string,"paid_by": string | null,"purchase_unit": string,"purchase_unit_qty": number,"sku": string | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_unit": string,"category": string,"created_at"?: string,"default_min_stock_level"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"item_condition"?: string,"item_type": Database["public"]['Enums']["inv_item_type"],"name": string,"purchase_unit": string,"purchase_unit_qty"?: number,"sku"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "base_unit": string,"category": string,"created_at"?: string,"default_min_stock_level"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"item_condition"?: string,"item_type": Database["public"]['Enums']["inv_item_type"],"name": string,"paid_by"?: string | null,"purchase_unit": string,"purchase_unit_qty"?: number,"sku"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "base_unit"?: string,"category"?: string,"created_at"?: string,"default_min_stock_level"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"item_condition"?: string,"item_type"?: Database["public"]['Enums']["inv_item_type"],"name"?: string,"purchase_unit"?: string,"purchase_unit_qty"?: number,"sku"?: string | null,"tenant_id"?: string,"updated_at"?: string
+                    "base_unit"?: string,"category"?: string,"created_at"?: string,"default_min_stock_level"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"item_condition"?: string,"item_type"?: Database["public"]['Enums']["inv_item_type"],"name"?: string,"paid_by"?: string | null,"purchase_unit"?: string,"purchase_unit_qty"?: number,"sku"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -649,14 +649,14 @@ isOneToOne: false
                   ]
                 },"inv_purchase_receipts": {
                   Row: {
-                    "base_quantity": number,"base_unit": string,"branch_id": string,"created_at": string,"discount_amount": number,"goods_amount": number,"id": string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"reference_note": string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number
+                    "base_quantity": number,"base_unit": string,"branch_id": string,"created_at": string,"discount_amount": number,"goods_amount": number,"id": string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by": string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"reference_note": string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_quantity": number,"base_unit": string,"branch_id": string,"created_at"?: string,"discount_amount": number,"goods_amount": number,"id"?: string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"reference_note"?: string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number
+                    "base_quantity": number,"base_unit": string,"branch_id": string,"created_at"?: string,"discount_amount": number,"goods_amount": number,"id"?: string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by"?: string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"reference_note"?: string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number
                   }
                   Update: {
-                    "base_quantity"?: number,"base_unit"?: string,"branch_id"?: string,"created_at"?: string,"discount_amount"?: number,"goods_amount"?: number,"id"?: string,"item_id"?: string,"item_name"?: string,"pack_count"?: number,"paid_amount"?: number,"payload"?: NonNullable<Json>,"performed_by"?: string,"purchase_date"?: string,"purchase_unit"?: string,"reference_note"?: string,"request_id"?: string,"shipping_amount"?: number,"stock_transaction_id"?: string,"supplier_name"?: string,"tenant_id"?: string,"units_per_pack"?: number
+                    "base_quantity"?: number,"base_unit"?: string,"branch_id"?: string,"created_at"?: string,"discount_amount"?: number,"goods_amount"?: number,"id"?: string,"item_id"?: string,"item_name"?: string,"pack_count"?: number,"paid_amount"?: number,"paid_by"?: string | null,"payload"?: NonNullable<Json>,"performed_by"?: string,"purchase_date"?: string,"purchase_unit"?: string,"reference_note"?: string,"request_id"?: string,"shipping_amount"?: number,"stock_transaction_id"?: string,"supplier_name"?: string,"tenant_id"?: string,"units_per_pack"?: number
                   }
                   Relationships: [
                     {
@@ -1726,14 +1726,14 @@ isOneToOne: false
                   ]
                 },"items": {
                   Row: {
-                    "base_unit": string,"category": string,"created_at": string,"default_min_stock_level": number,"id": string,"image_url": string | null,"is_active": boolean,"item_condition": string,"item_type": Database["public"]['Enums']["inv_item_type"],"name": string,"purchase_unit": string,"purchase_unit_qty": number,"sku": string | null,"tenant_id": string,"updated_at": string
+                    "base_unit": string,"category": string,"created_at": string,"default_min_stock_level": number,"id": string,"image_url": string | null,"is_active": boolean,"item_condition": string,"item_type": Database["public"]['Enums']["inv_item_type"],"name": string,"paid_by": string | null,"purchase_unit": string,"purchase_unit_qty": number,"sku": string | null,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                           "base_unit"?: string | null,"category"?: string | null,"created_at"?: string | null,"default_min_stock_level"?: number | null,"id"?: string | null,"image_url"?: string | null,"is_active"?: boolean | null,"item_condition"?: string | null,"item_type"?: Database["public"]['Enums']["inv_item_type"] | null,"name"?: string | null,"purchase_unit"?: string | null,"purchase_unit_qty"?: number | null,"sku"?: string | null,"tenant_id"?: string | null,"updated_at"?: string | null
+                           "base_unit"?: string | null,"category"?: string | null,"created_at"?: string | null,"default_min_stock_level"?: number | null,"id"?: string | null,"image_url"?: string | null,"is_active"?: boolean | null,"item_condition"?: string | null,"item_type"?: Database["public"]['Enums']["inv_item_type"] | null,"name"?: string | null,"paid_by"?: string | null,"purchase_unit"?: string | null,"purchase_unit_qty"?: number | null,"sku"?: string | null,"tenant_id"?: string | null,"updated_at"?: string | null
                          }
                         Update: {
-                           "base_unit"?: string | null,"category"?: string | null,"created_at"?: string | null,"default_min_stock_level"?: number | null,"id"?: string | null,"image_url"?: string | null,"is_active"?: boolean | null,"item_condition"?: string | null,"item_type"?: Database["public"]['Enums']["inv_item_type"] | null,"name"?: string | null,"purchase_unit"?: string | null,"purchase_unit_qty"?: number | null,"sku"?: string | null,"tenant_id"?: string | null,"updated_at"?: string | null
+                           "base_unit"?: string | null,"category"?: string | null,"created_at"?: string | null,"default_min_stock_level"?: number | null,"id"?: string | null,"image_url"?: string | null,"is_active"?: boolean | null,"item_condition"?: string | null,"item_type"?: Database["public"]['Enums']["inv_item_type"] | null,"name"?: string | null,"paid_by"?: string | null,"purchase_unit"?: string | null,"purchase_unit_qty"?: number | null,"sku"?: string | null,"tenant_id"?: string | null,"updated_at"?: string | null
                          }
                         Relationships: [
                     {

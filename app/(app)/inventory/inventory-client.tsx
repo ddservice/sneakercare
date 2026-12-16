@@ -48,6 +48,7 @@ export type InventoryRow = {
   sku?: string | null;
   image_url?: string | null;
   item_condition?: "new" | "used";
+  paid_by?: string | null;
   name: string;
   item_type: string;
   category: string;
@@ -223,6 +224,7 @@ export function InventoryClient({
   // Search, Filter, Sort & Group State
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [payerFilter, setPayerFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "consumable" | "inventory">("all");
   const [conditionFilter, setConditionFilter] = useState<"all" | "new" | "used">("all");
   const [filterLowStockOnly, setFilterLowStockOnly] = useState(false);
@@ -245,6 +247,7 @@ export function InventoryClient({
   const [editItemType, setEditItemType] = useState<"consumable" | "inventory">("consumable");
   const [editCondition, setEditCondition] = useState<"new" | "used">("new");
   const [editImageUrl, setEditImageUrl] = useState<string>("");
+  const [editPaidBy, setEditPaidBy] = useState<string>("");
   const [editUnit, setEditUnit] = useState("");
   const [editPurchaseUnit, setEditPurchaseUnit] = useState("");
   const [editPurchaseQty, setEditPurchaseQty] = useState("1");
@@ -263,6 +266,7 @@ export function InventoryClient({
   const [newItemType, setNewItemType] = useState<"consumable" | "inventory">("consumable");
   const [newCondition, setNewCondition] = useState<"new" | "used">("new");
   const [newImageUrl, setNewImageUrl] = useState<string>("");
+  const [newPaidBy, setNewPaidBy] = useState<string>("");
   const [newUnit, setNewUnit] = useState("ขวด");
   const [newPurchaseUnit, setNewPurchaseUnit] = useState("");
   const [newPurchaseQty, setNewPurchaseQty] = useState("1");
@@ -287,6 +291,8 @@ export function InventoryClient({
     setNewItemType(defaultType);
     setNewCondition("new");
     setNewImageUrl("");
+    const firstPayer = items.find((i) => i.paid_by && i.paid_by.trim())?.paid_by?.trim() || "";
+    setNewPaidBy(firstPayer);
     setNewUnit("ขวด");
     setNewPurchaseUnit("");
     setNewPurchaseQty("1");
@@ -353,6 +359,23 @@ export function InventoryClient({
     return Array.from(map.values()).sort((a, b) => b.totalValue - a.totalValue || b.count - a.count);
   }, [items]);
 
+  const payerBreakdown = useMemo(() => {
+    const map = new Map<string, { payer: string; count: number; totalValue: number }>();
+    for (const item of items) {
+      const p = (item.paid_by ?? "").trim();
+      if (!p) continue;
+      const cur = map.get(p) ?? { payer: p, count: 0, totalValue: 0 };
+      cur.count += 1;
+      cur.totalValue += item.total_value || 0;
+      map.set(p, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.totalValue - a.totalValue || b.count - a.count);
+  }, [items]);
+
+  const datalistPayers = useMemo(() => {
+    return Array.from(new Set([...payerBreakdown.map((p) => p.payer), "บัญชีร้าน"]));
+  }, [payerBreakdown]);
+
   const filteredItems = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return items.filter((item) => {
@@ -360,16 +383,18 @@ export function InventoryClient({
         !q ||
         item.name.toLowerCase().includes(q) ||
         (item.sku && item.sku.toLowerCase().includes(q)) ||
-        (item.category && item.category.toLowerCase().includes(q));
+        (item.category && item.category.toLowerCase().includes(q)) ||
+        (item.paid_by && item.paid_by.toLowerCase().includes(q));
       const matchCat = categoryFilter === "all" || item.category === categoryFilter;
+      const matchPayer = payerFilter === "all" || (item.paid_by ?? "").trim() === payerFilter;
       const matchType = typeFilter === "all" || item.item_type === typeFilter;
       const itemCond = item.item_condition === "used" ? "used" : "new";
       const matchCond = conditionFilter === "all" || itemCond === conditionFilter;
       const matchLow = !filterLowStockOnly || (item.is_low_stock && !item.alert_muted);
       const matchOut = !filterOutOfStockOnly || item.current_qty <= 0;
-      return matchSearch && matchCat && matchType && matchCond && matchLow && matchOut;
+      return matchSearch && matchCat && matchPayer && matchType && matchCond && matchLow && matchOut;
     });
-  }, [items, searchTerm, categoryFilter, typeFilter, conditionFilter, filterLowStockOnly, filterOutOfStockOnly]);
+  }, [items, searchTerm, categoryFilter, payerFilter, typeFilter, conditionFilter, filterLowStockOnly, filterOutOfStockOnly]);
 
   const sortedItems = useMemo(() => {
     const dir = sortDir === "asc" ? 1 : -1;
@@ -522,6 +547,7 @@ export function InventoryClient({
     filterLowStockOnly ||
       filterOutOfStockOnly ||
       categoryFilter !== "all" ||
+      payerFilter !== "all" ||
       typeFilter !== "all" ||
       conditionFilter !== "all" ||
       searchTerm.trim()
@@ -531,6 +557,7 @@ export function InventoryClient({
     setFilterLowStockOnly(false);
     setFilterOutOfStockOnly(false);
     setCategoryFilter("all");
+    setPayerFilter("all");
     setTypeFilter("all");
     setConditionFilter("all");
     setSearchTerm("");
@@ -544,6 +571,7 @@ export function InventoryClient({
     setEditItemType(item.item_type === "consumable" ? "consumable" : "inventory");
     setEditCondition(item.item_condition === "used" ? "used" : "new");
     setEditImageUrl(item.image_url || "");
+    setEditPaidBy(item.paid_by || "");
     setEditUnit(item.base_unit || "ชิ้น");
     setEditPurchaseUnit(item.purchase_unit || item.base_unit || "ชิ้น");
     setEditPurchaseQty(String(item.purchase_unit_qty ?? 1));
@@ -600,6 +628,7 @@ export function InventoryClient({
         item_type: editItemType,
         item_condition: editCondition,
         image_url: editImageUrl.trim() || null,
+        ...(isCostVisible ? { paid_by: editPaidBy.trim() || null } : {}),
         base_unit: editUnit.trim() || "ชิ้น",
         purchase_unit: editPurchaseUnit.trim() || editUnit.trim() || "ชิ้น",
         purchase_unit_qty: parsedPurchaseQty,
@@ -626,6 +655,7 @@ export function InventoryClient({
                 item_type: editItemType,
                 item_condition: editCondition,
                 image_url: editImageUrl.trim() || null,
+                paid_by: isCostVisible ? (editPaidBy.trim() || null) : i.paid_by,
                 base_unit: editUnit.trim() || "ชิ้น",
                 purchase_unit: editPurchaseUnit.trim() || editUnit.trim() || "ชิ้น",
                 purchase_unit_qty: parsedPurchaseQty,
@@ -665,6 +695,7 @@ export function InventoryClient({
         item_type: newItemType,
         item_condition: newCondition,
         image_url: newImageUrl.trim() || null,
+        ...(isCostVisible ? { paid_by: newPaidBy.trim() || null } : {}),
         base_unit: newUnit.trim() || "ชิ้น",
         purchase_unit: newPurchaseUnit.trim() || newUnit.trim() || "ชิ้น",
         purchase_unit_qty: parsedPurchaseQty,
@@ -688,6 +719,7 @@ export function InventoryClient({
             item_type: newItemType,
             item_condition: newCondition,
             image_url: newImageUrl.trim() || null,
+            paid_by: isCostVisible ? (newPaidBy.trim() || null) : null,
             base_unit: newUnit.trim() || "ชิ้น",
             purchase_unit: newPurchaseUnit.trim() || newUnit.trim() || "ชิ้น",
             purchase_unit_qty: parsedPurchaseQty,
@@ -743,6 +775,7 @@ export function InventoryClient({
         สถานะ: i.min_stock_level <= 0 ? "ไม่ต้องเติม" : i.is_low_stock ? (i.alert_muted ? "ปิดแจ้งเตือน" : "ใกล้หมด") : "ปกติ",
       };
       if (isCostVisible) {
+        row["ผู้จ่าย"] = i.paid_by || "-";
         row["ต้นทุนเฉลี่ย/หน่วย (บาท)"] = i.avg_unit_cost;
         row["มูลค่าคงเหลือ (บาท)"] = Number(i.total_value.toFixed(2));
       }
@@ -843,6 +876,7 @@ export function InventoryClient({
               <div className="mt-1 text-sm font-semibold leading-snug text-foreground">{item.name}</div>
               <div className="mt-0.5 text-xs text-muted-foreground">
                 {itemTypeLabel(item.item_type)} · {noMin ? "ไม่มีขั้นต่ำ" : `ขั้นต่ำ ${formatQty(item.min_stock_level)} ${item.base_unit}`}
+                {isCostVisible && item.paid_by ? ` · ผู้จ่าย: ${item.paid_by}` : ""}
               </div>
             </div>
           </div>
@@ -981,6 +1015,7 @@ export function InventoryClient({
               </div>
               <div className="text-[11px] text-muted-foreground">
                 หน่วย: {item.base_unit} · {itemTypeLabel(item.item_type)}
+                {isCostVisible && item.paid_by ? ` · ผู้จ่าย: ${item.paid_by}` : ""}
               </div>
             </div>
           </div>
@@ -1398,6 +1433,45 @@ export function InventoryClient({
                   </table>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Payer Breakdown Strip (สรุปยอดแยกตามผู้จ่าย เช่น เอ็ม / หุ้นส่วน / บัญชีร้าน) */}
+          {isCostVisible && payerBreakdown.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-border/75 bg-card px-4 py-2.5 text-xs sm:px-5">
+              <span className="mr-1 font-medium text-muted-foreground">สรุปตามผู้จ่าย:</span>
+              <button
+                type="button"
+                onClick={() => setPayerFilter("all")}
+                className={`inline-flex min-h-[28px] items-center rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                  payerFilter === "all"
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                ทั้งหมด
+              </button>
+              {payerBreakdown.map((p) => {
+                const active = payerFilter === p.payer;
+                return (
+                  <button
+                    key={p.payer}
+                    type="button"
+                    onClick={() => setPayerFilter(active ? "all" : p.payer)}
+                    className={`inline-flex min-h-[28px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums transition-colors ${
+                      active
+                        ? "border-[#14532D] bg-[#EEF5F0] text-[#14532D] dark:border-emerald-500 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        : "border-border bg-background text-foreground hover:bg-muted/50"
+                    }`}
+                  >
+                    <span>{p.payer}</span>
+                    <span className="font-semibold text-[#14532D] dark:text-emerald-400">
+                      ฿{formatMoney(p.totalValue)}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">({p.count})</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </section>
@@ -2033,6 +2107,21 @@ export function InventoryClient({
                 </div>
               </div>
 
+              {isCostVisible && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">ผู้จ่าย (Payer)</Label>
+                  <Input
+                    type="text"
+                    maxLength={80}
+                    list="inventory-payer-suggestions"
+                    value={editPaidBy}
+                    onChange={(e) => setEditPaidBy(e.target.value)}
+                    placeholder="เช่น เอ็ม, บัญชีร้าน"
+                    className="h-10 text-sm"
+                  />
+                </div>
+              )}
+
               <div className={`grid gap-3 ${isCostVisible ? "grid-cols-3" : "grid-cols-2"}`}>
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-muted-foreground">
@@ -2477,6 +2566,21 @@ export function InventoryClient({
                 </div>
               </div>
 
+              {isCostVisible && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">ผู้จ่าย (Payer)</Label>
+                  <Input
+                    type="text"
+                    maxLength={80}
+                    list="inventory-payer-suggestions"
+                    value={newPaidBy}
+                    onChange={(e) => setNewPaidBy(e.target.value)}
+                    placeholder="เช่น เอ็ม, บัญชีร้าน"
+                    className="h-10 text-sm"
+                  />
+                </div>
+              )}
+
               <div className={`grid gap-3 ${isCostVisible ? "grid-cols-3" : "grid-cols-2"}`}>
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-muted-foreground">ยอดยกมาเริ่มต้น</Label>
@@ -2612,6 +2716,11 @@ export function InventoryClient({
           </div>
         </ModalBackdrop>
       )}
+      <datalist id="inventory-payer-suggestions">
+        {datalistPayers.map((p) => (
+          <option key={p} value={p} />
+        ))}
+      </datalist>
     </InventoryShell>
   );
 }

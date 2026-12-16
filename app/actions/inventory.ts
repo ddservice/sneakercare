@@ -17,6 +17,7 @@ export type InventoryItemInput = {
   item_type?: string;
   item_condition?: "new" | "used";
   image_url?: string | null;
+  paid_by?: string | null;
   base_unit: string;
   purchase_unit?: string;
   purchase_unit_qty?: number;
@@ -172,6 +173,8 @@ export async function updateInventoryItem(data: InventoryItemInput) {
     data.item_condition === "used" ? "used" : data.item_condition === "new" ? "new" : undefined;
   const cleanImageUrl =
     data.image_url !== undefined ? (data.image_url?.trim() || null) : undefined;
+  const cleanPaidBy =
+    data.paid_by !== undefined ? (data.paid_by?.trim().slice(0, 80) || null) : undefined;
   const cleanPurchaseQty =
     typeof data.purchase_unit_qty === "number" && Number.isFinite(data.purchase_unit_qty) && data.purchase_unit_qty > 0
       ? data.purchase_unit_qty
@@ -187,6 +190,7 @@ export async function updateInventoryItem(data: InventoryItemInput) {
       ...(cleanItemType ? { item_type: cleanItemType } : {}),
       ...(cleanCondition ? { item_condition: cleanCondition } : {}),
       ...(cleanImageUrl !== undefined ? { image_url: cleanImageUrl } : {}),
+      ...(cleanPaidBy !== undefined ? { paid_by: cleanPaidBy } : {}),
       base_unit: data.base_unit.trim() || "ชิ้น",
       purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
       ...(cleanPurchaseQty ? { purchase_unit_qty: cleanPurchaseQty } : {}),
@@ -287,6 +291,7 @@ export async function createInventoryItem(data: InventoryItemInput) {
   const cleanItemType = data.item_type === "consumable" ? "consumable" : "inventory";
   const cleanCondition = data.item_condition === "used" ? "used" : "new";
   const cleanImageUrl = data.image_url?.trim() || null;
+  const cleanPaidBy = data.paid_by?.trim().slice(0, 80) || null;
   const cleanCategory = data.category?.trim() || "ทั่วไป";
   const cleanPurchaseQty =
     typeof data.purchase_unit_qty === "number" && Number.isFinite(data.purchase_unit_qty) && data.purchase_unit_qty > 0
@@ -317,6 +322,7 @@ export async function createInventoryItem(data: InventoryItemInput) {
       item_type: cleanItemType,
       item_condition: cleanCondition,
       image_url: cleanImageUrl,
+      paid_by: cleanPaidBy,
       base_unit: data.base_unit.trim() || "ชิ้น",
       purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
       purchase_unit_qty: cleanPurchaseQty,
@@ -346,6 +352,7 @@ export async function createInventoryItem(data: InventoryItemInput) {
         item_type: cleanItemType,
         item_condition: cleanCondition,
         image_url: cleanImageUrl,
+        paid_by: cleanPaidBy,
         base_unit: data.base_unit.trim() || "ชิ้น",
         purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
         purchase_unit_qty: cleanPurchaseQty,
