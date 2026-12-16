@@ -5,9 +5,11 @@ import QRCode from "qrcode";
 import { PrintModalPortal } from "@/components/print-modal-portal";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { parseItemModel } from "@/lib/service-categories";
 import { formatThaiFullDate } from "@/lib/order-urgency";
 import { thaiBahtText } from "@/lib/bahttext";
+import { settleInclusiveVat } from "@/lib/money";
 import type { ShopProfile } from "@/app/actions/shop-settings";
 import { Printer, Receipt, Tag, FileText, X } from "lucide-react";
 
@@ -20,6 +22,7 @@ export type PrintableOrderServiceLine = {
 export type PrintablePosOrder = {
   id: string;
   order_no: string;
+  receipt_no?: string | null;
   public_token: string | null;
   customer_name: string;
   customer_phone: string;
@@ -32,6 +35,7 @@ export type PrintablePosOrder = {
   discount_amount: number;
   net_amount: number;
   received_at: string;
+  paid_at?: string | null;
   due_date: string | null;
   notes: string | null;
   services: PrintableOrderServiceLine[];
@@ -40,9 +44,9 @@ export type PrintablePosOrder = {
 export type PrintFormat = "slip58" | "tag58" | "a4";
 
 const PAYMENT_LABEL: Record<string, string> = {
-  cash: "เงินสด",
-  transfer: "โอนเงิน",
-  credit: "บัตรเครดิต",
+  cash: "เงินสด (CA)",
+  transfer: "โอนเงิน (TR)",
+  credit: "บัตรเครดิต (CR)",
   unpaid: "ชำระตอนรับสินค้า",
 };
 
@@ -62,6 +66,9 @@ export function PosReceiptPrintModal({
   onClose: () => void;
 }) {
   const [format, setFormat] = useState<PrintFormat>(initialFormat);
+  const [copyType, setCopyType] = useState<"original" | "copy">("original");
+  const [customerAddress, setCustomerAddress] = useState("");
+  const [customerTaxId, setCustomerTaxId] = useState("");
   const [qrState, setQrState] = useState<{ token: string; url: string } | null>(null);
 
   useEffect(() => {
@@ -93,6 +100,13 @@ export function PosReceiptPrintModal({
     .join(" · ");
   const isPaid = order.payment_method !== "unpaid";
   const isThermal = format === "slip58" || format === "tag58";
+  const displayReceiptNo = order.receipt_no || order.order_no;
+  const hasSeparateOrderRef = Boolean(order.receipt_no && order.receipt_no !== order.order_no);
+  const issueDateStr = formatThaiFullDate(order.paid_at || order.received_at);
+  const vatBreakdown =
+    shopProfile.vatRegistered && isPaid && order.net_amount > 0
+      ? settleInclusiveVat(order.net_amount, "7")
+      : null;
 
   return (
     <PrintModalPortal>
@@ -110,7 +124,7 @@ export function PosReceiptPrintModal({
         `}</style>
       )}
       <ModalBackdrop onClose={onClose} className="print:static print:block print:bg-white print:p-0">
-        <div className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-border bg-card shadow-xl print:m-0 print:max-w-none print:rounded-none print:border-0 print:bg-white print:shadow-none">
+        <div className="my-auto w-full max-w-4xl overflow-hidden rounded-2xl border border-border bg-card shadow-xl print:m-0 print:max-w-none print:rounded-none print:border-0 print:bg-white print:shadow-none">
           {/* Screen Controls Header (Hidden when printing) */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3 print:hidden">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -118,7 +132,7 @@ export function PosReceiptPrintModal({
                 [
                   { id: "slip58", label: "สลิป 58mm", icon: Receipt },
                   { id: "tag58", label: "แท็กติดของ 58mm", icon: Tag },
-                  { id: "a4", label: "ใบเสร็จ A4 เต็มรูป", icon: FileText },
+                  { id: "a4", label: "ใบเสร็จทางการ A4", icon: FileText },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
@@ -139,7 +153,35 @@ export function PosReceiptPrintModal({
                   </button>
                 );
               })}
+
+              {format === "a4" && isPaid && (
+                <div className="ml-1 inline-flex rounded-lg border border-border bg-card p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setCopyType("original")}
+                    className={`h-7 rounded-md px-2.5 font-medium ${
+                      copyType === "original"
+                        ? "bg-foreground text-background"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    ต้นฉบับ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCopyType("copy")}
+                    className={`h-7 rounded-md px-2.5 font-medium ${
+                      copyType === "copy"
+                        ? "bg-foreground text-background"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    สำเนา
+                  </button>
+                </div>
+              )}
             </div>
+
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -159,14 +201,30 @@ export function PosReceiptPrintModal({
             </div>
           </div>
 
-          {isThermal && (
+          {/* Contextual Options Bar (Hidden when printing) */}
+          {isThermal ? (
             <div className="border-b border-border bg-muted/25 px-4 py-2 text-[11px] text-muted-foreground print:hidden">
-              รองรับเครื่องพิมพ์ความร้อน 58mm — หากต่อลิ้นชักเก็บเงินหลังเครื่องพิมพ์และเปิด «Open Cash Drawer» ในไดรเวอร์ ลิ้นชักจะเด้งออกอัตโนมัติหลังพิมพ์สลิป
+              รองรับเครื่องพิมพ์ความร้อน 58mm — เลขหัวบิลแยกอัตโนมัติ (<strong>TR</strong> = เงินโอน · <strong>CA</strong> = เงินสด · <strong>CR</strong> = บัตร) · ต่อลิ้นชักเก็บเงินหลังเครื่องพิมพ์และเปิด «Open Cash Drawer» ในไดรเวอร์ ลิ้นชักจะเด้งออกอัตโนมัติหลังพิมพ์
+            </div>
+          ) : (
+            <div className="grid gap-2 border-b border-border bg-muted/25 px-4 py-2.5 sm:grid-cols-2 print:hidden">
+              <Input
+                value={customerTaxId}
+                onChange={(e) => setCustomerTaxId(e.target.value)}
+                placeholder="เลขผู้เสียภาษีลูกค้า (ไม่บังคับ — กรอกเมื่อลูกค้าขอบิลเต็มรูป)"
+                className="h-8 bg-card text-xs"
+              />
+              <Input
+                value={customerAddress}
+                onChange={(e) => setCustomerAddress(e.target.value)}
+                placeholder="ที่อยู่ลูกค้าบนใบเสร็จ (ไม่บังคับ)"
+                className="h-8 bg-card text-xs"
+              />
             </div>
           )}
 
           {/* Print Preview Canvas */}
-          <div className="max-h-[75vh] overflow-y-auto bg-muted/30 p-4 sm:p-6 print:max-h-none print:overflow-visible print:bg-white print:p-0">
+          <div className="max-h-[72vh] overflow-y-auto bg-muted/30 p-4 sm:p-6 print:max-h-none print:overflow-visible print:bg-white print:p-0">
             {/* ── FORMAT 1: 58mm THERMAL SLIP ── */}
             {format === "slip58" && (
               <div className="printable-area printable-58mm mx-auto w-[224px] rounded-lg border border-border bg-white p-3 text-[11px] leading-snug text-black shadow-xs print:rounded-none print:border-0 print:shadow-none">
@@ -180,20 +238,32 @@ export function PosReceiptPrintModal({
                     />
                   )}
                   <div className="text-[13px] font-bold">{shopProfile.name}</div>
+                  {shopProfile.vatBranchName && (
+                    <div className="text-[10px]">สาขา: {shopProfile.vatBranchName}</div>
+                  )}
                   {shopProfile.phone && <div className="text-[10px]">โทร {shopProfile.phone}</div>}
+                  {shopProfile.taxId && shopProfile.taxId !== "-" && (
+                    <div className="text-[9px]">TAX ID: {shopProfile.taxId}</div>
+                  )}
                   <div className="mt-1 border-y border-dashed border-black py-1 text-[11px] font-bold">
-                    {isPaid ? "ใบเสร็จรับเงินอย่างย่อ / ใบรับงาน" : "ใบรับงานบริการ (ชำระตอนรับ)"}
+                    {isPaid ? "ใบเสร็จรับเงินอย่างย่อ" : "ใบรับงาน (ยังไม่ชำระเงิน)"}
                   </div>
                 </div>
 
                 <div className="mt-2 space-y-0.5 text-[10px]">
                   <div className="flex justify-between">
-                    <span>เลขที่:</span>
-                    <span className="font-mono font-bold">{order.order_no}</span>
+                    <span>{isPaid ? "เลขที่ใบเสร็จ:" : "เลขที่ใบงาน:"}</span>
+                    <span className="font-mono font-bold">{displayReceiptNo}</span>
                   </div>
+                  {hasSeparateOrderRef && (
+                    <div className="flex justify-between">
+                      <span>อ้างอิงใบงาน:</span>
+                      <span className="font-mono">{order.order_no}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
-                    <span>รับงาน:</span>
-                    <span>{formatThaiFullDate(order.received_at)}</span>
+                    <span>วันที่:</span>
+                    <span>{issueDateStr}</span>
                   </div>
                   {order.due_date && (
                     <div className="flex justify-between font-bold">
@@ -246,12 +316,24 @@ export function PosReceiptPrintModal({
                       </div>
                     </>
                   )}
+                  {vatBreakdown && (
+                    <>
+                      <div className="flex justify-between text-[9px]">
+                        <span>มูลค่าก่อน VAT</span>
+                        <span className="tabular-nums">{fmtBaht(Number(vatBreakdown.subtotal))}</span>
+                      </div>
+                      <div className="flex justify-between text-[9px]">
+                        <span>VAT 7%</span>
+                        <span className="tabular-nums">{fmtBaht(Number(vatBreakdown.vatAmount))}</span>
+                      </div>
+                    </>
+                  )}
                   <div className="flex justify-between text-[13px] font-bold">
                     <span>ยอดสุทธิ</span>
                     <span className="tabular-nums">฿{fmtBaht(order.net_amount)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>การชำระ:</span>
+                    <span>ช่องทาง:</span>
                     <span className="font-semibold">
                       {PAYMENT_LABEL[order.payment_method] ?? order.payment_method}
                     </span>
@@ -282,8 +364,11 @@ export function PosReceiptPrintModal({
                 <div className="border-b-2 border-black pb-1.5 text-center">
                   <div className="text-[10px] font-semibold">ป้ายติดงาน (WORKSHOP TAG)</div>
                   <div className="mt-0.5 font-mono text-[15px] font-bold tracking-tight">
-                    {order.order_no}
+                    {displayReceiptNo}
                   </div>
+                  {hasSeparateOrderRef && (
+                    <div className="font-mono text-[10px]">REF: {order.order_no}</div>
+                  )}
                 </div>
 
                 <div className="mt-2 rounded border border-black p-1.5 text-center">
@@ -325,80 +410,107 @@ export function PosReceiptPrintModal({
               </div>
             )}
 
-            {/* ── FORMAT 3: FULL A4 OFFICIAL RECEIPT ── */}
+            {/* ── FORMAT 3: FORMAL THAI A4 OFFICIAL RECEIPT ── */}
             {format === "a4" && (
               <div className="printable-area mx-auto w-full max-w-[210mm] rounded-lg border border-border bg-white p-6 text-xs text-black shadow-xs sm:p-8 print:rounded-none print:border-0 print:p-0 print:shadow-none">
-                {/* Header */}
+                {/* Official Top Header */}
                 <div className="flex items-start justify-between gap-4 border-b-2 border-black pb-4">
-                  <div className="flex items-start gap-3">
+                  <div className="flex items-start gap-3.5">
                     {shopProfile.logoUrl && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={shopProfile.logoUrl}
                         alt={shopProfile.name}
-                        className="h-14 w-auto max-w-[120px] object-contain"
+                        className="h-16 w-auto max-w-[130px] object-contain"
                       />
                     )}
-                    <div>
-                      <h2 className="text-base font-bold">{shopProfile.name}</h2>
-                      {shopProfile.address && shopProfile.address !== "-" && (
-                        <p className="mt-0.5 max-w-md text-[11px] leading-relaxed">{shopProfile.address}</p>
+                    <div className="space-y-0.5">
+                      <h2 className="text-base font-bold leading-tight">{shopProfile.name}</h2>
+                      {shopProfile.vatBranchName && (
+                        <p className="text-[11px] font-semibold">สาขา: {shopProfile.vatBranchName}</p>
                       )}
-                      <div className="mt-1 flex flex-wrap gap-x-4 text-[11px]">
-                        {shopProfile.phone && <span>โทร: {shopProfile.phone}</span>}
+                      {shopProfile.address && shopProfile.address !== "-" && (
+                        <p className="max-w-md text-[11px] leading-relaxed">{shopProfile.address}</p>
+                      )}
+                      <div className="flex flex-wrap gap-x-4 pt-0.5 text-[11px]">
+                        {shopProfile.phone && <span>โทรศัพท์: {shopProfile.phone}</span>}
                         {shopProfile.taxId && shopProfile.taxId !== "-" && (
                           <span>เลขประจำตัวผู้เสียภาษี: {shopProfile.taxId}</span>
                         )}
                       </div>
                     </div>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <div className="text-base font-bold">
-                      {isPaid ? "ใบเสร็จรับเงิน / ใบรับงาน" : "ใบรับงานบริการ"}
+
+                  {/* Right Official Document Box */}
+                  <div className="min-w-[210px] shrink-0 border border-black p-2.5 text-right">
+                    <div className="text-sm font-bold">
+                      {isPaid
+                        ? shopProfile.vatRegistered
+                          ? "ใบเสร็จรับเงิน / ใบกำกับภาษี"
+                          : "ใบเสร็จรับเงิน"
+                        : "ใบรับงานบริการ (ยังไม่ชำระ)"}
                     </div>
-                    <div className="text-[10px] uppercase tracking-wider">
-                      {isPaid ? "RECEIPT / SERVICE TICKET" : "SERVICE ORDER"}
+                    <div className="text-[10px] font-semibold uppercase tracking-wider">
+                      {isPaid
+                        ? `${shopProfile.vatRegistered ? "RECEIPT / TAX INVOICE" : "OFFICIAL RECEIPT"} (${
+                            copyType === "original" ? "ORIGINAL / ต้นฉบับ" : "COPY / สำเนา"
+                          })`
+                        : "SERVICE CLAIM TICKET"}
                     </div>
-                    <div className="mt-2 space-y-0.5 text-[11px]">
-                      <div>
-                        เลขที่เอกสาร: <strong className="font-mono">{order.order_no}</strong>
+                    <div className="mt-2 space-y-0.5 border-t border-black pt-1.5 text-[11px]">
+                      <div className="flex justify-between gap-2">
+                        <span>{isPaid ? "เลขที่เอกสาร:" : "เลขที่ใบงาน:"}</span>
+                        <strong className="font-mono">{displayReceiptNo}</strong>
                       </div>
-                      <div>วันที่รับงาน: {formatThaiFullDate(order.received_at)}</div>
+                      {hasSeparateOrderRef && (
+                        <div className="flex justify-between gap-2 text-[10px]">
+                          <span>อ้างอิงใบงาน:</span>
+                          <span className="font-mono">{order.order_no}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between gap-2">
+                        <span>วันที่ออกเอกสาร:</span>
+                        <span>{issueDateStr}</span>
+                      </div>
                       {order.due_date && (
-                        <div>
-                          กำหนดนัดรับ: <strong>{formatThaiFullDate(order.due_date)}</strong>
+                        <div className="flex justify-between gap-2">
+                          <span>กำหนดนัดรับ:</span>
+                          <strong>{formatThaiFullDate(order.due_date)}</strong>
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
 
-                {/* Customer & Item Details */}
+                {/* Customer & Item Information Grid */}
                 <div className="mt-4 grid grid-cols-2 gap-4 border border-black p-3 text-[11px]">
                   <div className="space-y-1">
-                    <div className="font-bold">ข้อมูลลูกค้า</div>
-                    <div>ชื่อลูกค้า: {order.customer_name}</div>
-                    <div>เบอร์โทรศัพท์: {order.customer_phone}</div>
+                    <div className="font-bold underline underline-offset-2">ได้รับเงินจาก / ข้อมูลลูกค้า</div>
                     <div>
-                      สถานะชำระเงิน:{" "}
-                      <strong>{PAYMENT_LABEL[order.payment_method] ?? order.payment_method}</strong>
+                      ชื่อลูกค้า: <strong>{order.customer_name}</strong>
                     </div>
+                    <div>เบอร์โทรศัพท์: {order.customer_phone}</div>
+                    {customerTaxId.trim() && (
+                      <div>เลขประจำตัวผู้เสียภาษี: {customerTaxId.trim()}</div>
+                    )}
+                    {customerAddress.trim() && <div>ที่อยู่: {customerAddress.trim()}</div>}
                   </div>
                   <div className="space-y-1 border-l border-black pl-4">
-                    <div className="font-bold">รายละเอียดสิ่งของที่ส่งดูแล</div>
-                    <div>รายการ: {itemDesc || "-"}</div>
+                    <div className="font-bold underline underline-offset-2">รายละเอียดงานบริการ</div>
+                    <div>สิ่งของ: {itemDesc || "-"}</div>
                     {order.shoe_size && <div>ไซซ์ / ขนาด: {order.shoe_size}</div>}
+                    <div>วันที่รับงาน: {formatThaiFullDate(order.received_at)}</div>
                     {order.notes && <div>หมายเหตุ / ตำหนิเดิม: {order.notes}</div>}
                   </div>
                 </div>
 
-                {/* Service Line Items Table */}
+                {/* Official Line Items Table */}
                 <table className="mt-4 w-full border-collapse border border-black text-[11px]">
                   <thead>
                     <tr className="bg-neutral-200">
                       <th className="w-12 border border-black px-2 py-2 text-center font-bold">ลำดับ</th>
-                      <th className="border border-black px-3 py-2 text-left font-bold">รายการบริการ</th>
-                      <th className="w-20 border border-black px-2 py-2 text-center font-bold">จำนวน</th>
+                      <th className="border border-black px-3 py-2 text-left font-bold">รายการ (Description)</th>
+                      <th className="w-16 border border-black px-2 py-2 text-center font-bold">จำนวน</th>
                       <th className="w-28 border border-black px-2 py-2 text-right font-bold">ราคา/หน่วย</th>
                       <th className="w-28 border border-black px-2 py-2 text-right font-bold">จำนวนเงิน (บาท)</th>
                     </tr>
@@ -427,7 +539,7 @@ export function PosReceiptPrintModal({
                       <>
                         <tr>
                           <td colSpan={4} className="border border-black px-3 py-1.5 text-right">
-                            ยอดรวมก่อนส่วนลด
+                            รวมเป็นเงินก่อนหักส่วนลด
                           </td>
                           <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                             {fmtBaht(order.gross_amount)}
@@ -435,7 +547,7 @@ export function PosReceiptPrintModal({
                         </tr>
                         <tr>
                           <td colSpan={4} className="border border-black px-3 py-1.5 text-right">
-                            ส่วนลด
+                            หัก ส่วนลด
                           </td>
                           <td className="border border-black px-2 py-1.5 text-right tabular-nums">
                             -{fmtBaht(order.discount_amount)}
@@ -443,49 +555,94 @@ export function PosReceiptPrintModal({
                         </tr>
                       </>
                     )}
+                    {vatBreakdown && (
+                      <>
+                        <tr>
+                          <td colSpan={4} className="border border-black px-3 py-1.5 text-right">
+                            มูลค่าก่อนภาษีมูลค่าเพิ่ม (Pre-VAT)
+                          </td>
+                          <td className="border border-black px-2 py-1.5 text-right tabular-nums">
+                            {fmtBaht(Number(vatBreakdown.subtotal))}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td colSpan={4} className="border border-black px-3 py-1.5 text-right">
+                            ภาษีมูลค่าเพิ่ม 7% (VAT 7%)
+                          </td>
+                          <td className="border border-black px-2 py-1.5 text-right tabular-nums">
+                            {fmtBaht(Number(vatBreakdown.vatAmount))}
+                          </td>
+                        </tr>
+                      </>
+                    )}
                     <tr className="bg-neutral-200 font-bold">
-                      <td colSpan={3} className="border border-black px-3 py-2">
+                      <td colSpan={3} className="border border-black px-3 py-2 text-center">
                         ({thaiBahtText(order.net_amount)})
                       </td>
-                      <td className="border border-black px-3 py-2 text-right">ยอดสุทธิ</td>
-                      <td className="border border-black px-2 py-2 text-right tabular-nums">
+                      <td className="border border-black px-3 py-2 text-right">จำนวนเงินรวมทั้งสิ้น</td>
+                      <td className="border border-black px-2 py-2 text-right text-sm tabular-nums">
                         ฿{fmtBaht(order.net_amount)}
                       </td>
                     </tr>
                   </tfoot>
                 </table>
 
-                {/* Footer: Tracking QR + Signatures */}
-                <div className="mt-6 flex items-end justify-between gap-6">
+                {/* Formal Payment Channel Confirmation Box */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border border-black px-3 py-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="font-bold">การชำระเงิน:</span>
+                    <span>[{order.payment_method === "cash" ? "✓" : " "}] เงินสด (CA)</span>
+                    <span>[{order.payment_method === "transfer" ? "✓" : " "}] โอนเงิน (TR)</span>
+                    <span>[{order.payment_method === "credit" ? "✓" : " "}] บัตรเครดิต (CR)</span>
+                    <span>[{order.payment_method === "unpaid" ? "✓" : " "}] ชำระตอนรับสินค้า</span>
+                  </div>
+                  <div className="font-semibold tabular-nums">
+                    {isPaid ? `รับชำระแล้ว ฿${fmtBaht(order.net_amount)}` : "ยังไม่รับชำระ"}
+                  </div>
+                </div>
+
+                {/* Signatures, Official Shop Stamp & Tracking QR */}
+                <div className="mt-7 flex items-end justify-between gap-6">
                   {qrUrl ? (
                     <div className="flex items-center gap-3">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={qrUrl} alt="QR ติดตามงาน" className="h-20 w-20 border border-black p-1" />
                       <div className="text-[10px] leading-relaxed">
                         <div className="font-bold">ติดตามสถานะงานออนไลน์</div>
-                        <div>สแกน QR เพื่อดูขั้นตอนงาน</div>
-                        <div>และภาพก่อน-หลังทำได้ตลอดเวลา</div>
+                        <div>สแกน QR เพื่อตรวจความคืบหน้า</div>
+                        <div>และดูภาพก่อน-หลังทำได้ทันที</div>
                       </div>
                     </div>
                   ) : (
                     <div />
                   )}
 
-                  <div className="flex gap-10 text-center text-[11px]">
+                  <div className="flex items-end gap-8 text-center text-[11px]">
                     <div className="w-36">
-                      <div className="h-12 border-b border-black" />
-                      <div className="mt-1">ผู้ส่งมอบ / ลูกค้า</div>
+                      <div className="h-14 border-b border-black" />
+                      <div className="mt-1 font-medium">ผู้จ่ายเงิน / ลูกค้า</div>
+                      <div className="text-[10px]">วันที่ ______/______/______</div>
                     </div>
-                    <div className="w-36">
-                      <div className="flex h-12 items-end justify-center border-b border-black pb-1">
+
+                    <div className="relative w-40">
+                      {shopProfile.stampUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={shopProfile.stampUrl}
+                          alt="ตราประทับร้าน"
+                          className="pointer-events-none absolute -top-4 -left-4 h-16 w-16 object-contain opacity-85"
+                        />
+                      )}
+                      <div className="flex h-14 items-end justify-center border-b border-black pb-1">
                         {shopProfile.signatureUrl && (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={shopProfile.signatureUrl} alt="ลายเซ็น" className="max-h-10 object-contain" />
+                          <img src={shopProfile.signatureUrl} alt="ลายเซ็นผู้รับเงิน" className="max-h-12 object-contain" />
                         )}
                       </div>
-                      <div className="mt-1">
-                        {shopProfile.signatoryName || "ผู้รับงาน / ผู้รับเงิน"}
+                      <div className="mt-1 font-medium">
+                        {shopProfile.signatoryName || "ผู้รับเงิน / ผู้มีอำนาจลงนาม"}
                       </div>
+                      <div className="text-[10px]">วันที่ {issueDateStr}</div>
                     </div>
                   </div>
                 </div>

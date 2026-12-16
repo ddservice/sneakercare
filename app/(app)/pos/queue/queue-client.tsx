@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { updateOrderDueDate, updateOrderStatus } from "@/app/actions/pos";
+import { newRequestId } from "@/lib/idempotency";
+import { settleServiceOrder, updateOrderDueDate, updateOrderStatus } from "@/app/actions/pos";
 import type { ShopProfile } from "@/app/actions/shop-settings";
 import { PageHeader } from "@/components/page-header";
 import { PosNav } from "@/components/pos-nav";
@@ -28,12 +29,14 @@ import { parseItemModel } from "@/lib/service-categories";
 import { errorMessage } from "@/lib/errors";
 import { toast } from "sonner";
 import {
+  Banknote,
   Calendar,
   Camera,
   Check,
   CheckCircle2,
   ClipboardList,
   Copy,
+  CreditCard,
   ExternalLink,
   PackageCheck,
   Phone,
@@ -41,12 +44,16 @@ import {
   Printer,
   Search,
   Share2,
+  Smartphone,
+  Wallet,
   X,
 } from "lucide-react";
 
 export type QueueOrderItem = {
   id: string;
   order_no: string;
+  receipt_no: string | null;
+  paid_at: string | null;
   public_token: string | null;
   customer_name: string;
   customer_phone: string;
@@ -84,9 +91,9 @@ const STATUS_BADGE: Record<QueueOrderItem["status"], string> = {
 };
 
 const PAYMENT_LABEL: Record<QueueOrderItem["payment_method"], string> = {
-  cash: "เงินสด",
-  transfer: "โอนเงิน",
-  credit: "บัตรเครดิต",
+  cash: "เงินสด (CA)",
+  transfer: "โอนเงิน (TR)",
+  credit: "บัตรเครดิต (CR)",
   unpaid: "จ่ายตอนรับ",
 };
 
@@ -121,6 +128,10 @@ export function QueueClient({
   } | null>(null);
   const [dueEditOrder, setDueEditOrder] = useState<QueueOrderItem | null>(null);
   const [dueEditValue, setDueEditValue] = useState<string>("");
+  const [settleOrder, setSettleOrder] = useState<QueueOrderItem | null>(null);
+  const [settleMethod, setSettleMethod] = useState<"cash" | "transfer" | "credit">("transfer");
+  const [settleDate, setSettleDate] = useState<string>(todayYmd);
+  const settleRequestId = useRef(newRequestId());
   const [shareOrder, setShareOrder] = useState<QueueOrderItem | null>(null);
   const [shareQr, setShareQr] = useState<{ token: string; url: string } | null>(null);
   const [copiedMode, setCopiedMode] = useState<"link" | "msg" | null>(null);
@@ -191,6 +202,7 @@ export function QueueClient({
       if (!q) return true;
       return (
         o.order_no.toLowerCase().includes(q) ||
+        (o.receipt_no && o.receipt_no.toLowerCase().includes(q)) ||
         o.customer_name.toLowerCase().includes(q) ||
         o.customer_phone.toLowerCase().includes(q) ||
         (o.shoe_brand && o.shoe_brand.toLowerCase().includes(q)) ||
@@ -239,6 +251,36 @@ export function QueueClient({
           ? `อัปเดตวันนัดรับเป็น ${formatThaiFullDate(res.dueDate)} แล้ว`
           : "ล้างวันนัดรับแล้ว"
       );
+    });
+  }
+
+  function handleConfirmSettle(andPrint: boolean) {
+    if (!settleOrder) return;
+    const target = settleOrder;
+    startTransition(async () => {
+      const res = await settleServiceOrder({
+        orderId: target.id,
+        paymentMethod: settleMethod,
+        paidDate: settleDate,
+        requestId: settleRequestId.current,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      settleRequestId.current = newRequestId();
+      const updatedOrder: QueueOrderItem = {
+        ...target,
+        payment_method: res.paymentMethod,
+        receipt_no: res.receiptNo,
+        paid_at: new Date().toISOString(),
+      };
+      setOrders((prev) => prev.map((o) => (o.id === target.id ? updatedOrder : o)));
+      setSettleOrder(null);
+      toast.success(`รับชำระเงินเรียบร้อย — เลขใบเสร็จ ${res.receiptNo}`);
+      if (andPrint) {
+        setPrintModal({ order: updatedOrder, format: "slip58" });
+      }
     });
   }
 
@@ -419,8 +461,13 @@ export function QueueClient({
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-sm font-bold text-[#14532D] dark:text-emerald-400">
-                          {order.order_no}
+                          {order.receipt_no || order.order_no}
                         </span>
+                        {order.receipt_no && order.receipt_no !== order.order_no && (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            ({order.order_no})
+                          </span>
+                        )}
                         <span
                           className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${urgency.badgeClass}`}
                         >
@@ -533,6 +580,22 @@ export function QueueClient({
                   {/* Action Bar (44px touch targets) */}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      {canEdit && order.payment_method === "unpaid" && order.status !== "cancelled" && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={isPending}
+                          onClick={() => {
+                            settleRequestId.current = newRequestId();
+                            setSettleMethod("transfer");
+                            setSettleDate(todayYmd);
+                            setSettleOrder(order);
+                          }}
+                          className="h-10 gap-1.5 border-[#14532D]/40 bg-[#EEF5F0] px-3 text-xs font-semibold text-[#14532D] hover:bg-[#DFECE3] dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                        >
+                          <Wallet className="h-3.5 w-3.5" /> รับชำระเงิน
+                        </Button>
+                      )}
                       {canEdit && order.status === "received" && (
                         <Button
                           type="button"
@@ -655,6 +718,104 @@ export function QueueClient({
           initialFormat={printModal.format}
           onClose={() => setPrintModal(null)}
         />
+      )}
+
+      {/* ── Settle Unpaid Order Modal (Issues TR / CA / CR Receipt + Posts sc_sales) ── */}
+      {settleOrder && (
+        <ModalBackdrop onClose={() => setSettleOrder(null)}>
+          <div className="my-auto w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+            <div className="flex items-center justify-between border-b border-border px-5 py-4">
+              <div>
+                <h3 className="text-base font-semibold text-foreground">รับชำระเงินและออกเลขใบเสร็จ</h3>
+                <p className="text-xs text-muted-foreground">
+                  {settleOrder.order_no} · {settleOrder.customer_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettleOrder(null)}
+                aria-label="ปิด"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5">
+              <div className="rounded-xl border border-[#D5E6DA] bg-[#EEF5F0]/70 p-3.5 text-center dark:border-emerald-900 dark:bg-emerald-950/30">
+                <div className="text-xs text-muted-foreground">ยอดสุทธิที่ต้องรับชำระ</div>
+                <div className="mt-0.5 text-2xl font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
+                  ฿{settleOrder.net_amount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-foreground">เลือกช่องทางรับเงิน (กำหนดหัวบิลอัตโนมัติ)</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "transfer", label: "โอนเงิน", code: "หัวบิล TR", icon: Smartphone },
+                      { id: "cash", label: "เงินสด", code: "หัวบิล CA", icon: Banknote },
+                      { id: "credit", label: "บัตรเครดิต", code: "หัวบิล CR", icon: CreditCard },
+                    ] as const
+                  ).map((m) => {
+                    const Icon = m.icon;
+                    const active = settleMethod === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setSettleMethod(m.id)}
+                        className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-3 text-center transition-colors ${
+                          active
+                            ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                            : "border-border bg-background text-foreground hover:bg-muted"
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" />
+                        <span className="text-xs font-semibold">{m.label}</span>
+                        <span className="text-[10px] opacity-80">{m.code}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="settle_date" className="text-xs font-medium text-muted-foreground">
+                  วันที่รับเงินจริง
+                </label>
+                <Input
+                  id="settle_date"
+                  type="date"
+                  value={settleDate}
+                  onChange={(e) => setSettleDate(e.target.value)}
+                  className="h-10 bg-background text-sm"
+                />
+              </div>
+
+              <div className="space-y-2 border-t border-border pt-3">
+                <Button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => handleConfirmSettle(true)}
+                  className="h-11 w-full gap-1.5 bg-[#14532D] text-sm font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+                >
+                  <Printer className="h-4 w-4" />
+                  {isPending ? "กำลังบันทึก..." : "ยืนยันรับเงินและพิมพ์ใบเสร็จ"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isPending}
+                  onClick={() => handleConfirmSettle(false)}
+                  className="h-10 w-full text-xs font-medium"
+                >
+                  ยืนยันรับเงินอย่างเดียว (ไม่พิมพ์)
+                </Button>
+              </div>
+            </div>
+          </div>
+        </ModalBackdrop>
       )}
 
       {/* ── Edit Due Date Modal ── */}

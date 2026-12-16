@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Calendar, ClipboardList, Sparkles, Users } from "lucide-react";
+import { Calculator, Calendar, ClipboardList, Sparkles, Users } from "lucide-react";
 import { UnderlineNav } from "@/components/underline-nav";
 
 export function PosNav({ activeQueueCount }: { activeQueueCount?: number }) {
@@ -10,9 +10,11 @@ export function PosNav({ activeQueueCount }: { activeQueueCount?: number }) {
     ? "/pos/queue"
     : pathname.startsWith("/pos/daily-entry")
       ? "/pos/daily-entry"
-      : pathname.startsWith("/pos/customers")
-        ? "/pos/customers"
-        : "/pos";
+      : pathname.startsWith("/pos/shift-close")
+        ? "/pos/shift-close"
+        : pathname.startsWith("/pos/customers")
+          ? "/pos/customers"
+          : "/pos";
 
   const items = [
     { id: "/pos", label: "รับงาน (POS)", href: "/pos", icon: Sparkles },
@@ -33,6 +35,7 @@ export function PosNav({ activeQueueCount }: { activeQueueCount?: number }) {
       icon: ClipboardList,
     },
     { id: "/pos/daily-entry", label: "ยอดสรุปรายวัน", href: "/pos/daily-entry", icon: Calendar },
+    { id: "/pos/shift-close", label: "ปิดกะเงินสด", href: "/pos/shift-close", icon: Calculator },
     { id: "/pos/customers", label: "ลูกค้าประจำ", href: "/pos/customers", icon: Users },
   ] as const;
 

@@ -370,6 +370,8 @@ export function PosClient({
         setCompletedOrder({
           id: res.orderId,
           order_no: res.orderNo,
+          receipt_no: res.receiptNo ?? null,
+          paid_at: res.postedToBooks ? new Date().toISOString() : null,
           public_token: res.publicToken ?? null,
           customer_name: customerName.trim(),
           customer_phone: customerPhone.trim(),
@@ -938,9 +940,9 @@ export function PosClient({
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     {(
                       [
-                        { id: "cash", label: "เงินสด", icon: Banknote },
-                        { id: "transfer", label: "โอนเงิน", icon: Smartphone },
-                        { id: "credit", label: "บัตรเครดิต", icon: CreditCard },
+                        { id: "cash", label: "เงินสด (CA)", icon: Banknote },
+                        { id: "transfer", label: "โอนเงิน (TR)", icon: Smartphone },
+                        { id: "credit", label: "บัตรเครดิต (CR)", icon: CreditCard },
                         { id: "unpaid", label: "จ่ายตอนรับ", icon: Hourglass },
                       ] as const
                     ).map((m) => {
@@ -1007,7 +1009,7 @@ export function PosClient({
                     บันทึกรับงานสำเร็จ
                   </div>
                   <div className="mt-1 font-mono text-lg font-bold text-foreground">
-                    {completedOrder.order_no}
+                    {completedOrder.receipt_no || completedOrder.order_no}
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {completedOrder.customer_name} · ยอดสุทธิ{" "}

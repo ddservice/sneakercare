@@ -17,6 +17,7 @@ export type PosActionState = {
   error?: string;
   success?: boolean;
   orderNo?: string;
+  receiptNo?: string | null;
   orderId?: string;
   publicToken?: string;
   dueDate?: string | null;
@@ -104,13 +105,100 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
       // Non-fatal; order creation already succeeded
     }
 
-    await logAudit({ action: "CREATE", entity: "service_order", entity_id: String(result.id), actor_id: profile.id, actor_name: profile.display_name, tenant_id: tenantId, detail: { order_no: result.order_no, due_date: dueDate, posted_to_books: result.posted_to_books, replay: result.replay } });
+    await logAudit({ action: "CREATE", entity: "service_order", entity_id: String(result.id), actor_id: profile.id, actor_name: profile.display_name, tenant_id: tenantId, detail: { order_no: result.order_no, receipt_no: result.receipt_no ?? null, due_date: dueDate, posted_to_books: result.posted_to_books, replay: result.replay } });
     revalidatePath("/pos");
     revalidatePath("/pos/queue");
     revalidatePath("/pos/customers");
+    revalidatePath("/pos/shift-close");
     revalidatePath("/dashboard");
-    return { success: true, orderNo: String(result.order_no), orderId: String(result.id), publicToken, dueDate, postedToBooks: result.posted_to_books === true };
+    return {
+      success: true,
+      orderNo: String(result.order_no),
+      receiptNo: result.receipt_no ? String(result.receipt_no) : null,
+      orderId: String(result.id),
+      publicToken,
+      dueDate,
+      postedToBooks: result.posted_to_books === true,
+    };
   } catch (err) { return { error: errorMessage(err, "รับงานไม่สำเร็จ กรุณาลองซ้ำด้วยรายการเดิม") }; }
+}
+
+/**
+ * รับชำระเงินสำหรับใบรับงานที่ค้างจ่าย (จ่ายตอนรับ) แบบ Atomic:
+ * ออกเลขใบเสร็จ TR- / CA- / CR- และลงยอดขาย sc_sales ในธุรกรรมเดียวกัน
+ */
+export async function settleServiceOrder(input: {
+  orderId: string;
+  paymentMethod: "cash" | "transfer" | "credit";
+  paidDate: string;
+  requestId: string;
+}): Promise<
+  | { success: true; receiptNo: string; paymentMethod: "cash" | "transfer" | "credit" }
+  | { success: false; error: string }
+> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "pos");
+  try {
+    const tenantId = await requireTenantId(profile);
+    if (!/^[0-9a-f-]{36}$/i.test(input.orderId)) {
+      return { success: false, error: "ไม่พบรหัสใบรับงาน" };
+    }
+    if (!/^[0-9a-f-]{36}$/i.test(input.requestId)) {
+      return { success: false, error: "ไม่พบคีย์รายการ กรุณาลองใหม่" };
+    }
+    if (!YMD_RE.test(input.paidDate)) {
+      return { success: false, error: "วันที่รับชำระไม่ถูกต้อง" };
+    }
+
+    const result = await financeRpc("rrs_settle_service_order", {
+      p_actor: profile.id,
+      p_tenant: tenantId,
+      p_request: input.requestId,
+      p_data: {
+        order_id: input.orderId,
+        payment_method: input.paymentMethod,
+        paid_date: input.paidDate,
+      },
+    });
+
+    const receiptNo = String(result.receipt_no ?? "");
+    try {
+      const admin = createAdminClient();
+      const { data: ord } = await admin
+        .from("service_orders")
+        .select("public_token")
+        .eq("id", input.orderId)
+        .eq("tenant_id", tenantId)
+        .maybeSingle();
+      if (ord?.public_token) revalidatePath(`/track/${ord.public_token}`);
+    } catch {
+      // Non-fatal
+    }
+
+    await logAudit({
+      action: "UPDATE",
+      entity: "service_order",
+      entity_id: input.orderId,
+      actor_id: profile.id,
+      actor_name: profile.display_name,
+      tenant_id: tenantId,
+      detail: {
+        action: "settle_payment",
+        receipt_no: receiptNo,
+        payment_method: input.paymentMethod,
+        paid_date: input.paidDate,
+        replay: result.replay === true,
+      },
+    });
+
+    revalidatePath("/pos");
+    revalidatePath("/pos/queue");
+    revalidatePath("/pos/shift-close");
+    revalidatePath("/dashboard");
+    return { success: true, receiptNo, paymentMethod: input.paymentMethod };
+  } catch (err) {
+    return { success: false, error: errorMessage(err, "รับชำระเงินไม่สำเร็จ กรุณาลองใหม่") };
+  }
 }
 
 export async function updateOrderStatus(orderId: string, status: "received" | "in_progress" | "ready" | "delivered" | "cancelled") {

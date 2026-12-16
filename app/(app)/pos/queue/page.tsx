@@ -63,6 +63,8 @@ export default async function PosQueuePage() {
   const orders: QueueOrderItem[] = (rawOrders ?? []).map((o) => ({
     id: o.id,
     order_no: o.order_no,
+    receipt_no: text(o.receipt_no) || null,
+    paid_at: text(o.paid_at) || null,
     public_token: text(o.public_token) || null,
     customer_name: o.customer_name,
     customer_phone: o.customer_phone,

@@ -31,7 +31,8 @@ export type AuditEntity =
   | "document"
   | "roster_employee"
   | "settings"
-  | "service_order";
+  | "service_order"
+  | "cash_shift";
 
 export interface AuditLogEntry {
   action: AuditAction;

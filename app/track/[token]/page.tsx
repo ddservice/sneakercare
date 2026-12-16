@@ -76,7 +76,7 @@ export default async function PublicOrderTrackPage({
   const { data: order, error } = await admin
     .from("service_orders")
     .select(
-      "id, order_no, customer_name, shoe_brand, shoe_model, shoe_color, shoe_size, status, payment_method, payment_status, total_amount, discount_amount, net_amount, received_at, due_date, completed_at, delivered_at, before_photos, after_photos, tenant_id, branch_id"
+      "id, order_no, receipt_no, paid_at, customer_name, shoe_brand, shoe_model, shoe_color, shoe_size, status, payment_method, payment_status, total_amount, discount_amount, net_amount, received_at, due_date, completed_at, delivered_at, before_photos, after_photos, tenant_id, branch_id"
     )
     .eq("public_token", token)
     .single();
@@ -194,11 +194,14 @@ export default async function PublicOrderTrackPage({
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#EFECE4] pb-4">
             <div>
               <p className="text-[11px] font-medium uppercase tracking-wider text-[#6B675E]">
-                ใบรับงานบริการ
+                {order.receipt_no ? "ใบเสร็จรับเงิน / ใบรับงาน" : "ใบรับงานบริการ"}
               </p>
               <p className="mt-0.5 font-mono text-base font-bold tracking-tight text-[#14532D]">
-                {order.order_no}
+                {order.receipt_no || order.order_no}
               </p>
+              {order.receipt_no && order.receipt_no !== order.order_no && (
+                <p className="font-mono text-[11px] text-[#6B675E]">อ้างอิงใบงาน {order.order_no}</p>
+              )}
               <p className="mt-1 text-xs text-[#6B675E]">
                 ลูกค้า: <span className="font-semibold text-[#1C1B18]">{order.customer_name}</span>
               </p>
