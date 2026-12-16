@@ -19,12 +19,14 @@ export type PosActionState = {
   orderNo?: string;
   orderId?: string;
   publicToken?: string;
+  dueDate?: string | null;
   postedToBooks?: boolean;
 } | undefined;
 
 const ORDER_PHOTOS_BUCKET = "shop-assets";
-const MAX_ORDER_PHOTO_BYTES = 1 * 1024 * 1024; // 1 MB (resized on client to ~80-220 KB)
-const MAX_PHOTOS_PER_STAGE = 6;
+const MAX_ORDER_PHOTO_BYTES = 1 * 1024 * 1024; // 1 MB (client resizes to ~120-220 KB)
+const MAX_PHOTOS_PER_STAGE = 8;
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ALLOWED_PHOTO_TYPES: Record<string, string> = {
   "image/webp": "webp",
   "image/jpeg": "jpg",
@@ -66,6 +68,9 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
       const item = JSON.parse(String(raw)) as { id?: string; name?: string; price?: number };
       return { id: item.id && /^[0-9a-f-]{36}$/i.test(item.id) ? item.id : null, name: String(item.name ?? ""), price: Number(item.price) };
     });
+    const rawDueDate = field("due_date");
+    const dueDate = rawDueDate && YMD_RE.test(rawDueDate) ? rawDueDate : null;
+
     const parsed = posCommandSchema.safeParse({
       branch_id: branchId, date: field("received_date"), customer_name: field("customer_name"), customer_phone: field("customer_phone"),
       shoe_brand: field("shoe_brand"), shoe_model: field("shoe_model"), shoe_color: field("shoe_color"), shoe_size: field("shoe_size"), notes: field("notes"),
@@ -81,6 +86,13 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
     let publicToken: string | undefined;
     try {
       const admin = createAdminClient();
+      if (dueDate) {
+        await admin
+          .from("service_orders")
+          .update({ due_date: dueDate })
+          .eq("id", String(result.id))
+          .eq("tenant_id", tenantId);
+      }
       const { data: tokenRow } = await admin
         .from("service_orders")
         .select("public_token")
@@ -92,9 +104,12 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
       // Non-fatal; order creation already succeeded
     }
 
-    await logAudit({ action: "CREATE", entity: "service_order", entity_id: String(result.id), actor_id: profile.id, actor_name: profile.display_name, tenant_id: tenantId, detail: { order_no: result.order_no, posted_to_books: result.posted_to_books, replay: result.replay } });
-    revalidatePath("/pos"); revalidatePath("/dashboard");
-    return { success: true, orderNo: String(result.order_no), orderId: String(result.id), publicToken, postedToBooks: result.posted_to_books === true };
+    await logAudit({ action: "CREATE", entity: "service_order", entity_id: String(result.id), actor_id: profile.id, actor_name: profile.display_name, tenant_id: tenantId, detail: { order_no: result.order_no, due_date: dueDate, posted_to_books: result.posted_to_books, replay: result.replay } });
+    revalidatePath("/pos");
+    revalidatePath("/pos/queue");
+    revalidatePath("/pos/customers");
+    revalidatePath("/dashboard");
+    return { success: true, orderNo: String(result.order_no), orderId: String(result.id), publicToken, dueDate, postedToBooks: result.posted_to_books === true };
   } catch (err) { return { error: errorMessage(err, "รับงานไม่สำเร็จ กรุณาลองซ้ำด้วยรายการเดิม") }; }
 }
 
@@ -102,10 +117,60 @@ export async function updateOrderStatus(orderId: string, status: "received" | "i
   const profile = await requireProfile();
   requireModuleWrite(profile, "pos");
   const tenantId = await requireTenantId(profile);
-  const result = await financeRpc("rrs_set_order_status", { p_actor: profile.id,p_tenant: tenantId,p_id: orderId,p_status: status });
-  await logAudit({ action:"UPDATE",entity:"service_order",entity_id:orderId,actor_id:profile.id,actor_name:profile.display_name,tenant_id:tenantId,detail:{to_status:status,accounting_review:result.accounting_review} });
-  revalidatePath("/pos");revalidatePath("/dashboard");
-  return { success:true,accountingReview:result.accounting_review === true };
+  const result = await financeRpc("rrs_set_order_status", { p_actor: profile.id, p_tenant: tenantId, p_id: orderId, p_status: status });
+  await logAudit({ action: "UPDATE", entity: "service_order", entity_id: orderId, actor_id: profile.id, actor_name: profile.display_name, tenant_id: tenantId, detail: { to_status: status, accounting_review: result.accounting_review } });
+  revalidatePath("/pos");
+  revalidatePath("/pos/queue");
+  revalidatePath("/dashboard");
+  return { success: true, accountingReview: result.accounting_review === true };
+}
+
+/**
+ * ปรับแก้หรือกำหนดวันนัดรับงาน (due_date) — ไม่กระทบยอดเงินหรือรายการบัญชี
+ */
+export async function updateOrderDueDate(
+  orderId: string,
+  dueDate: string | null
+): Promise<{ success: true; dueDate: string | null } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "pos");
+  const tenantId = await requireTenantId(profile);
+
+  if (!/^[0-9a-f-]{36}$/i.test(orderId)) {
+    return { success: false, error: "ไม่พบรหัสใบรับงาน" };
+  }
+  const cleanDate = dueDate && dueDate.trim() ? dueDate.trim() : null;
+  if (cleanDate && !YMD_RE.test(cleanDate)) {
+    return { success: false, error: "รูปแบบวันที่นัดรับไม่ถูกต้อง" };
+  }
+
+  const admin = createAdminClient();
+  const { data: order, error } = await admin
+    .from("service_orders")
+    .update({ due_date: cleanDate })
+    .eq("id", orderId)
+    .eq("tenant_id", tenantId)
+    .select("id, order_no, public_token")
+    .single();
+
+  if (error || !order) {
+    return { success: false, error: "ไม่พบใบรับงานในสาขานี้" };
+  }
+
+  await logAudit({
+    action: "UPDATE",
+    entity: "service_order",
+    entity_id: orderId,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    tenant_id: tenantId,
+    detail: { order_no: order.order_no, due_date: cleanDate },
+  });
+
+  revalidatePath("/pos");
+  revalidatePath("/pos/queue");
+  if (order.public_token) revalidatePath(`/track/${order.public_token}`);
+  return { success: true, dueDate: cleanDate };
 }
 
 /**
@@ -215,6 +280,7 @@ export async function uploadOrderPhoto(
   });
 
   revalidatePath("/pos");
+  revalidatePath("/pos/queue");
   if (order.public_token) revalidatePath(`/track/${order.public_token}`);
   return { success: true, url, photos: nextPhotos };
 }
@@ -276,6 +342,7 @@ export async function removeOrderPhoto(
   });
 
   revalidatePath("/pos");
+  revalidatePath("/pos/queue");
   if (order.public_token) revalidatePath(`/track/${order.public_token}`);
   return { success: true, photos: nextPhotos };
 }

@@ -1,21 +1,40 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Calendar, Sparkles, Users } from "lucide-react";
+import { Calendar, ClipboardList, Sparkles, Users } from "lucide-react";
 import { UnderlineNav } from "@/components/underline-nav";
 
-const ITEMS = [
-  { id: "/pos", label: "รับงานบริการ", href: "/pos", icon: Sparkles },
-  { id: "/pos/daily-entry", label: "ยอดสรุปรายวัน", href: "/pos/daily-entry", icon: Calendar },
-  { id: "/pos/customers", label: "ลูกค้าประจำ", href: "/pos/customers", icon: Users },
-] as const;
-
-export function PosNav() {
+export function PosNav({ activeQueueCount }: { activeQueueCount?: number }) {
   const pathname = usePathname();
-  const value = pathname.startsWith("/pos/daily-entry")
-    ? "/pos/daily-entry"
-    : pathname.startsWith("/pos/customers")
-      ? "/pos/customers"
-      : "/pos";
-  return <UnderlineNav items={ITEMS} value={value} aria-label="เมนูงานบริการ" className="print:hidden" />;
+  const value = pathname.startsWith("/pos/queue")
+    ? "/pos/queue"
+    : pathname.startsWith("/pos/daily-entry")
+      ? "/pos/daily-entry"
+      : pathname.startsWith("/pos/customers")
+        ? "/pos/customers"
+        : "/pos";
+
+  const items = [
+    { id: "/pos", label: "รับงาน (POS)", href: "/pos", icon: Sparkles },
+    {
+      id: "/pos/queue",
+      label:
+        typeof activeQueueCount === "number" && activeQueueCount > 0 ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span>คิวงาน</span>
+            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#14532D] px-1.5 text-[10px] font-bold tabular-nums text-white dark:bg-emerald-500 dark:text-[#0C1610]">
+              {activeQueueCount > 99 ? "99+" : activeQueueCount}
+            </span>
+          </span>
+        ) : (
+          "คิวงาน"
+        ),
+      href: "/pos/queue",
+      icon: ClipboardList,
+    },
+    { id: "/pos/daily-entry", label: "ยอดสรุปรายวัน", href: "/pos/daily-entry", icon: Calendar },
+    { id: "/pos/customers", label: "ลูกค้าประจำ", href: "/pos/customers", icon: Users },
+  ] as const;
+
+  return <UnderlineNav items={items} value={value} aria-label="เมนูงานบริการ" className="print:hidden" />;
 }

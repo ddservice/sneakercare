@@ -76,7 +76,7 @@ export default async function PublicOrderTrackPage({
   const { data: order, error } = await admin
     .from("service_orders")
     .select(
-      "id, order_no, customer_name, shoe_brand, shoe_model, shoe_color, shoe_size, status, payment_method, payment_status, total_amount, discount_amount, net_amount, received_at, completed_at, delivered_at, before_photos, after_photos, tenant_id, branch_id"
+      "id, order_no, customer_name, shoe_brand, shoe_model, shoe_color, shoe_size, status, payment_method, payment_status, total_amount, discount_amount, net_amount, received_at, due_date, completed_at, delivered_at, before_photos, after_photos, tenant_id, branch_id"
     )
     .eq("public_token", token)
     .single();
@@ -208,6 +208,14 @@ export default async function PublicOrderTrackPage({
               <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#1C1B18]">
                 {formatThaiDate(order.received_at)}
               </p>
+              {order.due_date && !isCancelled && status !== "delivered" && (
+                <div className="mt-2">
+                  <p className="text-[11px] text-[#6B675E]">กำหนดรับโดยประมาณ</p>
+                  <p className="mt-0.5 text-xs font-bold tabular-nums text-[#14532D]">
+                    {formatThaiDate(order.due_date)}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 

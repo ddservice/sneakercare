@@ -327,6 +327,41 @@ export function ModulePermissionsForm({ user }: { user: UserRow }) {
     setMatrix(buildInitialPermissionState(role, {}));
   }
 
+  function applyPreset(preset: "pos_only" | "branch_manager_novat" | "full") {
+    if (preset === "full") {
+      resetMatrixInUi();
+      return;
+    }
+    const allowedSet =
+      preset === "pos_only"
+        ? new Set<ModuleKey>(["pos", "inventory", "stock-out", "roster"])
+        : null;
+    const hiddenSet =
+      preset === "branch_manager_novat"
+        ? new Set<ModuleKey>(["invoicing", "tax-filing", "audit"])
+        : null;
+
+    const next = buildInitialPermissionState(role, {});
+    for (const mod of APP_MODULES) {
+      const defV = roleCanView(role, mod.key);
+      const defW = roleCanWrite(role, mod.key);
+      if (!defV) {
+        next[mod.key] = { can_view: false, can_write: false };
+        continue;
+      }
+      const keep = allowedSet
+        ? allowedSet.has(mod.key)
+        : hiddenSet
+          ? !hiddenSet.has(mod.key)
+          : true;
+      next[mod.key] = {
+        can_view: keep,
+        can_write: keep && defW,
+      };
+    }
+    setMatrix(next);
+  }
+
   return (
     <Dialog
       open={open}
@@ -353,15 +388,33 @@ export function ModulePermissionsForm({ user }: { user: UserRow }) {
         </DialogHeader>
 
         <div className="space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>กำหนดได้ว่าจะให้เห็น ซ่อน หรือดูอย่างเดียวในแต่ละเมนู</span>
-            <button
-              type="button"
-              onClick={resetMatrixInUi}
-              className="shrink-0 font-medium text-[#14532D] hover:underline dark:text-emerald-400"
-            >
-              เปิดครบตามบทบาท
-            </button>
+          <div className="space-y-2">
+            <p className="text-xs text-muted-foreground">
+              เลือกชุดสิทธิ์ด่วน หรือกำหนดเองทีละเมนูด้านล่าง (ซ่อน / ดูอย่างเดียว / ดู + แก้ไข)
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => applyPreset("pos_only")}
+                className="h-8 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-[#14532D] hover:bg-[#EEF5F0] dark:hover:bg-emerald-950/40"
+              >
+                หน้าร้าน POS เท่านั้น
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset("branch_manager_novat")}
+                className="h-8 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-[#14532D] hover:bg-[#EEF5F0] dark:hover:bg-emerald-950/40"
+              >
+                ผู้จัดการสาขา (ไม่จด VAT)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset("full")}
+                className="h-8 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-[#14532D] transition-colors hover:bg-[#EEF5F0] dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+              >
+                เปิดครบตามบทบาท
+              </button>
+            </div>
           </div>
 
           <form action={action} className="space-y-4">

@@ -1,0 +1,499 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import QRCode from "qrcode";
+import { PrintModalPortal } from "@/components/print-modal-portal";
+import { ModalBackdrop } from "@/components/modal-shell";
+import { Button } from "@/components/ui/button";
+import { parseItemModel } from "@/lib/service-categories";
+import { formatThaiFullDate } from "@/lib/order-urgency";
+import { thaiBahtText } from "@/lib/bahttext";
+import type { ShopProfile } from "@/app/actions/shop-settings";
+import { Printer, Receipt, Tag, FileText, X } from "lucide-react";
+
+export type PrintableOrderServiceLine = {
+  name: string;
+  price: number;
+  quantity?: number;
+};
+
+export type PrintablePosOrder = {
+  id: string;
+  order_no: string;
+  public_token: string | null;
+  customer_name: string;
+  customer_phone: string;
+  shoe_brand: string | null;
+  shoe_model: string | null;
+  shoe_color: string | null;
+  shoe_size: string | null;
+  payment_method: string;
+  gross_amount: number;
+  discount_amount: number;
+  net_amount: number;
+  received_at: string;
+  due_date: string | null;
+  notes: string | null;
+  services: PrintableOrderServiceLine[];
+};
+
+export type PrintFormat = "slip58" | "tag58" | "a4";
+
+const PAYMENT_LABEL: Record<string, string> = {
+  cash: "เงินสด",
+  transfer: "โอนเงิน",
+  credit: "บัตรเครดิต",
+  unpaid: "ชำระตอนรับสินค้า",
+};
+
+function fmtBaht(n: number) {
+  return n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function PosReceiptPrintModal({
+  order,
+  shopProfile,
+  initialFormat = "slip58",
+  onClose,
+}: {
+  order: PrintablePosOrder;
+  shopProfile: ShopProfile;
+  initialFormat?: PrintFormat;
+  onClose: () => void;
+}) {
+  const [format, setFormat] = useState<PrintFormat>(initialFormat);
+  const [qrState, setQrState] = useState<{ token: string; url: string } | null>(null);
+
+  useEffect(() => {
+    const token = order.public_token;
+    if (!token || typeof window === "undefined") return;
+    let active = true;
+    const trackUrl = `${window.location.origin}/track/${token}`;
+    QRCode.toDataURL(trackUrl, {
+      width: 180,
+      margin: 1,
+      errorCorrectionLevel: "M",
+      color: { dark: "#000000", light: "#FFFFFF" },
+    })
+      .then((url) => {
+        if (active) setQrState({ token, url });
+      })
+      .catch(() => {
+        if (active) setQrState(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [order.public_token]);
+
+  const qrUrl = qrState && qrState.token === order.public_token ? qrState.url : null;
+  const parsed = parseItemModel(order.shoe_model);
+  const itemDesc = [parsed.typeLabel, order.shoe_brand, parsed.cleanModel, order.shoe_color]
+    .filter(Boolean)
+    .join(" · ");
+  const isPaid = order.payment_method !== "unpaid";
+  const isThermal = format === "slip58" || format === "tag58";
+
+  return (
+    <PrintModalPortal>
+      {isThermal && (
+        <style>{`
+          @media print {
+            @page { size: 58mm auto; margin: 1.5mm; }
+            #print-portal-root .printable-58mm {
+              width: 54mm !important;
+              max-width: 54mm !important;
+              margin: 0 auto !important;
+              padding: 0 !important;
+            }
+          }
+        `}</style>
+      )}
+      <ModalBackdrop onClose={onClose} className="print:static print:block print:bg-white print:p-0">
+        <div className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-border bg-card shadow-xl print:m-0 print:max-w-none print:rounded-none print:border-0 print:bg-white print:shadow-none">
+          {/* Screen Controls Header (Hidden when printing) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3 print:hidden">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: "slip58", label: "สลิป 58mm", icon: Receipt },
+                  { id: "tag58", label: "แท็กติดของ 58mm", icon: Tag },
+                  { id: "a4", label: "ใบเสร็จ A4 เต็มรูป", icon: FileText },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = format === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFormat(tab.id)}
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+                      active
+                        ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                        : "border-border bg-card text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                onClick={() => window.print()}
+                className="h-9 gap-1.5 bg-[#14532D] px-4 text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+              >
+                <Printer className="h-3.5 w-3.5" /> สั่งพิมพ์
+              </Button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="ปิดหน้าต่างพิมพ์"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {isThermal && (
+            <div className="border-b border-border bg-muted/25 px-4 py-2 text-[11px] text-muted-foreground print:hidden">
+              รองรับเครื่องพิมพ์ความร้อน 58mm — หากต่อลิ้นชักเก็บเงินหลังเครื่องพิมพ์และเปิด «Open Cash Drawer» ในไดรเวอร์ ลิ้นชักจะเด้งออกอัตโนมัติหลังพิมพ์สลิป
+            </div>
+          )}
+
+          {/* Print Preview Canvas */}
+          <div className="max-h-[75vh] overflow-y-auto bg-muted/30 p-4 sm:p-6 print:max-h-none print:overflow-visible print:bg-white print:p-0">
+            {/* ── FORMAT 1: 58mm THERMAL SLIP ── */}
+            {format === "slip58" && (
+              <div className="printable-area printable-58mm mx-auto w-[224px] rounded-lg border border-border bg-white p-3 text-[11px] leading-snug text-black shadow-xs print:rounded-none print:border-0 print:shadow-none">
+                <div className="text-center">
+                  {shopProfile.logoUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={shopProfile.logoUrl}
+                      alt={shopProfile.name}
+                      className="mx-auto mb-1 h-9 w-auto max-w-[110px] object-contain grayscale"
+                    />
+                  )}
+                  <div className="text-[13px] font-bold">{shopProfile.name}</div>
+                  {shopProfile.phone && <div className="text-[10px]">โทร {shopProfile.phone}</div>}
+                  <div className="mt-1 border-y border-dashed border-black py-1 text-[11px] font-bold">
+                    {isPaid ? "ใบเสร็จรับเงินอย่างย่อ / ใบรับงาน" : "ใบรับงานบริการ (ชำระตอนรับ)"}
+                  </div>
+                </div>
+
+                <div className="mt-2 space-y-0.5 text-[10px]">
+                  <div className="flex justify-between">
+                    <span>เลขที่:</span>
+                    <span className="font-mono font-bold">{order.order_no}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>รับงาน:</span>
+                    <span>{formatThaiFullDate(order.received_at)}</span>
+                  </div>
+                  {order.due_date && (
+                    <div className="flex justify-between font-bold">
+                      <span>กำหนดรับ:</span>
+                      <span>{formatThaiFullDate(order.due_date)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>ลูกค้า:</span>
+                    <span className="truncate pl-2 font-semibold">{order.customer_name}</span>
+                  </div>
+                </div>
+
+                <div className="my-1.5 border-t border-dashed border-black pt-1.5 text-[10px]">
+                  <div className="font-semibold">{itemDesc || "-"}</div>
+                  {order.shoe_size && <div>ไซซ์/ขนาด: {order.shoe_size}</div>}
+                </div>
+
+                <div className="border-t border-dashed border-black pt-1.5 text-[10px]">
+                  {order.services.length > 0 ? (
+                    order.services.map((s, idx) => (
+                      <div key={`${s.name}-${idx}`} className="flex justify-between gap-1 py-0.5">
+                        <span className="flex-1">
+                          {s.name}
+                          {(s.quantity ?? 1) > 1 ? ` ×${s.quantity}` : ""}
+                        </span>
+                        <span className="shrink-0 tabular-nums">
+                          {fmtBaht(s.price * (s.quantity ?? 1))}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="flex justify-between py-0.5">
+                      <span>ค่าบริการดูแลรักษา</span>
+                      <span className="tabular-nums">{fmtBaht(order.gross_amount)}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-1.5 space-y-0.5 border-t border-dashed border-black pt-1.5 text-[10px]">
+                  {order.discount_amount > 0 && (
+                    <>
+                      <div className="flex justify-between">
+                        <span>ยอดรวม</span>
+                        <span className="tabular-nums">{fmtBaht(order.gross_amount)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>ส่วนลด</span>
+                        <span className="tabular-nums">-{fmtBaht(order.discount_amount)}</span>
+                      </div>
+                    </>
+                  )}
+                  <div className="flex justify-between text-[13px] font-bold">
+                    <span>ยอดสุทธิ</span>
+                    <span className="tabular-nums">฿{fmtBaht(order.net_amount)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>การชำระ:</span>
+                    <span className="font-semibold">
+                      {PAYMENT_LABEL[order.payment_method] ?? order.payment_method}
+                    </span>
+                  </div>
+                </div>
+
+                {order.notes && (
+                  <div className="mt-1.5 border-t border-dashed border-black pt-1 text-[10px]">
+                    <span className="font-semibold">หมายเหตุ:</span> {order.notes}
+                  </div>
+                )}
+
+                {qrUrl && (
+                  <div className="mt-2 border-t border-dashed border-black pt-2 text-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={qrUrl} alt="QR ติดตามสถานะงาน" className="mx-auto h-24 w-24" />
+                    <div className="mt-1 text-[9px] font-semibold">สแกนติดตามสถานะงานและรูปก่อน-หลัง</div>
+                  </div>
+                )}
+
+                <div className="mt-2 text-center text-[9px]">ขอบคุณที่ใช้บริการครับ</div>
+              </div>
+            )}
+
+            {/* ── FORMAT 2: 58mm ITEM TAG (สำหรับหนีบ/สอดรองเท้า-กระเป๋า) ── */}
+            {format === "tag58" && (
+              <div className="printable-area printable-58mm mx-auto w-[224px] rounded-lg border border-border bg-white p-3 text-[11px] leading-snug text-black shadow-xs print:rounded-none print:border-0 print:shadow-none">
+                <div className="border-b-2 border-black pb-1.5 text-center">
+                  <div className="text-[10px] font-semibold">ป้ายติดงาน (WORKSHOP TAG)</div>
+                  <div className="mt-0.5 font-mono text-[15px] font-bold tracking-tight">
+                    {order.order_no}
+                  </div>
+                </div>
+
+                <div className="mt-2 rounded border border-black p-1.5 text-center">
+                  <div className="text-[9px] uppercase">กำหนดนัดรับ</div>
+                  <div className="text-[14px] font-bold">
+                    {order.due_date ? formatThaiFullDate(order.due_date) : "ยังไม่ระบุ"}
+                  </div>
+                </div>
+
+                <div className="mt-2 space-y-0.5 text-[11px]">
+                  <div className="font-bold">{order.customer_name}</div>
+                  <div className="font-mono text-[10px]">{order.customer_phone}</div>
+                  <div className="pt-1 font-semibold">{itemDesc || "-"}</div>
+                  {order.shoe_size && <div className="text-[10px]">ไซซ์/ขนาด: {order.shoe_size}</div>}
+                </div>
+
+                <div className="mt-2 border-t border-dashed border-black pt-1.5 text-[10px]">
+                  <div className="font-bold">รายการที่ต้องทำ:</div>
+                  <ul className="mt-0.5 space-y-0.5">
+                    {order.services.length > 0 ? (
+                      order.services.map((s, idx) => (
+                        <li key={`${s.name}-${idx}`}>
+                          [ ] {s.name}
+                          {(s.quantity ?? 1) > 1 ? ` ×${s.quantity}` : ""}
+                        </li>
+                      ))
+                    ) : (
+                      <li>[ ] งานบริการตามใบรับงาน</li>
+                    )}
+                  </ul>
+                </div>
+
+                {order.notes && (
+                  <div className="mt-2 border-t border-dashed border-black pt-1.5 text-[10px]">
+                    <div className="font-bold">ตำหนิ / หมายเหตุ:</div>
+                    <div>{order.notes}</div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ── FORMAT 3: FULL A4 OFFICIAL RECEIPT ── */}
+            {format === "a4" && (
+              <div className="printable-area mx-auto w-full max-w-[210mm] rounded-lg border border-border bg-white p-6 text-xs text-black shadow-xs sm:p-8 print:rounded-none print:border-0 print:p-0 print:shadow-none">
+                {/* Header */}
+                <div className="flex items-start justify-between gap-4 border-b-2 border-black pb-4">
+                  <div className="flex items-start gap-3">
+                    {shopProfile.logoUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={shopProfile.logoUrl}
+                        alt={shopProfile.name}
+                        className="h-14 w-auto max-w-[120px] object-contain"
+                      />
+                    )}
+                    <div>
+                      <h2 className="text-base font-bold">{shopProfile.name}</h2>
+                      {shopProfile.address && shopProfile.address !== "-" && (
+                        <p className="mt-0.5 max-w-md text-[11px] leading-relaxed">{shopProfile.address}</p>
+                      )}
+                      <div className="mt-1 flex flex-wrap gap-x-4 text-[11px]">
+                        {shopProfile.phone && <span>โทร: {shopProfile.phone}</span>}
+                        {shopProfile.taxId && shopProfile.taxId !== "-" && (
+                          <span>เลขประจำตัวผู้เสียภาษี: {shopProfile.taxId}</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className="text-base font-bold">
+                      {isPaid ? "ใบเสร็จรับเงิน / ใบรับงาน" : "ใบรับงานบริการ"}
+                    </div>
+                    <div className="text-[10px] uppercase tracking-wider">
+                      {isPaid ? "RECEIPT / SERVICE TICKET" : "SERVICE ORDER"}
+                    </div>
+                    <div className="mt-2 space-y-0.5 text-[11px]">
+                      <div>
+                        เลขที่เอกสาร: <strong className="font-mono">{order.order_no}</strong>
+                      </div>
+                      <div>วันที่รับงาน: {formatThaiFullDate(order.received_at)}</div>
+                      {order.due_date && (
+                        <div>
+                          กำหนดนัดรับ: <strong>{formatThaiFullDate(order.due_date)}</strong>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Customer & Item Details */}
+                <div className="mt-4 grid grid-cols-2 gap-4 border border-black p-3 text-[11px]">
+                  <div className="space-y-1">
+                    <div className="font-bold">ข้อมูลลูกค้า</div>
+                    <div>ชื่อลูกค้า: {order.customer_name}</div>
+                    <div>เบอร์โทรศัพท์: {order.customer_phone}</div>
+                    <div>
+                      สถานะชำระเงิน:{" "}
+                      <strong>{PAYMENT_LABEL[order.payment_method] ?? order.payment_method}</strong>
+                    </div>
+                  </div>
+                  <div className="space-y-1 border-l border-black pl-4">
+                    <div className="font-bold">รายละเอียดสิ่งของที่ส่งดูแล</div>
+                    <div>รายการ: {itemDesc || "-"}</div>
+                    {order.shoe_size && <div>ไซซ์ / ขนาด: {order.shoe_size}</div>}
+                    {order.notes && <div>หมายเหตุ / ตำหนิเดิม: {order.notes}</div>}
+                  </div>
+                </div>
+
+                {/* Service Line Items Table */}
+                <table className="mt-4 w-full border-collapse border border-black text-[11px]">
+                  <thead>
+                    <tr className="bg-neutral-200">
+                      <th className="w-12 border border-black px-2 py-2 text-center font-bold">ลำดับ</th>
+                      <th className="border border-black px-3 py-2 text-left font-bold">รายการบริการ</th>
+                      <th className="w-20 border border-black px-2 py-2 text-center font-bold">จำนวน</th>
+                      <th className="w-28 border border-black px-2 py-2 text-right font-bold">ราคา/หน่วย</th>
+                      <th className="w-28 border border-black px-2 py-2 text-right font-bold">จำนวนเงิน (บาท)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(order.services.length > 0
+                      ? order.services
+                      : [{ name: "ค่าบริการดูแลรักษาตามใบรับงาน", price: order.gross_amount, quantity: 1 }]
+                    ).map((s, idx) => {
+                      const qty = s.quantity ?? 1;
+                      return (
+                        <tr key={`${s.name}-${idx}`}>
+                          <td className="border border-black px-2 py-2 text-center tabular-nums">{idx + 1}</td>
+                          <td className="border border-black px-3 py-2">{s.name}</td>
+                          <td className="border border-black px-2 py-2 text-center tabular-nums">{qty}</td>
+                          <td className="border border-black px-2 py-2 text-right tabular-nums">{fmtBaht(s.price)}</td>
+                          <td className="border border-black px-2 py-2 text-right tabular-nums">
+                            {fmtBaht(s.price * qty)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    {order.discount_amount > 0 && (
+                      <>
+                        <tr>
+                          <td colSpan={4} className="border border-black px-3 py-1.5 text-right">
+                            ยอดรวมก่อนส่วนลด
+                          </td>
+                          <td className="border border-black px-2 py-1.5 text-right tabular-nums">
+                            {fmtBaht(order.gross_amount)}
+                          </td>
+                        </tr>
+                        <tr>
+                          <td colSpan={4} className="border border-black px-3 py-1.5 text-right">
+                            ส่วนลด
+                          </td>
+                          <td className="border border-black px-2 py-1.5 text-right tabular-nums">
+                            -{fmtBaht(order.discount_amount)}
+                          </td>
+                        </tr>
+                      </>
+                    )}
+                    <tr className="bg-neutral-200 font-bold">
+                      <td colSpan={3} className="border border-black px-3 py-2">
+                        ({thaiBahtText(order.net_amount)})
+                      </td>
+                      <td className="border border-black px-3 py-2 text-right">ยอดสุทธิ</td>
+                      <td className="border border-black px-2 py-2 text-right tabular-nums">
+                        ฿{fmtBaht(order.net_amount)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {/* Footer: Tracking QR + Signatures */}
+                <div className="mt-6 flex items-end justify-between gap-6">
+                  {qrUrl ? (
+                    <div className="flex items-center gap-3">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={qrUrl} alt="QR ติดตามงาน" className="h-20 w-20 border border-black p-1" />
+                      <div className="text-[10px] leading-relaxed">
+                        <div className="font-bold">ติดตามสถานะงานออนไลน์</div>
+                        <div>สแกน QR เพื่อดูขั้นตอนงาน</div>
+                        <div>และภาพก่อน-หลังทำได้ตลอดเวลา</div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div />
+                  )}
+
+                  <div className="flex gap-10 text-center text-[11px]">
+                    <div className="w-36">
+                      <div className="h-12 border-b border-black" />
+                      <div className="mt-1">ผู้ส่งมอบ / ลูกค้า</div>
+                    </div>
+                    <div className="w-36">
+                      <div className="flex h-12 items-end justify-center border-b border-black pb-1">
+                        {shopProfile.signatureUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={shopProfile.signatureUrl} alt="ลายเซ็น" className="max-h-10 object-contain" />
+                        )}
+                      </div>
+                      <div className="mt-1">
+                        {shopProfile.signatoryName || "ผู้รับงาน / ผู้รับเงิน"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </ModalBackdrop>
+    </PrintModalPortal>
+  );
+}
