@@ -27,12 +27,6 @@ const day = (d: string) =>
     year: "numeric",
   });
 
-function detectDeliveryStatus(note: string): "shipping" | "delivered" | "other" {
-  if (/กำลังจัดส่ง/.test(note)) return "shipping";
-  if (/จัดส่งสำเร็จ/.test(note)) return "delivered";
-  return "other";
-}
-
 export function PurchasePrices({
   rows: initialRows,
   isSuperAdmin = false,
@@ -64,7 +58,6 @@ export function PurchasePrices({
   // Ledger mode state
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | "delivered" | "shipping">("all");
 
   // Edit Modal state (Super Admin)
   const [editing, setEditing] = useState<PurchaseReceipt | null>(null);
@@ -125,11 +118,9 @@ export function PurchasePrices({
         (r.item_sku && r.item_sku.toLowerCase().includes(q)) ||
         (r.reference_note && r.reference_note.toLowerCase().includes(q));
       const matchCat = categoryFilter === "all" || (r.item_category || "ทั่วไป") === categoryFilter;
-      const st = detectDeliveryStatus(r.reference_note || "");
-      const matchStatus = statusFilter === "all" || st === statusFilter;
-      return matchQ && matchCat && matchStatus;
+      return matchQ && matchCat;
     });
-  }, [rows, search, categoryFilter, statusFilter]);
+  }, [rows, search, categoryFilter]);
 
   const ledgerPaidSum = useMemo(
     () => ledgerRows.reduce((acc, r) => acc + Number(r.paid_amount || 0), 0),
@@ -497,16 +488,6 @@ export function PurchasePrices({
                 ))}
               </select>
             )}
-
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as "all" | "delivered" | "shipping")}
-              className="h-10 rounded-lg border border-border bg-card px-3 text-sm text-foreground"
-            >
-              <option value="all">ทุกสถานะจัดส่ง</option>
-              <option value="delivered">จัดส่งสำเร็จ</option>
-              <option value="shipping">กำลังจัดส่ง</option>
-            </select>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-3.5 py-2 text-xs text-muted-foreground tabular-nums">
@@ -514,13 +495,12 @@ export function PurchasePrices({
               แสดง {ledgerRows.length} รายการ · ยอดจ่ายสุทธิรวม{" "}
               <strong className="text-foreground">฿{money(ledgerPaidSum)}</strong>
             </span>
-            {(search || categoryFilter !== "all" || statusFilter !== "all") && (
+            {(search || categoryFilter !== "all") && (
               <button
                 type="button"
                 onClick={() => {
                   setSearch("");
                   setCategoryFilter("all");
-                  setStatusFilter("all");
                 }}
                 className="font-medium text-foreground underline-offset-2 hover:underline"
               >
@@ -532,25 +512,18 @@ export function PurchasePrices({
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             {/* Mobile Cards (< sm) */}
             <div className="divide-y divide-border sm:hidden">
-              {ledgerRows.map((r) => {
-                const st = detectDeliveryStatus(r.reference_note || "");
-                return (
-                  <div key={r.id} className="space-y-2 p-4 text-sm">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {r.item_sku && (
-                            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium">
-                              {r.item_sku}
-                            </span>
-                          )}
-                          <span className="text-xs text-muted-foreground">{day(r.purchase_date)}</span>
-                          {st === "shipping" && (
-                            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                              กำลังจัดส่ง
-                            </span>
-                          )}
-                        </div>
+              {ledgerRows.map((r) => (
+                <div key={r.id} className="space-y-2 p-4 text-sm">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {r.item_sku && (
+                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium">
+                            {r.item_sku}
+                          </span>
+                        )}
+                        <span className="text-xs text-muted-foreground">{day(r.purchase_date)}</span>
+                      </div>
                         <p className="mt-1 font-semibold leading-snug text-foreground">{r.item_name}</p>
                         <p className="text-xs text-muted-foreground">{r.supplier_name}</p>
                       </div>
@@ -600,8 +573,7 @@ export function PurchasePrices({
                       </div>
                     )}
                   </div>
-                );
-              })}
+              ))}
               {ledgerRows.length === 0 && (
                 <div className="px-4 py-12 text-center text-sm text-muted-foreground">
                   ไม่พบรายการสั่งซื้อตามตัวกรอง
@@ -625,39 +597,34 @@ export function PurchasePrices({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border tabular-nums">
-                  {ledgerRows.map((r) => {
-                    const st = detectDeliveryStatus(r.reference_note || "");
-                    return (
-                      <tr key={r.id} className="transition-colors hover:bg-muted/35">
-                        <td className="px-3.5 py-3 whitespace-nowrap text-xs text-muted-foreground">
-                          {day(r.purchase_date)}
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="flex items-start gap-2">
-                            {r.item_sku && (
-                              <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium">
-                                {r.item_sku}
-                              </span>
-                            )}
-                            <div className="min-w-0">
-                              <div className="font-medium text-foreground">{r.item_name}</div>
-                              {r.item_category && (
-                                <div className="text-xs text-muted-foreground">{r.item_category}</div>
-                              )}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-3 py-3">
-                          <div className="font-medium text-foreground">{r.supplier_name}</div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                            {r.reference_note && <span className="break-all">{r.reference_note}</span>}
-                            {st === "shipping" && (
-                              <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                                กำลังจัดส่ง
-                              </span>
+                  {ledgerRows.map((r) => (
+                    <tr key={r.id} className="transition-colors hover:bg-muted/35">
+                      <td className="px-3.5 py-3 whitespace-nowrap text-xs text-muted-foreground">
+                        {day(r.purchase_date)}
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="flex items-start gap-2">
+                          {r.item_sku && (
+                            <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium">
+                              {r.item_sku}
+                            </span>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-medium text-foreground">{r.item_name}</div>
+                            {r.item_category && (
+                              <div className="text-xs text-muted-foreground">{r.item_category}</div>
                             )}
                           </div>
-                        </td>
+                        </div>
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="font-medium text-foreground">{r.supplier_name}</div>
+                        {r.reference_note && (
+                          <div className="mt-0.5 break-all text-xs text-muted-foreground">
+                            {r.reference_note}
+                          </div>
+                        )}
+                      </td>
                         <td className="px-3 py-3 text-right whitespace-nowrap">
                           <div className="font-medium text-foreground">
                             {num(r.base_quantity)} {r.base_unit}
@@ -712,8 +679,7 @@ export function PurchasePrices({
                           </td>
                         )}
                       </tr>
-                    );
-                  })}
+                  ))}
                   {ledgerRows.length === 0 && (
                     <tr>
                       <td colSpan={isSuperAdmin ? 8 : 7} className="px-4 py-12 text-center text-muted-foreground">
@@ -880,31 +846,12 @@ export function PurchasePrices({
               </div>
 
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label className="text-xs font-medium text-muted-foreground">เลขออเดอร์ / สถานะ / หมายเหตุ</Label>
-                  <div className="flex items-center gap-1">
-                    {["จัดส่งสำเร็จ", "กำลังจัดส่ง"].map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => {
-                          const stripped = editNote
-                            .replace(/\s*\|\s*(จัดส่งสำเร็จ|กำลังจัดส่ง.*)$/u, "")
-                            .trim();
-                          setEditNote(stripped ? `${stripped} | ${st}` : st);
-                        }}
-                        className="rounded border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
-                      >
-                        {st}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <Label className="text-xs font-medium text-muted-foreground">เลขออเดอร์ / เลขใบกำกับภาษี / หมายเหตุ</Label>
                 <Input
                   type="text"
                   value={editNote}
                   onChange={(e) => setEditNote(e.target.value)}
-                  placeholder="เช่น TH260652651874U | จัดส่งสำเร็จ"
+                  placeholder="เช่น เลขที่ใบกำกับภาษี หรือเลขพัสดุ"
                   className="h-10 text-sm"
                 />
               </div>
