@@ -14,6 +14,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
 import { PosNav } from "@/components/pos-nav";
 import { ServiceCatalogManager } from "@/components/service-catalog-manager";
+import { ServiceTileAvatar } from "@/components/service-tile-avatar";
+import { getServiceColorStyle, sortServicesForPos } from "@/lib/service-tiles";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { OrderPhotosModal } from "@/components/order-photos-modal";
 import {
@@ -131,14 +133,17 @@ export function PosClient({
 
   const catalog = useMemo(() => {
     const source = services.length > 0 ? services : allowLegacyCatalog ? LEGACY_T1_SERVICES : [];
-    return source
-      .filter((s) => s.isActive)
-      .map((s) => ({
-        id: s.id,
-        name: s.name,
-        price: s.basePrice,
-        category: s.category,
-      }));
+    return sortServicesForPos(source.filter((s) => s.isActive)).map((s) => ({
+      id: s.id,
+      code: s.code,
+      name: s.name,
+      price: s.basePrice,
+      category: s.category,
+      imageUrl: s.imageUrl ?? null,
+      badgeText: s.badgeText ?? null,
+      colorKey: s.colorKey ?? null,
+      sortOrder: s.sortOrder ?? 100,
+    }));
   }, [services, allowLegacyCatalog]);
 
   const [queueCount, setQueueCount] = useState(activeQueueCount);
@@ -517,28 +522,36 @@ export function PosClient({
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {visibleCatalog.map((s) => {
                     const inCart = cart.find((c) => c.id === s.id);
+                    const colorStyle = getServiceColorStyle(s);
                     return (
                       <div
                         key={s.id}
-                        className={`flex min-h-[78px] items-center justify-between gap-2 rounded-xl border p-3 transition-colors ${
+                        className={`relative flex min-h-[82px] items-center justify-between gap-2.5 overflow-hidden rounded-xl border py-2.5 pl-3.5 pr-2.5 transition-colors ${
                           inCart
                             ? "border-[#14532D] bg-[#EEF5F0]/80 ring-1 ring-[#14532D]/25 dark:border-emerald-500 dark:bg-emerald-950/40"
                             : "border-border bg-background hover:border-[#14532D]/40 hover:bg-muted/40"
                         }`}
                       >
+                        <span
+                          aria-hidden="true"
+                          className={`absolute inset-y-0 left-0 w-1 ${colorStyle.barClass}`}
+                        />
                         <button
                           type="button"
                           onClick={() => addServiceToCart(s)}
-                          className="min-w-0 flex-1 text-left"
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
                         >
-                          <div className="text-[10px] font-medium text-muted-foreground">
-                            {categoryLabel(s.category)}
-                          </div>
-                          <div className="mt-0.5 text-sm font-semibold leading-snug text-foreground">
-                            {s.name}
-                          </div>
-                          <div className="mt-1 text-sm font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
-                            ฿{s.price.toLocaleString("th-TH")}
+                          <ServiceTileAvatar service={s} />
+                          <div className="min-w-0 flex-1">
+                            <div className={`text-[10px] font-semibold ${colorStyle.tagClass}`}>
+                              {categoryLabel(s.category)}
+                            </div>
+                            <div className="mt-0.5 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                              {s.name}
+                            </div>
+                            <div className="mt-1 text-sm font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
+                              ฿{s.price.toLocaleString("th-TH")}
+                            </div>
                           </div>
                         </button>
 

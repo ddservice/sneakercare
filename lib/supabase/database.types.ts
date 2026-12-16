@@ -1369,14 +1369,14 @@ isOneToOne: false
                   ]
                 },"services": {
                   Row: {
-                    "base_price": number,"category": string,"code": string,"created_at": string,"estimated_days": number,"id": string,"is_active": boolean,"name": string,"tenant_id": string
+                    "badge_text": string | null,"base_price": number,"category": string,"code": string,"color_key": string | null,"created_at": string,"estimated_days": number,"id": string,"image_url": string | null,"is_active": boolean,"name": string,"sort_order": number,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_price"?: number,"category": string,"code": string,"created_at"?: string,"estimated_days"?: number,"id"?: string,"is_active"?: boolean,"name": string,"tenant_id"?: string
+                    "badge_text"?: string | null,"base_price"?: number,"category": string,"code": string,"color_key"?: string | null,"created_at"?: string,"estimated_days"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"name": string,"sort_order"?: number,"tenant_id"?: string
                   }
                   Update: {
-                    "base_price"?: number,"category"?: string,"code"?: string,"created_at"?: string,"estimated_days"?: number,"id"?: string,"is_active"?: boolean,"name"?: string,"tenant_id"?: string
+                    "badge_text"?: string | null,"base_price"?: number,"category"?: string,"code"?: string,"color_key"?: string | null,"created_at"?: string,"estimated_days"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"name"?: string,"sort_order"?: number,"tenant_id"?: string
                   }
                   Relationships: [
                     {
