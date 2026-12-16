@@ -31,6 +31,7 @@ import {
 import Link from "next/link";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { InventoryShell } from "@/components/inventory-shell";
+import { skuPrefixFor, suggestNextSku } from "@/lib/inventory-sku";
 import type { ModulePermissionMap, Role } from "@/lib/permissions";
 
 export type InventoryRow = {
@@ -166,6 +167,7 @@ export function InventoryClient({
   // Create Modal State
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newSku, setNewSku] = useState("");
+  const [skuManual, setSkuManual] = useState(false);
   const [newName, setNewName] = useState("");
   const [newCategory, setNewCategory] = useState("น้ำยา/เคมีภัณฑ์ซัก");
   const [newItemType, setNewItemType] = useState<"consumable" | "inventory">("consumable");
@@ -177,6 +179,33 @@ export function InventoryClient({
   const [newMin, setNewMin] = useState("2");
   const [newNoMin, setNewNoMin] = useState<boolean>(false);
   const [newMuted, setNewMuted] = useState(false);
+
+  function computeAutoSku(category: string, itemType: "consumable" | "inventory") {
+    return suggestNextSku(
+      items.map((i) => i.sku),
+      category,
+      itemType
+    );
+  }
+
+  function handleOpenCreate() {
+    const defaultCategory = "น้ำยา/เคมีภัณฑ์ซัก";
+    const defaultType: "consumable" | "inventory" = "consumable";
+    setNewCategory(defaultCategory);
+    setNewItemType(defaultType);
+    setNewUnit("ขวด");
+    setNewPurchaseUnit("");
+    setNewPurchaseQty("1");
+    setNewQty("0");
+    setNewCost("0");
+    setNewMin("2");
+    setNewNoMin(false);
+    setNewMuted(false);
+    setNewName("");
+    setSkuManual(false);
+    setNewSku(computeAutoSku(defaultCategory, defaultType));
+    setIsCreateOpen(true);
+  }
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -359,12 +388,13 @@ export function InventoryClient({
 
       if (res.success && res.item?.id) {
         const newItemId = res.item.id;
-        toast.success(`เพิ่มรายการ "${newName.trim()}" เรียบร้อย`);
+        const savedSku = res.item.sku ?? cleanSku;
+        toast.success(`เพิ่มรายการ "${newName.trim()}" (${savedSku || "ไม่มีรหัส"}) เรียบร้อย`);
         setItems((prev) => [
           {
             id: newItemId,
             item_id: newItemId,
-            sku: cleanSku,
+            sku: savedSku,
             name: newName.trim(),
             category: newCategory.trim() || "ทั่วไป",
             item_type: newItemType,
@@ -461,7 +491,7 @@ export function InventoryClient({
       actions={
         <>
           {canEdit && (
-            <Button onClick={() => setIsCreateOpen(true)} className="h-9 gap-1.5 text-sm">
+            <Button onClick={handleOpenCreate} className="h-9 gap-1.5 text-sm">
               <PackagePlus className="h-4 w-4" /> เพิ่มรายการ
             </Button>
           )}
@@ -1292,12 +1322,31 @@ export function InventoryClient({
             <form onSubmit={handleSaveCreate} className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-medium text-muted-foreground">รหัสสินค้า (SKU)</Label>
+                  <div className="flex items-center justify-between gap-1">
+                    <Label className="text-xs font-medium text-muted-foreground">
+                      รหัสสินค้า ({skuPrefixFor(newCategory, newItemType)})
+                    </Label>
+                    {skuManual && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSkuManual(false);
+                          setNewSku(computeAutoSku(newCategory, newItemType));
+                        }}
+                        className="text-[11px] font-medium text-[#14532D] hover:underline dark:text-emerald-400"
+                      >
+                        รันอัตโนมัติ
+                      </button>
+                    )}
+                  </div>
                   <Input
                     type="text"
                     value={newSku}
-                    onChange={(e) => setNewSku(e.target.value)}
-                    placeholder="เช่น STK-043"
+                    onChange={(e) => {
+                      setSkuManual(true);
+                      setNewSku(e.target.value);
+                    }}
+                    placeholder={computeAutoSku(newCategory, newItemType)}
                     className="h-10 font-mono text-sm uppercase"
                   />
                 </div>
@@ -1315,14 +1364,26 @@ export function InventoryClient({
                         type="button"
                         onClick={() => {
                           setNewItemType(opt.value);
+                          let nextCat = newCategory;
                           if (opt.value === "inventory") {
                             setNewNoMin(true);
                             setNewMin("0");
                             setNewMuted(true);
+                            if (skuPrefixFor(newCategory, "consumable") === "STK") {
+                              nextCat = "ครุภัณฑ์/เครื่องใช้ไฟฟ้า";
+                              setNewCategory(nextCat);
+                            }
                           } else {
                             setNewNoMin(false);
                             if (Number(newMin) <= 0) setNewMin("2");
                             setNewMuted(false);
+                            if (skuPrefixFor(newCategory, "inventory") !== "STK") {
+                              nextCat = "น้ำยา/เคมีภัณฑ์ซัก";
+                              setNewCategory(nextCat);
+                            }
+                          }
+                          if (!skuManual) {
+                            setNewSku(computeAutoSku(nextCat, opt.value));
                           }
                         }}
                         className={`h-10 rounded-lg border px-2 text-xs font-medium transition-colors ${
@@ -1359,7 +1420,31 @@ export function InventoryClient({
                     type="text"
                     list="inventory-category-suggestions"
                     value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewCategory(val);
+                      const inferredPrefix = skuPrefixFor(val, newItemType);
+                      const nextType: "consumable" | "inventory" =
+                        inferredPrefix === "EQP" || inferredPrefix === "DEC"
+                          ? "inventory"
+                          : newItemType;
+                      if (inferredPrefix === "EQP" || inferredPrefix === "DEC") {
+                        setNewItemType("inventory");
+                        setNewNoMin(true);
+                        setNewMin("0");
+                        setNewMuted(true);
+                      } else if (
+                        val.includes("น้ำยา") ||
+                        val.includes("เคมี") ||
+                        val.includes("อุปกรณ์ซัก") ||
+                        val.includes("บรรจุภัณฑ์")
+                      ) {
+                        setNewItemType("consumable");
+                      }
+                      if (!skuManual) {
+                        setNewSku(computeAutoSku(val, nextType));
+                      }
+                    }}
                     className="h-10 text-sm"
                     placeholder="เลือกหรือพิมพ์หมวดหมู่"
                   />
@@ -1377,6 +1462,48 @@ export function InventoryClient({
                     required
                   />
                 </div>
+              </div>
+
+              {/* Quick 1-tap category presets (syncs SKU prefix + type + no-minimum automatically) */}
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { label: "น้ำยา/เคมีภัณฑ์ซัก", type: "consumable", unit: "ขวด", noMin: false },
+                    { label: "อุปกรณ์ซักและถนอม", type: "consumable", unit: "ชิ้น", noMin: false },
+                    { label: "ครุภัณฑ์/เครื่องใช้ไฟฟ้า", type: "inventory", unit: "เครื่อง", noMin: true },
+                    { label: "งานตกแต่ง/ก่อสร้างร้าน", type: "inventory", unit: "ชิ้น", noMin: true },
+                  ] as const
+                ).map((preset) => {
+                  const tone = getCategoryTone(preset.label, preset.type);
+                  const active = newCategory === preset.label;
+                  const prefix = skuPrefixFor(preset.label, preset.type);
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => {
+                        setNewCategory(preset.label);
+                        setNewItemType(preset.type);
+                        setNewNoMin(preset.noMin);
+                        setNewMin(preset.noMin ? "0" : "2");
+                        setNewMuted(preset.noMin);
+                        setNewUnit(preset.unit);
+                        if (!skuManual) {
+                          setNewSku(computeAutoSku(preset.label, preset.type));
+                        }
+                      }}
+                      className={`inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-colors ${
+                        active
+                          ? "border-foreground/40 bg-foreground/5 text-foreground"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+                      <span>{preset.label}</span>
+                      <span className="font-mono text-[10px] opacity-65">{prefix}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="grid grid-cols-2 gap-3">

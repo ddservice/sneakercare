@@ -7,6 +7,7 @@ import { getSelectedBranchId } from "@/lib/branch";
 import { logAudit } from "@/lib/audit";
 import { requireTenantId } from "@/lib/tenant";
 import { canSeeCost } from "@/lib/permissions";
+import { suggestNextSku } from "@/lib/inventory-sku";
 
 export type InventoryItemInput = {
   id?: string;
@@ -191,19 +192,35 @@ export async function createInventoryItem(data: InventoryItemInput) {
   const supabase = createAdminClient();
   const tenantId = await requireTenantId(profile);
 
-  const cleanSku = data.sku?.trim() ? data.sku.trim().toUpperCase() : null;
+  const cleanItemType = data.item_type === "consumable" ? "consumable" : "inventory";
+  const cleanCategory = data.category?.trim() || "ทั่วไป";
   const cleanPurchaseQty =
     typeof data.purchase_unit_qty === "number" && Number.isFinite(data.purchase_unit_qty) && data.purchase_unit_qty > 0
       ? data.purchase_unit_qty
       : 1;
 
-  // 1. Insert item
-  const { data: newItem, error: itemError } = await supabase.from("items")
+  // รันเลข SKU อัตโนมัติฝั่งเซิร์ฟเวอร์ (เช็คทุกแถวรวมทั้งที่ปิดใช้งานเพื่อไม่ให้ชน unique index)
+  let cleanSku = data.sku?.trim() ? data.sku.trim().toUpperCase() : null;
+  if (!cleanSku) {
+    const { data: skuRows } = await supabase
+      .from("items")
+      .select("sku")
+      .eq("tenant_id", tenantId)
+      .not("sku", "is", null);
+    cleanSku = suggestNextSku(
+      (skuRows ?? []).map((r) => r.sku),
+      cleanCategory,
+      cleanItemType
+    );
+  }
+
+  // 1. Insert item (ถ้า SKU ชนเพราะมีคนบันทึกพร้อมกัน ลองรันเลขถัดไปให้อัตโนมัติ 1 ครั้ง)
+  let { data: newItem, error: itemError } = await supabase.from("items")
     .insert({
       sku: cleanSku,
       name: data.name.trim(),
-      category: data.category?.trim() || "ทั่วไป",
-      item_type: (data.item_type === "consumable" ? "consumable" : "inventory"),
+      category: cleanCategory,
+      item_type: cleanItemType,
       base_unit: data.base_unit.trim() || "ชิ้น",
       purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
       purchase_unit_qty: cleanPurchaseQty,
@@ -213,6 +230,36 @@ export async function createInventoryItem(data: InventoryItemInput) {
     })
     .select()
     .single();
+
+  if (itemError && /inv_items_tenant_sku_uidx|duplicate key|unique/i.test(itemError.message)) {
+    const { data: skuRows } = await supabase
+      .from("items")
+      .select("sku")
+      .eq("tenant_id", tenantId)
+      .not("sku", "is", null);
+    cleanSku = suggestNextSku(
+      (skuRows ?? []).map((r) => r.sku),
+      cleanCategory,
+      cleanItemType
+    );
+    const retry = await supabase.from("items")
+      .insert({
+        sku: cleanSku,
+        name: data.name.trim(),
+        category: cleanCategory,
+        item_type: cleanItemType,
+        base_unit: data.base_unit.trim() || "ชิ้น",
+        purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
+        purchase_unit_qty: cleanPurchaseQty,
+        default_min_stock_level: Number(data.min_stock_level || 0),
+        is_active: true,
+        tenant_id: tenantId,
+      })
+      .select()
+      .single();
+    newItem = retry.data;
+    itemError = retry.error;
+  }
 
   if (itemError || !newItem) {
     return { success: false, error: "ไม่สามารถสร้างรายการสินค้าได้: " + (itemError?.message || "") };
