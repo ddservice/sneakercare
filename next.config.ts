@@ -4,6 +4,13 @@ const nextConfig: NextConfig = {
   // Deploy บน VPS สร้างที่ NEXT_DIST_DIR (.next-new) เพื่อไม่ย้าย .next ที่กำลังเสิร์ฟ
   distDir: process.env.NEXT_DIST_DIR || ".next",
 
+  // รองรับการอัปโหลดโลโก้ ลายเซ็น และตราประทับร้านผ่าน Server Action (จำกัดไฟล์จริงไม่เกิน 2 MB)
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "3mb",
+    },
+  },
+
   // ── Compression ──
   compress: true,
 

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireProfile, requireAdmin } from "@/lib/auth";
+import { requireProfile, requireAdmin, requireModuleWrite } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
 import { requireTenantId, tenantFilter } from "@/lib/tenant";
@@ -98,6 +98,149 @@ export async function updateShopProfile(profile: Partial<ShopProfile>) {
   revalidatePath("/billing-notes");
   revalidatePath("/tax-filing");
   return { success: true };
+}
+
+const SHOP_ASSETS_BUCKET = "shop-assets";
+const MAX_ASSET_BYTES = 2 * 1024 * 1024; // 2 MB
+
+const ALLOWED_IMAGE_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/svg+xml": "svg",
+};
+
+const ASSET_SETTING_KEY = {
+  logo: "logo_url",
+  signature: "signature_url",
+  stamp: "stamp_url",
+} as const;
+
+type AssetKind = keyof typeof ASSET_SETTING_KEY;
+
+function hasValidImageMagicBytes(buf: Buffer, mime: string): boolean {
+  if (mime === "image/png") {
+    return buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (mime === "image/jpeg") {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === "image/webp") {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  if (mime === "image/svg+xml") {
+    const head = buf.subarray(0, 512).toString("utf8").trimStart();
+    // ป้องกันสคริปต์แฝงในไฟล์ SVG
+    const full = buf.toString("utf8");
+    return (
+      (head.startsWith("<svg") || head.startsWith("<?xml")) &&
+      !/<script\b|on\w+\s*=|javascript:/i.test(full)
+    );
+  }
+  return false;
+}
+
+/**
+ * อัปโหลดโลโก้ร้าน ลายเซ็น หรือตราประทับบริษัท เก็บไว้ใน Supabase Storage (bucket: shop-assets)
+ * แยกโฟลเดอร์ตาม tenant_id และอัปเดตลง sc_settings ให้อัตโนมัติทันที
+ */
+export async function uploadShopAsset(
+  formData: FormData
+): Promise<{ success: true; url: string } | { success: false; error: string }> {
+  const user = await requireProfile();
+  requireAdmin(user);
+  requireModuleWrite(user, "settings");
+  const tenantId = await requireTenantId(user);
+
+  const rawKind = String(formData.get("kind") ?? "logo").trim();
+  if (!(rawKind in ASSET_SETTING_KEY)) {
+    return { success: false, error: "ประเภทรูปภาพไม่ถูกต้อง" };
+  }
+  const kind = rawKind as AssetKind;
+  const file = formData.get("file");
+
+  if (!(file instanceof File) || file.size === 0) {
+    return { success: false, error: "กรุณาเลือกไฟล์รูปภาพก่อนอัปโหลด" };
+  }
+  if (file.size > MAX_ASSET_BYTES) {
+    return { success: false, error: "ขนาดไฟล์ต้องไม่เกิน 2 MB" };
+  }
+  const ext = ALLOWED_IMAGE_TYPES[file.type];
+  if (!ext) {
+    return { success: false, error: "รองรับเฉพาะไฟล์ PNG, JPG, WebP หรือ SVG เท่านั้น" };
+  }
+
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!hasValidImageMagicBytes(bytes, file.type)) {
+    return { success: false, error: "ไฟล์รูปภาพไม่ถูกต้องหรือไม่ปลอดภัย กรุณาลองไฟล์อื่น" };
+  }
+
+  const supabase = createAdminClient();
+
+  // สร้าง bucket สาธารณะสำหรับรูปหัวบิลอัตโนมัติหากยังไม่มี
+  const { data: existingBucket } = await supabase.storage.getBucket(SHOP_ASSETS_BUCKET);
+  if (!existingBucket) {
+    const { error: bucketErr } = await supabase.storage.createBucket(SHOP_ASSETS_BUCKET, {
+      public: true,
+      fileSizeLimit: MAX_ASSET_BYTES,
+      allowedMimeTypes: Object.keys(ALLOWED_IMAGE_TYPES),
+    });
+    if (bucketErr && !/already exists/i.test(bucketErr.message)) {
+      return { success: false, error: `สร้างพื้นที่เก็บรูปไม่สำเร็จ: ${bucketErr.message}` };
+    }
+  }
+
+  const path = `${tenantId}/${kind}-${Date.now()}.${ext}`;
+  const { error: uploadErr } = await supabase.storage
+    .from(SHOP_ASSETS_BUCKET)
+    .upload(path, bytes, {
+      contentType: file.type,
+      cacheControl: "31536000",
+      upsert: true,
+    });
+
+  if (uploadErr) {
+    return { success: false, error: `อัปโหลดรูปไม่สำเร็จ: ${uploadErr.message}` };
+  }
+
+  const { data: publicData } = supabase.storage.from(SHOP_ASSETS_BUCKET).getPublicUrl(path);
+  const publicUrl = publicData.publicUrl;
+  const settingKey = ASSET_SETTING_KEY[kind];
+
+  const { error: saveErr } = await supabase.from("sc_settings").upsert(
+    {
+      tenant_id: tenantId,
+      key: settingKey,
+      value: publicUrl,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "tenant_id,key" }
+  );
+
+  if (saveErr) {
+    return { success: false, error: `อัปโหลดแล้วแต่บันทึกลิงก์ไม่สำเร็จ: ${saveErr.message}` };
+  }
+
+  await logAudit({
+    action: "UPDATE",
+    entity: "settings",
+    entity_id: settingKey,
+    actor_id: user.id,
+    actor_name: user.display_name,
+    tenant_id: tenantId,
+    detail: { action: "upload_shop_asset", kind, path, size: file.size, mime: file.type },
+  });
+
+  revalidatePath("/settings");
+  revalidatePath("/invoicing");
+  revalidatePath("/billing-notes");
+  revalidatePath("/tax-filing");
+  revalidatePath("/", "layout");
+  return { success: true, url: publicUrl };
 }
 
 // ────────────────────────────────────────────────────────────────────────────
