@@ -66,6 +66,8 @@ export default async function InventoryHubPage() {
       id: item.id,
       item_id: item.id,
       sku: item.sku ?? null,
+      image_url: item.image_url ?? null,
+      item_condition: item.item_condition === "used" ? "used" : "new",
       name: text(item.name),
       item_type: item.item_type || "inventory",
       category: text(item.category, "ทั่วไป"),

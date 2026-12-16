@@ -15,6 +15,8 @@ export type InventoryItemInput = {
   name: string;
   category?: string;
   item_type?: string;
+  item_condition?: "new" | "used";
+  image_url?: string | null;
   base_unit: string;
   purchase_unit?: string;
   purchase_unit_qty?: number;
@@ -23,6 +25,90 @@ export type InventoryItemInput = {
   min_stock_level: number;
   alert_muted?: boolean;
 };
+
+const ITEM_THUMB_BUCKET = "shop-assets";
+const MAX_THUMB_BYTES = 1 * 1024 * 1024; // 1 MB (หลังย่อเป็น thumbnail จริงจะเหลือ ~15-50 KB)
+const ALLOWED_THUMB_TYPES: Record<string, string> = {
+  "image/webp": "webp",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+};
+
+function hasValidThumbBytes(buf: Buffer, mime: string): boolean {
+  if (mime === "image/png") {
+    return buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (mime === "image/jpeg") {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === "image/webp") {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  return false;
+}
+
+/**
+ * อัปโหลดรูป thumbnail ของรายการสินค้า/ครุภัณฑ์ เก็บใน Supabase Storage (bucket: shop-assets)
+ * แยกโฟลเดอร์ตาม tenant_id (`{tenantId}/items/...`)
+ */
+export async function uploadInventoryThumbnail(
+  formData: FormData
+): Promise<{ success: true; url: string } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "inventory");
+  const tenantId = await requireTenantId(profile);
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { success: false, error: "กรุณาเลือกรูปภาพก่อนอัปโหลด" };
+  }
+  if (file.size > MAX_THUMB_BYTES) {
+    return { success: false, error: "ขนาดรูปต้องไม่เกิน 1 MB" };
+  }
+  const ext = ALLOWED_THUMB_TYPES[file.type];
+  if (!ext) {
+    return { success: false, error: "รองรับเฉพาะไฟล์ JPG, PNG หรือ WebP" };
+  }
+
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!hasValidThumbBytes(bytes, file.type)) {
+    return { success: false, error: "ไฟล์รูปภาพไม่ถูกต้อง กรุณาลองใหม่" };
+  }
+
+  const supabase = createAdminClient();
+  const { data: existingBucket } = await supabase.storage.getBucket(ITEM_THUMB_BUCKET);
+  if (!existingBucket) {
+    const { error: bucketErr } = await supabase.storage.createBucket(ITEM_THUMB_BUCKET, {
+      public: true,
+      fileSizeLimit: 2 * 1024 * 1024,
+      allowedMimeTypes: ["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+    });
+    if (bucketErr && !/already exists/i.test(bucketErr.message)) {
+      return { success: false, error: `สร้างพื้นที่เก็บรูปไม่สำเร็จ: ${bucketErr.message}` };
+    }
+  }
+
+  const rand = Math.random().toString(36).slice(2, 8);
+  const path = `${tenantId}/items/thumb-${Date.now()}-${rand}.${ext}`;
+  const { error: uploadErr } = await supabase.storage
+    .from(ITEM_THUMB_BUCKET)
+    .upload(path, bytes, {
+      contentType: file.type,
+      cacheControl: "31536000",
+      upsert: true,
+    });
+
+  if (uploadErr) {
+    return { success: false, error: `อัปโหลดรูปไม่สำเร็จ: ${uploadErr.message}` };
+  }
+
+  const { data: publicData } = supabase.storage.from(ITEM_THUMB_BUCKET).getPublicUrl(path);
+  return { success: true, url: publicData.publicUrl };
+}
 
 /**
  * เปิด/ปิดการแจ้งเตือนสต๊อกต่ำเฉพาะรายการนี้ (item_stock.alert_muted)
@@ -82,6 +168,10 @@ export async function updateInventoryItem(data: InventoryItemInput) {
 
   const cleanSku = data.sku?.trim() ? data.sku.trim().toUpperCase() : null;
   const cleanItemType = data.item_type === "consumable" ? "consumable" : data.item_type === "inventory" ? "inventory" : undefined;
+  const cleanCondition =
+    data.item_condition === "used" ? "used" : data.item_condition === "new" ? "new" : undefined;
+  const cleanImageUrl =
+    data.image_url !== undefined ? (data.image_url?.trim() || null) : undefined;
   const cleanPurchaseQty =
     typeof data.purchase_unit_qty === "number" && Number.isFinite(data.purchase_unit_qty) && data.purchase_unit_qty > 0
       ? data.purchase_unit_qty
@@ -95,6 +185,8 @@ export async function updateInventoryItem(data: InventoryItemInput) {
       name: data.name.trim(),
       category: data.category?.trim() || "ทั่วไป",
       ...(cleanItemType ? { item_type: cleanItemType } : {}),
+      ...(cleanCondition ? { item_condition: cleanCondition } : {}),
+      ...(cleanImageUrl !== undefined ? { image_url: cleanImageUrl } : {}),
       base_unit: data.base_unit.trim() || "ชิ้น",
       purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
       ...(cleanPurchaseQty ? { purchase_unit_qty: cleanPurchaseQty } : {}),
@@ -193,6 +285,8 @@ export async function createInventoryItem(data: InventoryItemInput) {
   const tenantId = await requireTenantId(profile);
 
   const cleanItemType = data.item_type === "consumable" ? "consumable" : "inventory";
+  const cleanCondition = data.item_condition === "used" ? "used" : "new";
+  const cleanImageUrl = data.image_url?.trim() || null;
   const cleanCategory = data.category?.trim() || "ทั่วไป";
   const cleanPurchaseQty =
     typeof data.purchase_unit_qty === "number" && Number.isFinite(data.purchase_unit_qty) && data.purchase_unit_qty > 0
@@ -221,6 +315,8 @@ export async function createInventoryItem(data: InventoryItemInput) {
       name: data.name.trim(),
       category: cleanCategory,
       item_type: cleanItemType,
+      item_condition: cleanCondition,
+      image_url: cleanImageUrl,
       base_unit: data.base_unit.trim() || "ชิ้น",
       purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
       purchase_unit_qty: cleanPurchaseQty,
@@ -248,6 +344,8 @@ export async function createInventoryItem(data: InventoryItemInput) {
         name: data.name.trim(),
         category: cleanCategory,
         item_type: cleanItemType,
+        item_condition: cleanCondition,
+        image_url: cleanImageUrl,
         base_unit: data.base_unit.trim() || "ชิ้น",
         purchase_unit: data.purchase_unit?.trim() || data.base_unit.trim() || "ชิ้น",
         purchase_unit_qty: cleanPurchaseQty,

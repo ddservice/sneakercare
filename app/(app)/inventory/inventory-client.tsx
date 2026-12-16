@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useTransition, useMemo } from "react";
+import { useRef, useState, useTransition, useMemo } from "react";
 import {
   updateInventoryItem,
   createInventoryItem,
   deleteInventoryItem,
   toggleItemAlertMute,
+  uploadInventoryThumbnail,
 } from "@/app/actions/inventory";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,6 +28,8 @@ import {
   Layers,
   ChevronDown,
   ChevronUp,
+  ImagePlus,
+  Loader2,
 } from "lucide-react";
 import Link from "next/link";
 import { ModalBackdrop } from "@/components/modal-shell";
@@ -38,6 +41,8 @@ export type InventoryRow = {
   id: string;
   item_id: string;
   sku?: string | null;
+  image_url?: string | null;
+  item_condition?: "new" | "used";
   name: string;
   item_type: string;
   category: string;
@@ -73,6 +78,45 @@ function formatQty(n: number) {
 
 function itemTypeLabel(t: string) {
   return t === "consumable" ? "วัสดุสิ้นเปลือง" : "ครุภัณฑ์/คงคลัง";
+}
+
+/** ย่อรูปภาพจากมือถือ/คอมให้เป็น Thumbnail ขนาดกะทัดรัด (สูงสุด 360px, ~15-45 KB) ก่อนอัปโหลด */
+async function createThumbnailFile(file: File): Promise<File> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("ไม่สามารถอ่านไฟล์รูปภาพได้"));
+      el.src = url;
+    });
+    const maxDim = 360;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const webp = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/webp", 0.82)
+    );
+    if (webp && webp.type === "image/webp") {
+      return new File([webp], "thumb.webp", { type: "image/webp" });
+    }
+    const jpeg = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), "image/jpeg", 0.84)
+    );
+    if (jpeg) {
+      return new File([jpeg], "thumb.jpg", { type: "image/jpeg" });
+    }
+    return file;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 type CategoryTone = {
@@ -146,8 +190,13 @@ export function InventoryClient({
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "consumable" | "inventory">("all");
+  const [conditionFilter, setConditionFilter] = useState<"all" | "new" | "used">("all");
   const [filterLowStockOnly, setFilterLowStockOnly] = useState(false);
   const [showCategorySummary, setShowCategorySummary] = useState(false);
+  const [previewItem, setPreviewItem] = useState<InventoryRow | null>(null);
+  const [uploadingThumb, setUploadingThumb] = useState(false);
+  const editFileRef = useRef<HTMLInputElement>(null);
+  const createFileRef = useRef<HTMLInputElement>(null);
 
   // Edit Modal State
   const [editingItem, setEditingItem] = useState<InventoryRow | null>(null);
@@ -155,6 +204,8 @@ export function InventoryClient({
   const [editName, setEditName] = useState("");
   const [editCategory, setEditCategory] = useState("");
   const [editItemType, setEditItemType] = useState<"consumable" | "inventory">("consumable");
+  const [editCondition, setEditCondition] = useState<"new" | "used">("new");
+  const [editImageUrl, setEditImageUrl] = useState<string>("");
   const [editUnit, setEditUnit] = useState("");
   const [editPurchaseUnit, setEditPurchaseUnit] = useState("");
   const [editPurchaseQty, setEditPurchaseQty] = useState("1");
@@ -171,6 +222,8 @@ export function InventoryClient({
   const [newName, setNewName] = useState("");
   const [newCategory, setNewCategory] = useState("น้ำยา/เคมีภัณฑ์ซัก");
   const [newItemType, setNewItemType] = useState<"consumable" | "inventory">("consumable");
+  const [newCondition, setNewCondition] = useState<"new" | "used">("new");
+  const [newImageUrl, setNewImageUrl] = useState<string>("");
   const [newUnit, setNewUnit] = useState("ขวด");
   const [newPurchaseUnit, setNewPurchaseUnit] = useState("");
   const [newPurchaseQty, setNewPurchaseQty] = useState("1");
@@ -193,6 +246,8 @@ export function InventoryClient({
     const defaultType: "consumable" | "inventory" = "consumable";
     setNewCategory(defaultCategory);
     setNewItemType(defaultType);
+    setNewCondition("new");
+    setNewImageUrl("");
     setNewUnit("ขวด");
     setNewPurchaseUnit("");
     setNewPurchaseQty("1");
@@ -205,6 +260,32 @@ export function InventoryClient({
     setSkuManual(false);
     setNewSku(computeAutoSku(defaultCategory, defaultType));
     setIsCreateOpen(true);
+  }
+
+  async function handleThumbnailSelect(mode: "create" | "edit", rawFile: File | undefined) {
+    if (!rawFile) return;
+    if (rawFile.size > 12 * 1024 * 1024) {
+      toast.error("ขนาดรูปต้นฉบับต้องไม่เกิน 12 MB");
+      return;
+    }
+    setUploadingThumb(true);
+    try {
+      const thumb = await createThumbnailFile(rawFile);
+      const fd = new FormData();
+      fd.set("file", thumb);
+      const res = await uploadInventoryThumbnail(fd);
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      if (mode === "edit") setEditImageUrl(res.url);
+      else setNewImageUrl(res.url);
+      toast.success("ย่อและแนบรูป Thumbnail เรียบร้อย");
+    } catch {
+      toast.error("ไม่สามารถประมวลผลรูปภาพได้");
+    } finally {
+      setUploadingThumb(false);
+    }
   }
 
   const categories = useMemo(() => {
@@ -243,13 +324,16 @@ export function InventoryClient({
         (item.category && item.category.toLowerCase().includes(q));
       const matchCat = categoryFilter === "all" || item.category === categoryFilter;
       const matchType = typeFilter === "all" || item.item_type === typeFilter;
+      const itemCond = item.item_condition === "used" ? "used" : "new";
+      const matchCond = conditionFilter === "all" || itemCond === conditionFilter;
       const matchLow = !filterLowStockOnly || item.is_low_stock;
-      return matchSearch && matchCat && matchType && matchLow;
+      return matchSearch && matchCat && matchType && matchCond && matchLow;
     });
-  }, [items, searchTerm, categoryFilter, typeFilter, filterLowStockOnly]);
+  }, [items, searchTerm, categoryFilter, typeFilter, conditionFilter, filterLowStockOnly]);
 
   // Summary Metrics
   const lowStockCount = items.filter((i) => i.is_low_stock && !i.alert_muted).length;
+  const usedCount = items.filter((i) => i.item_condition === "used").length;
   const totalUnits = items.reduce((acc, row) => acc + (row.current_qty || 0), 0);
   const totalValuation = items.reduce((acc, row) => acc + (row.total_value || 0), 0);
   const filteredValuation = filteredItems.reduce((acc, row) => acc + (row.total_value || 0), 0);
@@ -262,6 +346,8 @@ export function InventoryClient({
     setEditName(item.name);
     setEditCategory(item.category || "ทั่วไป");
     setEditItemType(item.item_type === "consumable" ? "consumable" : "inventory");
+    setEditCondition(item.item_condition === "used" ? "used" : "new");
+    setEditImageUrl(item.image_url || "");
     setEditUnit(item.base_unit || "ชิ้น");
     setEditPurchaseUnit(item.purchase_unit || item.base_unit || "ชิ้น");
     setEditPurchaseQty(String(item.purchase_unit_qty ?? 1));
@@ -316,6 +402,8 @@ export function InventoryClient({
         name: editName.trim(),
         category: editCategory.trim() || "ทั่วไป",
         item_type: editItemType,
+        item_condition: editCondition,
+        image_url: editImageUrl.trim() || null,
         base_unit: editUnit.trim() || "ชิ้น",
         purchase_unit: editPurchaseUnit.trim() || editUnit.trim() || "ชิ้น",
         purchase_unit_qty: parsedPurchaseQty,
@@ -340,6 +428,8 @@ export function InventoryClient({
                 name: editName.trim(),
                 category: editCategory.trim() || "ทั่วไป",
                 item_type: editItemType,
+                item_condition: editCondition,
+                image_url: editImageUrl.trim() || null,
                 base_unit: editUnit.trim() || "ชิ้น",
                 purchase_unit: editPurchaseUnit.trim() || editUnit.trim() || "ชิ้น",
                 purchase_unit_qty: parsedPurchaseQty,
@@ -377,6 +467,8 @@ export function InventoryClient({
         name: newName.trim(),
         category: newCategory.trim() || "ทั่วไป",
         item_type: newItemType,
+        item_condition: newCondition,
+        image_url: newImageUrl.trim() || null,
         base_unit: newUnit.trim() || "ชิ้น",
         purchase_unit: newPurchaseUnit.trim() || newUnit.trim() || "ชิ้น",
         purchase_unit_qty: parsedPurchaseQty,
@@ -398,6 +490,8 @@ export function InventoryClient({
             name: newName.trim(),
             category: newCategory.trim() || "ทั่วไป",
             item_type: newItemType,
+            item_condition: newCondition,
+            image_url: newImageUrl.trim() || null,
             base_unit: newUnit.trim() || "ชิ้น",
             purchase_unit: newPurchaseUnit.trim() || newUnit.trim() || "ชิ้น",
             purchase_unit_qty: parsedPurchaseQty,
@@ -444,6 +538,7 @@ export function InventoryClient({
         รหัสสินค้า: i.sku || "-",
         หมวดหมู่: i.category || "ทั่วไป",
         ประเภท: itemTypeLabel(i.item_type),
+        สภาพ: i.item_condition === "used" ? "มือสอง" : "มือหนึ่ง",
         รายการสินค้า: i.name,
         หน่วยนับ: i.base_unit,
         จำนวนคงเหลือ: i.current_qty,
@@ -710,6 +805,18 @@ export function InventoryClient({
               </option>
             ))}
           </select>
+          {usedCount > 0 && (
+            <Button
+              type="button"
+              variant={conditionFilter === "used" ? "default" : "outline"}
+              onClick={() => setConditionFilter((c) => (c === "used" ? "all" : "used"))}
+              className={`h-9 text-[13px] ${
+                conditionFilter === "used" ? "bg-amber-600 text-white hover:bg-amber-500" : ""
+              }`}
+            >
+              มือสอง ({usedCount})
+            </Button>
+          )}
           <Button
             type="button"
             variant={filterLowStockOnly ? "default" : "outline"}
@@ -732,7 +839,7 @@ export function InventoryClient({
         </div>
 
         {/* Active Filter Context Bar */}
-        {(filterLowStockOnly || categoryFilter !== "all" || typeFilter !== "all" || searchTerm.trim()) && (
+        {(filterLowStockOnly || categoryFilter !== "all" || typeFilter !== "all" || conditionFilter !== "all" || searchTerm.trim()) && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-2 text-xs text-muted-foreground">
             <span className="tabular-nums">
               แสดง {filteredItems.length} จาก {items.length} รายการ
@@ -750,6 +857,7 @@ export function InventoryClient({
                 setFilterLowStockOnly(false);
                 setCategoryFilter("all");
                 setTypeFilter("all");
+                setConditionFilter("all");
                 setSearchTerm("");
               }}
               className="font-medium text-foreground underline-offset-2 hover:underline"
@@ -773,22 +881,40 @@ export function InventoryClient({
                   item.is_low_stock && !item.alert_muted ? "bg-rose-50/40 dark:bg-rose-950/20" : ""
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {item.sku && (
-                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
-                          {item.sku}
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    {item.image_url && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewItem(item)}
+                        className="h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/40"
+                        title="ดูรูปขนาดใหญ่"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element -- thumbnail จาก Supabase Storage */}
+                        <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
+                      </button>
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {item.sku && (
+                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
+                            {item.sku}
+                          </span>
+                        )}
+                        <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${tone.pill}`}>
+                          <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+                          {item.category || "ทั่วไป"}
                         </span>
-                      )}
-                      <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${tone.pill}`}>
-                        <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-                        {item.category || "ทั่วไป"}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-sm font-semibold leading-snug text-foreground">{item.name}</div>
-                    <div className="mt-0.5 text-xs text-muted-foreground">
-                      {itemTypeLabel(item.item_type)} · {noMin ? "ไม่มีขั้นต่ำ" : `ขั้นต่ำ ${formatQty(item.min_stock_level)} ${item.base_unit}`}
+                        {item.item_condition === "used" && (
+                          <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
+                            มือสอง
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 text-sm font-semibold leading-snug text-foreground">{item.name}</div>
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {itemTypeLabel(item.item_type)} · {noMin ? "ไม่มีขั้นต่ำ" : `ขั้นต่ำ ${formatQty(item.min_stock_level)} ${item.base_unit}`}
+                      </div>
                     </div>
                   </div>
                   <div className="shrink-0 text-right">
@@ -911,14 +1037,32 @@ export function InventoryClient({
                     }`}
                   >
                     <td className={`py-3 pr-4 pl-3.5 ${tone.bar}`}>
-                      <div className="flex items-start gap-2">
+                      <div className="flex items-start gap-2.5">
+                        {item.image_url && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewItem(item)}
+                            className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border bg-muted/40 transition-opacity hover:opacity-85"
+                            title="คลิกดูรูปขนาดใหญ่"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element -- thumbnail จาก Supabase Storage */}
+                            <img src={item.image_url} alt={item.name} className="h-full w-full object-cover" />
+                          </button>
+                        )}
                         {item.sku && (
                           <span className="mt-0.5 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium text-foreground">
                             {item.sku}
                           </span>
                         )}
                         <div className="min-w-0">
-                          <div className="font-medium text-foreground">{item.name}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-foreground">{item.name}</span>
+                            {item.item_condition === "used" && (
+                              <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
+                                มือสอง
+                              </span>
+                            )}
+                          </div>
                           <div className="text-xs text-muted-foreground">
                             หน่วย: {item.base_unit} · {itemTypeLabel(item.item_type)}
                           </div>
@@ -1067,6 +1211,88 @@ export function InventoryClient({
             </div>
 
             <form onSubmit={handleSaveEdit} className="space-y-4">
+              {/* Thumbnail Upload + Condition Row */}
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/30 p-3">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-card">
+                  {editImageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- thumbnail สินค้า
+                    <img src={editImageUrl} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <ImagePlus className="h-5 w-5 text-muted-foreground/50" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      ref={editFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleThumbnailSelect("edit", e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={uploadingThumb}
+                      onClick={() => editFileRef.current?.click()}
+                      className="h-8 gap-1.5 bg-card text-xs"
+                    >
+                      {uploadingThumb ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" /> กำลังย่อรูป...
+                        </>
+                      ) : (
+                        <>
+                          <ImagePlus className="h-3.5 w-3.5" /> {editImageUrl ? "เปลี่ยนรูป" : "แนบรูป / ถ่ายรูป"}
+                        </>
+                      )}
+                    </Button>
+                    {editImageUrl && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditImageUrl("")}
+                        className="h-8 px-2 text-xs text-muted-foreground hover:text-rose-600"
+                      >
+                        ลบรูป
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">ย่อเป็นภาพ Thumbnail อัตโนมัติ โหลดไวไม่เปลืองพื้นที่</p>
+                </div>
+                <div className="shrink-0 space-y-1">
+                  <span className="block text-[11px] font-medium text-muted-foreground">สภาพ</span>
+                  <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-[11px]">
+                    {(
+                      [
+                        { value: "new", label: "มือหนึ่ง" },
+                        { value: "used", label: "มือสอง" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setEditCondition(opt.value)}
+                        className={`h-7 rounded-md px-2.5 font-medium transition-colors ${
+                          editCondition === opt.value
+                            ? opt.value === "used"
+                              ? "bg-amber-600 text-white"
+                              : "bg-[#14532D] text-white dark:bg-emerald-600"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium text-muted-foreground">รหัสสินค้า (SKU)</Label>
@@ -1320,6 +1546,88 @@ export function InventoryClient({
             </div>
 
             <form onSubmit={handleSaveCreate} className="space-y-4">
+              {/* Thumbnail Upload + Condition Row */}
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/30 p-3">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border bg-card">
+                  {newImageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- thumbnail สินค้า
+                    <img src={newImageUrl} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <ImagePlus className="h-5 w-5 text-muted-foreground/50" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      ref={createFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleThumbnailSelect("create", e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={uploadingThumb}
+                      onClick={() => createFileRef.current?.click()}
+                      className="h-8 gap-1.5 bg-card text-xs"
+                    >
+                      {uploadingThumb ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" /> กำลังย่อรูป...
+                        </>
+                      ) : (
+                        <>
+                          <ImagePlus className="h-3.5 w-3.5" /> {newImageUrl ? "เปลี่ยนรูป" : "แนบรูป / ถ่ายรูป"}
+                        </>
+                      )}
+                    </Button>
+                    {newImageUrl && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setNewImageUrl("")}
+                        className="h-8 px-2 text-xs text-muted-foreground hover:text-rose-600"
+                      >
+                        ลบรูป
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground">ย่อเป็นภาพ Thumbnail อัตโนมัติ (ไม่บังคับ)</p>
+                </div>
+                <div className="shrink-0 space-y-1">
+                  <span className="block text-[11px] font-medium text-muted-foreground">สภาพ</span>
+                  <div className="inline-flex rounded-lg border border-border bg-card p-0.5 text-[11px]">
+                    {(
+                      [
+                        { value: "new", label: "มือหนึ่ง" },
+                        { value: "used", label: "มือสอง" },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setNewCondition(opt.value)}
+                        className={`h-7 rounded-md px-2.5 font-medium transition-colors ${
+                          newCondition === opt.value
+                            ? opt.value === "used"
+                              ? "bg-amber-600 text-white"
+                              : "bg-[#14532D] text-white dark:bg-emerald-600"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-1">
@@ -1620,6 +1928,49 @@ export function InventoryClient({
                 </Button>
               </div>
             </form>
+          </div>
+        </ModalBackdrop>
+      )}
+
+      {/* Thumbnail Lightbox Modal */}
+      {previewItem && previewItem.image_url && (
+        <ModalBackdrop
+          onClose={() => setPreviewItem(null)}
+          className="bg-black/65 backdrop-blur-xs"
+        >
+          <div className="my-auto w-full max-w-sm space-y-3 rounded-2xl border border-border bg-card p-4 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  {previewItem.sku && (
+                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] font-medium">
+                      {previewItem.sku}
+                    </span>
+                  )}
+                  {previewItem.item_condition === "used" && (
+                    <span className="rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
+                      มือสอง
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-sm font-semibold text-foreground">{previewItem.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewItem(null)}
+                className="rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="overflow-hidden rounded-xl border border-border bg-muted/30">
+              {/* eslint-disable-next-line @next/next/no-img-element -- ภาพขยายจาก Thumbnail */}
+              <img
+                src={previewItem.image_url}
+                alt={previewItem.name}
+                className="max-h-80 w-full object-contain"
+              />
+            </div>
           </div>
         </ModalBackdrop>
       )}
