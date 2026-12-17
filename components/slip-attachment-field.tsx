@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Camera, ExternalLink, ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { toDisplayAssetUrl } from "@/lib/private-assets";
 
 async function compressSlipImage(file: File): Promise<File> {
   if (typeof window === "undefined") return file;
@@ -58,6 +59,7 @@ export function SlipAttachmentField({
   const [uploading, setUploading] = useState(false);
   const galleryRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
+  const displayUrl = toDisplayAssetUrl(value);
 
   async function handlePicked(fileList: FileList | null) {
     const picked = fileList?.[0];
@@ -102,16 +104,16 @@ export function SlipAttachmentField({
         onChange={(e) => handlePicked(e.target.files)}
       />
       <div className="flex flex-wrap items-center gap-2">
-        {value && (
+        {displayUrl && (
           <a
-            href={value}
+            href={displayUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="group relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-border bg-muted"
             title="คลิกเปิดดูรูปเต็ม"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={value} alt="สลิป/ใบเสร็จ" className="h-full w-full object-cover" />
+            <img src={displayUrl} alt="สลิป/ใบเสร็จ" className="h-full w-full object-cover" />
           </a>
         )}
         <Button
@@ -136,10 +138,10 @@ export function SlipAttachmentField({
           <Camera className="h-3.5 w-3.5" />
           ถ่ายรูป
         </Button>
-        {value && (
+        {displayUrl && (
           <>
             <a
-              href={value}
+              href={displayUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[#14532D] hover:bg-muted dark:text-emerald-400"

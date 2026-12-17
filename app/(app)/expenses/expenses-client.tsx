@@ -44,6 +44,7 @@ import { ModalBackdrop } from "@/components/modal-shell";
 import { PageHeader } from "@/components/page-header";
 import { UnderlineNav } from "@/components/underline-nav";
 import { SlipAttachmentField } from "@/components/slip-attachment-field";
+import { toDisplayAssetUrl } from "@/lib/private-assets";
 import {
   Wallet,
   Building2,
@@ -1657,7 +1658,7 @@ export function ExpensesClient({
                     <div className="flex items-center justify-end gap-1.5">
                       {item.receiptUrl ? (
                         <a
-                          href={item.receiptUrl}
+                          href={toDisplayAssetUrl(item.receiptUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs font-medium text-foreground hover:bg-muted"
@@ -1738,7 +1739,7 @@ export function ExpensesClient({
                           <div className="inline-flex items-center justify-center gap-0.5">
                             {item.receiptUrl ? (
                               <a
-                                href={item.receiptUrl}
+                                href={toDisplayAssetUrl(item.receiptUrl)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#14532D] hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50"

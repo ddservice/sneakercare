@@ -96,7 +96,17 @@ export default async function PublicOrderTrackPage({
       .from("sc_settings")
       .select("key, value")
       .eq("tenant_id", order.tenant_id)
-      .in("key", ["name", "phone", "address", "logo_url", "promptpay_id"]),
+      .in("key", [
+        "name",
+        "phone",
+        "address",
+        "logo_url",
+        "promptpay_id",
+        "bank_name",
+        "bank_branch",
+        "bank_account_no",
+        "bank_account_name",
+      ]),
     order.branch_id
       ? admin
           .from("branches")
@@ -116,6 +126,10 @@ export default async function PublicOrderTrackPage({
   const shopPhone = settings.phone || "";
   const shopAddress = settings.address || "";
   const shopLogo = settings.logo_url || "";
+  const bankName = settings.bank_name || "";
+  const bankBranch = settings.bank_branch || "";
+  const bankAccountNo = settings.bank_account_no || "";
+  const bankAccountName = settings.bank_account_name || "";
   const promptPayRaw = settings.promptpay_id || "";
   const promptPayDigits = promptPayRaw.replace(/[^0-9]/g, "");
   const hasValidPromptPay =
@@ -381,8 +395,21 @@ export default async function PublicOrderTrackPage({
               <p className="mt-2 text-xs text-[#6B675E]">
                 ยอดชำระ <span className="font-bold tabular-nums text-[#1C1B18]">{formatBaht(net)}</span>
               </p>
+              {(bankAccountName || bankName || bankAccountNo) && (
+                <div className="mt-2 space-y-0.5 text-xs text-[#6B675E]">
+                  {bankAccountName && (
+                    <p className="font-semibold text-[#1C1B18]">{bankAccountName}</p>
+                  )}
+                  {(bankName || bankAccountNo) && (
+                    <p className="tabular-nums">
+                      {[bankName, bankAccountNo].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
+                  {bankBranch && <p className="text-[11px]">{bankBranch}</p>}
+                </div>
+              )}
               <div className="mt-2.5 flex justify-center">
-                <CopyPromptPayButton value={promptPayDigits} />
+                <CopyPromptPayButton value={bankAccountNo ? bankAccountNo.replace(/[^0-9]/g, "") : promptPayDigits} />
               </div>
               <p className="mt-2 text-[11px] text-[#6B675E]">
                 โอนแล้วส่งสลิปให้ทางร้านเพื่อยืนยันรับสินค้าได้เลยครับ

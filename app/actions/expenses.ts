@@ -412,13 +412,13 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
   // ตัวเลขของเดือนเก่าที่เคยกระทบยอดไว้แล้วโดยไม่ได้ตรวจทุกเดือนก่อน
   const T1_ID = "00000000-0000-0000-0000-000000000001";
   if (!tenantId || tenantId === T1_ID) {
-  // 1. นายธีรภัทร ทาแผ (เชียง): พนักงานประจำ
+  // 1. นายธีรภัทร ทาแผ (เชียง): พนักงานประจำ (ข้อมูลบัตร/บัญชีอ่านจาก sc_employees เสมอ ไม่ฝังในโค้ด)
   staffMap["นายธีรภัทร ทาแผ (เชียง)"] = {
     employeeName: "นายธีรภัทร ทาแผ (เชียง)",
     nickname: "เชียง",
-    idCardNo: "1-5099-01234-56-7",
+    idCardNo: "",
     bankName: "กสิกรไทย (KBANK)",
-    accountNo: "055-3-68148-0",
+    accountNo: "-",
     month: targetMonthFilter,
     employmentType: "monthly",
     baseSalary: 12000,
@@ -438,9 +438,9 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
   staffMap["น.ส.สุทธินันท์ นนทจันทร์ (มิ้ว)"] = {
     employeeName: "น.ส.สุทธินันท์ นนทจันทร์ (มิ้ว)",
     nickname: "มิ้ว",
-    idCardNo: "1-5099-09876-54-3",
+    idCardNo: "",
     bankName: "กสิกรไทย (KBANK)",
-    accountNo: "213-8-97898-5",
+    accountNo: "-",
     month: targetMonthFilter,
     employmentType: "monthly",
     baseSalary: 12000,
@@ -460,9 +460,9 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
   staffMap["เจ (พนักงานทดลองงาน)"] = {
     employeeName: "เจ (พนักงานทดลองงาน)",
     nickname: "เจ",
-    idCardNo: "1-5099-05555-12-3",
+    idCardNo: "",
     bankName: "กสิกรไทย / พร้อมเพย์",
-    accountNo: "089-xxx-xxxx",
+    accountNo: "-",
     month: targetMonthFilter,
     employmentType: "probation_daily",
     dailyWage: 350,

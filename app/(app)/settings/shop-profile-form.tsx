@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Building2, Image as ImageIcon, Loader2, QrCode, Save, Trash2, Upload } from "lucide-react";
+import { Building2, Image as ImageIcon, Landmark, Loader2, QrCode, Save, Trash2, Upload } from "lucide-react";
 import { errorMessage } from "@/lib/errors";
 
 type AssetKind = "logo" | "signature" | "stamp";
@@ -25,8 +25,7 @@ const ASSET_META: Record<AssetKind, { label: string; field: "logoUrl" | "signatu
 const MAX_UPLOAD_BYTES = 900 * 1024; // ต่ำกว่าลิมิต Nginx 1 MB เสมอ
 
 async function optimizeImageForUpload(file: File): Promise<File> {
-  // SVG หรือไฟล์ขนาดเล็กอยู่แล้ว ส่งขึ้นตรงๆ ได้เลย
-  if (file.type === "image/svg+xml" || file.size <= MAX_UPLOAD_BYTES) {
+  if (file.size <= MAX_UPLOAD_BYTES) {
     return file;
   }
   const url = URL.createObjectURL(file);
@@ -169,7 +168,7 @@ export function ShopProfileForm({ initialProfile }: { initialProfile: ShopProfil
                 <input
                   ref={logoInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  accept="image/png,image/jpeg,image/webp"
                   className="hidden"
                   onChange={(e) => {
                     void handleFileUpload("logo", e.target.files?.[0]);
@@ -287,8 +286,53 @@ export function ShopProfileForm({ initialProfile }: { initialProfile: ShopProfil
                 className="h-9 font-mono text-xs"
               />
               <p className="text-[11px] text-muted-foreground">
-                ระบบจะนำ PromptPay ID นี้ไปสร้าง QR Code ยอดเงินอัตโนมัติในใบแจ้งหนี้และใบวางบิล
+                ระบบจะนำ PromptPay ID นี้ไปสร้าง QR Code ล็อกยอดเงินอัตโนมัติในหน้า POS, คิวงาน, หน้าติดตามลูกค้า และใบแจ้งหนี้
               </p>
+            </div>
+
+            <div className="space-y-3 rounded-xl border border-border bg-muted/35 p-4 sm:col-span-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Landmark className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" />
+                ข้อมูลบัญชีธนาคารรับเงิน (แสดงคู่กับ QR Code และใบเสร็จ)
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-foreground">ชื่อธนาคาร</Label>
+                  <Input
+                    value={profile.bankName}
+                    onChange={(e) => setProfile({ ...profile, bankName: e.target.value })}
+                    placeholder="เช่น ธนาคารกสิกรไทย"
+                    className="h-9 bg-card text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-foreground">สาขาธนาคาร</Label>
+                  <Input
+                    value={profile.bankBranch}
+                    onChange={(e) => setProfile({ ...profile, bankBranch: e.target.value })}
+                    placeholder="เช่น สาขาบิ๊กซี เชียงใหม่ 2 (แยกศาลเด็ก)"
+                    className="h-9 bg-card text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-foreground">เลขที่บัญชี</Label>
+                  <Input
+                    value={profile.bankAccountNo}
+                    onChange={(e) => setProfile({ ...profile, bankAccountNo: e.target.value })}
+                    placeholder="เช่น 244-1-93541-5"
+                    className="h-9 bg-card font-mono text-xs"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium text-foreground">ชื่อบัญชี</Label>
+                  <Input
+                    value={profile.bankAccountName}
+                    onChange={(e) => setProfile({ ...profile, bankAccountName: e.target.value })}
+                    placeholder="เช่น บจก. ซักเกิบ กรุ๊ป"
+                    className="h-9 bg-card text-xs"
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="space-y-1 rounded-xl border border-border bg-muted/35 p-4 sm:col-span-2">
@@ -323,7 +367,7 @@ export function ShopProfileForm({ initialProfile }: { initialProfile: ShopProfil
                     <input
                       ref={signatureInputRef}
                       type="file"
-                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      accept="image/png,image/jpeg,image/webp"
                       className="hidden"
                       onChange={(e) => {
                         void handleFileUpload("signature", e.target.files?.[0]);
@@ -360,7 +404,7 @@ export function ShopProfileForm({ initialProfile }: { initialProfile: ShopProfil
                     <input
                       ref={stampInputRef}
                       type="file"
-                      accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                      accept="image/png,image/jpeg,image/webp"
                       className="hidden"
                       onChange={(e) => {
                         void handleFileUpload("stamp", e.target.files?.[0]);

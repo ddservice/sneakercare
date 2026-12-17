@@ -1,11 +1,18 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireProfile, requireAdmin, requireModuleWrite } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
 import { requireTenantId, tenantFilter } from "@/lib/tenant";
 import { resolveBranchVat } from "@/lib/branch-vat";
+import {
+  buildCanonicalPrivateAssetUrl,
+  PRIVATE_ASSETS_BUCKET,
+  toCanonicalAssetUrl,
+  toDisplayAssetUrl,
+} from "@/lib/private-assets";
 
 export type ShopProfile = {
   name: string;
@@ -14,6 +21,10 @@ export type ShopProfile = {
   taxId: string;
   logoUrl: string;
   promptPayId: string;
+  bankName: string;
+  bankBranch: string;
+  bankAccountNo: string;
+  bankAccountName: string;
   /** ชื่อผู้มีอำนาจลงนามบน 50 ทวิ / เอกสารหัก ณ ที่จ่าย */
   signatoryName: string;
   signatureUrl: string;
@@ -56,9 +67,13 @@ export async function fetchShopProfile(): Promise<ShopProfile> {
     taxId: settingsMap["tax_id"] || "-",
     logoUrl: settingsMap["logo_url"] || "",
     promptPayId: settingsMap["promptpay_id"] || settingsMap["tax_id"] || "",
+    bankName: settingsMap["bank_name"] || "",
+    bankBranch: settingsMap["bank_branch"] || "",
+    bankAccountNo: settingsMap["bank_account_no"] || "",
+    bankAccountName: settingsMap["bank_account_name"] || "",
     signatoryName: settingsMap["signatory_name"] || "",
-    signatureUrl: settingsMap["signature_url"] || "",
-    stampUrl: settingsMap["stamp_url"] || "",
+    signatureUrl: toDisplayAssetUrl(settingsMap["signature_url"]),
+    stampUrl: toDisplayAssetUrl(settingsMap["stamp_url"]),
     vatRegistered: vat.vatRegistered,
     vatBranchSelected: vat.branchSelected,
     vatBranchName: vat.branchName,
@@ -74,15 +89,24 @@ export async function updateShopProfile(profile: Partial<ShopProfile>) {
 
   const updates: Array<{ key: string; value: string }> = [];
 
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   if (profile.name !== undefined) updates.push({ key: "name", value: profile.name });
   if (profile.phone !== undefined) updates.push({ key: "phone", value: profile.phone });
   if (profile.address !== undefined) updates.push({ key: "address", value: profile.address });
   if (profile.taxId !== undefined) updates.push({ key: "tax_id", value: profile.taxId });
   if (profile.logoUrl !== undefined) updates.push({ key: "logo_url", value: profile.logoUrl });
   if (profile.promptPayId !== undefined) updates.push({ key: "promptpay_id", value: profile.promptPayId });
+  if (profile.bankName !== undefined) updates.push({ key: "bank_name", value: profile.bankName });
+  if (profile.bankBranch !== undefined) updates.push({ key: "bank_branch", value: profile.bankBranch });
+  if (profile.bankAccountNo !== undefined) updates.push({ key: "bank_account_no", value: profile.bankAccountNo });
+  if (profile.bankAccountName !== undefined) updates.push({ key: "bank_account_name", value: profile.bankAccountName });
   if (profile.signatoryName !== undefined) updates.push({ key: "signatory_name", value: profile.signatoryName });
-  if (profile.signatureUrl !== undefined) updates.push({ key: "signature_url", value: profile.signatureUrl });
-  if (profile.stampUrl !== undefined) updates.push({ key: "stamp_url", value: profile.stampUrl });
+  if (profile.signatureUrl !== undefined) {
+    updates.push({ key: "signature_url", value: toCanonicalAssetUrl(profile.signatureUrl, supabaseUrl) });
+  }
+  if (profile.stampUrl !== undefined) {
+    updates.push({ key: "stamp_url", value: toCanonicalAssetUrl(profile.stampUrl, supabaseUrl) });
+  }
 
   for (const item of updates) {
     // onConflict ต้องระบุ (tenant_id, key) คู่กันเสมอหลัง 0032 — ไม่ใช่ key เดี่ยวเหมือนเดิม
@@ -94,6 +118,8 @@ export async function updateShopProfile(profile: Partial<ShopProfile>) {
   }
 
   revalidatePath("/settings");
+  revalidatePath("/pos");
+  revalidatePath("/pos/queue");
   revalidatePath("/invoicing");
   revalidatePath("/billing-notes");
   revalidatePath("/tax-filing");
@@ -107,7 +133,6 @@ const ALLOWED_IMAGE_TYPES: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "image/webp": "webp",
-  "image/svg+xml": "svg",
 };
 
 const ASSET_SETTING_KEY = {
@@ -130,15 +155,6 @@ function hasValidImageMagicBytes(buf: Buffer, mime: string): boolean {
       buf.length >= 12 &&
       buf.subarray(0, 4).toString("ascii") === "RIFF" &&
       buf.subarray(8, 12).toString("ascii") === "WEBP"
-    );
-  }
-  if (mime === "image/svg+xml") {
-    const head = buf.subarray(0, 512).toString("utf8").trimStart();
-    // ป้องกันสคริปต์แฝงในไฟล์ SVG
-    const full = buf.toString("utf8");
-    return (
-      (head.startsWith("<svg") || head.startsWith("<?xml")) &&
-      !/<script\b|on\w+\s*=|javascript:/i.test(full)
     );
   }
   return false;
@@ -171,7 +187,7 @@ export async function uploadShopAsset(
   }
   const ext = ALLOWED_IMAGE_TYPES[file.type];
   if (!ext) {
-    return { success: false, error: "รองรับเฉพาะไฟล์ PNG, JPG, WebP หรือ SVG เท่านั้น" };
+    return { success: false, error: "รองรับเฉพาะไฟล์ PNG, JPG หรือ WebP เท่านั้น" };
   }
 
   const bytes = Buffer.from(await file.arrayBuffer());
@@ -181,11 +197,13 @@ export async function uploadShopAsset(
 
   const supabase = createAdminClient();
 
-  // สร้าง bucket สาธารณะสำหรับรูปหัวบิลอัตโนมัติหากยังไม่มี
-  const { data: existingBucket } = await supabase.storage.getBucket(SHOP_ASSETS_BUCKET);
+  const isPrivateAsset = kind === "signature" || kind === "stamp";
+  const bucket = isPrivateAsset ? PRIVATE_ASSETS_BUCKET : SHOP_ASSETS_BUCKET;
+
+  const { data: existingBucket } = await supabase.storage.getBucket(bucket);
   if (!existingBucket) {
-    const { error: bucketErr } = await supabase.storage.createBucket(SHOP_ASSETS_BUCKET, {
-      public: true,
+    const { error: bucketErr } = await supabase.storage.createBucket(bucket, {
+      public: !isPrivateAsset,
       fileSizeLimit: MAX_ASSET_BYTES,
       allowedMimeTypes: Object.keys(ALLOWED_IMAGE_TYPES),
     });
@@ -194,28 +212,42 @@ export async function uploadShopAsset(
     }
   }
 
-  const path = `${tenantId}/${kind}-${Date.now()}.${ext}`;
+  const path = isPrivateAsset
+    ? `${tenantId}/assets/${kind}/${Date.now()}-${randomUUID()}.${ext}`
+    : `${tenantId}/${kind}-${Date.now()}-${randomUUID()}.${ext}`;
   const { error: uploadErr } = await supabase.storage
-    .from(SHOP_ASSETS_BUCKET)
+    .from(bucket)
     .upload(path, bytes, {
       contentType: file.type,
       cacheControl: "31536000",
-      upsert: true,
+      upsert: false,
     });
 
   if (uploadErr) {
     return { success: false, error: `อัปโหลดรูปไม่สำเร็จ: ${uploadErr.message}` };
   }
 
-  const { data: publicData } = supabase.storage.from(SHOP_ASSETS_BUCKET).getPublicUrl(path);
-  const publicUrl = publicData.publicUrl;
+  let storedUrl: string;
+  let returnUrl: string;
+  if (isPrivateAsset) {
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+    if (!supabaseUrl.startsWith("https://")) {
+      return { success: false, error: "ไม่พบค่า NEXT_PUBLIC_SUPABASE_URL" };
+    }
+    storedUrl = buildCanonicalPrivateAssetUrl(supabaseUrl, path);
+    returnUrl = toDisplayAssetUrl(storedUrl);
+  } else {
+    const { data: publicData } = supabase.storage.from(bucket).getPublicUrl(path);
+    storedUrl = publicData.publicUrl;
+    returnUrl = storedUrl;
+  }
   const settingKey = ASSET_SETTING_KEY[kind];
 
   const { error: saveErr } = await supabase.from("sc_settings").upsert(
     {
       tenant_id: tenantId,
       key: settingKey,
-      value: publicUrl,
+      value: storedUrl,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "tenant_id,key" }
@@ -240,7 +272,7 @@ export async function uploadShopAsset(
   revalidatePath("/billing-notes");
   revalidatePath("/tax-filing");
   revalidatePath("/", "layout");
-  return { success: true, url: publicUrl };
+  return { success: true, url: returnUrl };
 }
 
 // ────────────────────────────────────────────────────────────────────────────

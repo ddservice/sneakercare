@@ -13,6 +13,7 @@ import { deletePurchaseReceipt, updatePurchaseReceipt, uploadPurchaseSlip } from
 import { downloadJsonWorkbook } from "@/lib/spreadsheet";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { SlipAttachmentField } from "@/components/slip-attachment-field";
+import { toDisplayAssetUrl } from "@/lib/private-assets";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -614,7 +615,7 @@ export function PurchasePrices({
                     )}
                     {r.receipt_url && (
                       <a
-                        href={r.receipt_url}
+                        href={toDisplayAssetUrl(r.receipt_url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-[#14532D] hover:bg-muted dark:text-emerald-400"
@@ -708,7 +709,7 @@ export function PurchasePrices({
                         )}
                         {r.receipt_url && (
                           <a
-                            href={r.receipt_url}
+                            href={toDisplayAssetUrl(r.receipt_url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#14532D] hover:underline dark:text-emerald-400"

@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { OrderPhotosModal } from "@/components/order-photos-modal";
+import { PromptPayQrModal } from "@/components/promptpay-qr-card";
 import {
   PosReceiptPrintModal,
   type PrintFormat,
@@ -42,6 +43,7 @@ import {
   Phone,
   Plus,
   Printer,
+  QrCode,
   Search,
   Share2,
   Smartphone,
@@ -132,6 +134,7 @@ export function QueueClient({
   const [dueEditValue, setDueEditValue] = useState<string>("");
   const [settleOrder, setSettleOrder] = useState<QueueOrderItem | null>(null);
   const [settleMethod, setSettleMethod] = useState<"cash" | "transfer" | "credit">("transfer");
+  const [settleQrOpen, setSettleQrOpen] = useState(false);
   const [settleDate, setSettleDate] = useState<string>(todayYmd);
   const settleRequestId = useRef(newRequestId());
   const [shareOrder, setShareOrder] = useState<QueueOrderItem | null>(null);
@@ -780,6 +783,17 @@ export function QueueClient({
                     );
                   })}
                 </div>
+                {settleMethod === "transfer" && settleOrder.net_amount > 0 && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setSettleQrOpen(true)}
+                    className="mt-1 h-10 w-full gap-1.5 rounded-xl border-[#14532D]/30 bg-[#F7FAF8] text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    แสดง QR PromptPay ล็อกยอด ฿{settleOrder.net_amount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                  </Button>
+                )}
               </div>
 
               <div className="space-y-1">
@@ -958,6 +972,22 @@ export function QueueClient({
             </div>
           </div>
         </ModalBackdrop>
+      )}
+
+      {settleOrder && (
+        <PromptPayQrModal
+          open={settleQrOpen}
+          onClose={() => setSettleQrOpen(false)}
+          title={`QR รับชำระ · ${settleOrder.order_no}`}
+          promptPayId={shopProfile.promptPayId}
+          amount={settleOrder.net_amount}
+          shopName={shopProfile.name}
+          bankName={shopProfile.bankName}
+          bankBranch={shopProfile.bankBranch}
+          bankAccountNo={shopProfile.bankAccountNo}
+          bankAccountName={shopProfile.bankAccountName}
+          referenceLabel={settleOrder.order_no}
+        />
       )}
     </div>
   );

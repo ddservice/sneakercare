@@ -1,4 +1,15 @@
-## สถานะล่าสุด 2026-12-17 — ซ่อนเมนูที่ไม่จำเป็นตามสถานะ VAT + แนบสลิป/ใบเสร็จ (`0065`) + ช่องผู้จ่ายใน `/expenses`
+## สถานะล่าสุด 2026-12-17 — PromptPay QR ล็อกยอด + ข้อมูลบัญชีบริษัท + ปิดช่องโหว่รอบ A
+
+- **PromptPay QR & ข้อมูลบัญชีธนาคาร (`/settings`, `/pos`, `/pos/queue`, `/track/[token]`):**
+  - เพิ่มฟิลด์ `bankName`, `bankBranch`, `bankAccountNo`, `bankAccountName` ใน [app/actions/shop-settings.ts](file:///z:/independentz/Web/sneakercare/app/actions/shop-settings.ts) และหน้า [shop-profile-form.tsx](file:///z:/independentz/Web/sneakercare/app/(app)/settings/shop-profile-form.tsx) (เก็บใน `sc_settings` ไม่ต้องเพิ่ม migration) พร้อมบันทึกข้อมูล **บริษัท ซักเกิบ กรุ๊ป จำกัด** (เลขนิติบุคคล/PromptPay `0505569027861`, ธ.กสิกรไทย สาขาบิ๊กซี เชียงใหม่ 2 (แยกศาลเด็ก), `244-1-93541-5`) ให้ **SneakerCare สาขาวัดกู่เต้า**
+  - เพิ่ม `components/promptpay-qr-card.tsx` (`PromptPayQrCard` + `PromptPayQrModal`) ใช้ `generatePromptPayPayload` + `qrcode` พร้อมปุ่ม **คัดลอกเลขบัญชี** และ **บันทึกรูป QR PNG** (มีหัว PromptPay, ยอดล็อก, ชื่อบัญชี, เลขบัญชี, เลขอ้างอิง สำหรับส่งให้ลูกค้าทาง LINE) ต่อเข้า `/pos` (เมื่อเลือกโอนเงิน), `/pos/queue` (ในหน้าต่างรับชำระตอนรับของ) และแสดงรายละเอียดบัญชีใน `/track/[token]`
+- **ปิดช่องโหว่รอบ A:**
+  - **ปิดกะเงินสดคำนวณฝั่งเซิร์ฟเวอร์ + แจ้งเตือน Telegram (`lib/cash-shift-totals.ts`, `lib/telegram-notify.ts`, `app/actions/cash-shifts.ts`):** `createCashShiftClose` เลิกเชื่อ `systemCashSales`/`systemTransferSales` ที่เบราว์เซอร์ส่งมา เปลี่ยนเป็นคำนวณใหม่จาก `sc_sales` + `sc_payments` ฝั่งเซิร์ฟเวอร์ทุกครั้ง พร้อมส่งสรุปปิดกะ (และเตือนเมื่อเงินขาด/เกิน) เข้ากลุ่ม Telegram ของสาขา
+  - **Private Bucket สำหรับสลิป ลายเซ็น และตราประทับ (`lib/private-assets.ts`, `app/api/files/private/route.ts`, `lib/slip-upload.ts`, `app/actions/shop-settings.ts`):** ย้ายสลิปโอนเงิน (`slips/*`), ลายเซ็น และตราประทับ (`assets/*`) ไปเก็บใน bucket ส่วนตัว `shop-private` (`public: false`) ใช้ `crypto.randomUUID()` แทน `Math.random()` และตัด `image/svg+xml` ออก (รองรับเฉพาะ PNG/JPG/WebP) โดยยังคงเก็บ canonical `https://...` URL เพื่อให้ผ่านกฎ migration `0065` และเสิร์ฟผ่าน route `/api/files/private?path=...` ที่บังคับล็อกอิน + ตรวจสิทธิ์ tenant/สาขา + สิทธิ์รายโมดูลทุกครั้ง
+  - **Rate-limit หน้าล็อกอิน & ป้องกัน wildcard (`app/actions/auth.ts`):** เพิ่ม Dual rate-limit ทั้ง `(IP + username)` (5 ครั้ง/5 นาที) และ `(IP)` (20 ครั้ง/5 นาที) พร้อมล้าง/จำกัดขนาด Map อัตโนมัติ และ escape `%`/`_` ใน `.ilike`
+  - **ลบเลขบัญชี/บัตรประชาชน hardcode (`app/actions/expenses.ts`):** ถอด `idCardNo` และ `accountNo` ที่ฝังในบล็อก `staffMap` ของสาขาหลักออก (อ่านจาก `sc_employees` / ฐานข้อมูลตามปกติ โดยไม่กระทบยอดคำนวณเงินเดือนเดิม)
+
+## สถานะก่อนหน้า 2026-12-17 — ซ่อนเมนูที่ไม่จำเป็นตามสถานะ VAT + แนบสลิป/ใบเสร็จ (`0065`) + ช่องผู้จ่ายใน `/expenses`
 
 - **ชุดที่ 1 — เคลียร์ระบบให้โล่ง (Navigation Cleanup):**
   - `app/(app)/layout.tsx`: ตรวจสถานะจด VAT ของสาขาที่เลือกผ่าน `resolveBranchVat` — เมื่อเลือกสาขาที่ **ยังไม่จด VAT** ระบบจะซ่อนเมนู `/tax-filing` (ยื่นภาษี) และ `/invoicing` (ออกใบกำกับภาษี) อัตโนมัติ และจะกลับมาแสดงทันทีเมื่อสลับเป็นสาขาที่จด VAT หรือดูภาพรวมทุกสาขา

@@ -5,6 +5,8 @@ import { requireProfile, requireModuleWrite } from "@/lib/auth";
 import { assertWritableBranch } from "@/lib/branch";
 import { requireTenantId } from "@/lib/tenant";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { computeShiftSystemSales } from "@/lib/cash-shift-totals";
+import { escapeTelegramHtml, sendBranchTelegramMessage } from "@/lib/telegram-notify";
 import { logAudit } from "@/lib/audit";
 import { formatMoney, moneyString, parseMoney } from "@/lib/money";
 
@@ -30,8 +32,10 @@ export async function createCashShiftClose(input: {
   branchId: string;
   shiftDate: string;
   openingFloat: number;
-  systemCashSales: number;
-  systemTransferSales: number;
+  /** @deprecated ถูกคำนวณใหม่ฝั่งเซิร์ฟเวอร์เสมอจาก sc_sales + sc_payments */
+  systemCashSales?: number;
+  /** @deprecated ถูกคำนวณใหม่ฝั่งเซิร์ฟเวอร์เสมอจาก sc_sales + sc_payments */
+  systemTransferSales?: number;
   cashOut: number;
   actualCash: number;
   note?: string;
@@ -57,10 +61,13 @@ export async function createCashShiftClose(input: {
 
   const tenantId = await requireTenantId(profile);
 
+  // คำนวณยอดขายสด/โอนจากฐานข้อมูลฝั่งเซิร์ฟเวอร์โดยตรง (ไม่เชื่อค่าที่เบราว์เซอร์ส่งมา)
+  const serverSales = await computeShiftSystemSales(tenantId, input.shiftDate);
+
   // คำนวณยอดเงินสดคาดหวังและส่วนต่างด้วยจำนวนเต็มสตางค์ (ห้ามใช้ float ตรงๆ)
   const openingSatang = parseMoney(moneyString(input.openingFloat));
-  const sysCashSatang = parseMoney(moneyString(input.systemCashSales));
-  const sysTransferSatang = parseMoney(moneyString(input.systemTransferSales));
+  const sysCashSatang = serverSales.cashSatang;
+  const sysTransferSatang = serverSales.transferSatang;
   const cashOutSatang = parseMoney(moneyString(input.cashOut));
   const actualSatang = parseMoney(moneyString(input.actualCash));
 
@@ -113,11 +120,42 @@ export async function createCashShiftClose(input: {
     detail: {
       branch_id: input.branchId,
       shift_date: input.shiftDate,
+      system_cash_sales: systemCashSales,
+      system_transfer_sales: systemTransferSales,
       expected_cash: expectedCash,
       actual_cash: actualCash,
       variance,
     },
   });
+
+  // แจ้งเตือนกลุ่ม Telegram ของสาขา (ไม่ขัดขวางการปิดกะหากส่งไม่สำเร็จ)
+  const { data: branchInfo } = await admin
+    .from("inv_branches")
+    .select("name")
+    .eq("id", input.branchId)
+    .maybeSingle();
+  const branchLabel = escapeTelegramHtml(branchInfo?.name || "สาขา");
+  const actorLabel = escapeTelegramHtml(profile.display_name || profile.username || "-");
+  const fmt = (n: number) => n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const statusIcon = varianceSatang === BigInt(0) ? "✅ ตรงยอด" : varianceSatang < BigInt(0) ? "⚠️ เงินสดขาด" : "ℹ️ เงินสดเกิน";
+  const varianceLine =
+    varianceSatang === BigInt(0)
+      ? "ส่วนต่าง: <b>฿0.00</b>"
+      : `ส่วนต่าง: <b>${variance > 0 ? "+" : ""}฿${fmt(variance)}</b>`;
+  const lines = [
+    `<b>${statusIcon} · สรุปปิดกะประจำวัน</b>`,
+    `สาขา: <b>${branchLabel}</b>`,
+    `วันที่: ${escapeTelegramHtml(input.shiftDate)}`,
+    `ยอดขายเงินสด (ระบบ): ฿${fmt(systemCashSales)}`,
+    `ยอดขายโอนเงิน (ระบบ): ฿${fmt(systemTransferSales)}`,
+    `เงินทอนตั้งต้น: ฿${fmt(openingFloat)} · จ่ายออก: ฿${fmt(cashOut)}`,
+    `คาดหวังในลิ้นชัก: ฿${fmt(expectedCash)}`,
+    `นับได้จริง: <b>฿${fmt(actualCash)}</b>`,
+    varianceLine,
+    `ผู้ปิดกะ: ${actorLabel}`,
+  ];
+  if (cleanNote) lines.push(`หมายเหตุ: ${escapeTelegramHtml(cleanNote)}`);
+  await sendBranchTelegramMessage(tenantId, input.branchId, lines.join("\n"));
 
   revalidatePath("/pos/shift-close");
   return {

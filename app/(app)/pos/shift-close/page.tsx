@@ -3,7 +3,7 @@ import { getSelectedBranchId } from "@/lib/branch";
 import { tenantFilter } from "@/lib/tenant";
 import { canWrite } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
-import { formatMoney, moneyString, parseMoney } from "@/lib/money";
+import { computeShiftSystemSales } from "@/lib/cash-shift-totals";
 import { todayYmdBangkok } from "@/lib/order-urgency";
 import { PageHeader } from "@/components/page-header";
 import { PosNav } from "@/components/pos-nav";
@@ -47,14 +47,6 @@ export default async function PosShiftClosePage({
 
   const supabase = await createClient();
 
-  let salesQuery = supabase
-    .from("sc_sales")
-    .select("cash_amount, transfer_amount")
-    .eq("date", shiftDate);
-  let paymentsQuery = supabase
-    .from("sc_payments")
-    .select("amount, pay_method")
-    .eq("received_date", shiftDate);
   let shiftsQuery = supabase
     .from("sc_cash_shifts")
     .select(
@@ -66,29 +58,13 @@ export default async function PosShiftClosePage({
     .limit(30);
 
   if (tenantId) {
-    salesQuery = salesQuery.eq("tenant_id", tenantId);
-    paymentsQuery = paymentsQuery.eq("tenant_id", tenantId);
     shiftsQuery = shiftsQuery.eq("tenant_id", tenantId);
   }
 
-  const [{ data: salesRows }, { data: paymentRows }, { data: shiftRows }] = await Promise.all([
-    salesQuery,
-    paymentsQuery,
+  const [systemTotals, { data: shiftRows }] = await Promise.all([
+    computeShiftSystemSales(tenantId, shiftDate),
     shiftsQuery,
   ]);
-
-  let cashSatang = BigInt(0);
-  let transferSatang = BigInt(0);
-
-  for (const s of salesRows ?? []) {
-    cashSatang += parseMoney(moneyString(Number(s.cash_amount ?? 0)));
-    transferSatang += parseMoney(moneyString(Number(s.transfer_amount ?? 0)));
-  }
-  for (const p of paymentRows ?? []) {
-    const amt = parseMoney(moneyString(Number(p.amount ?? 0)));
-    if (p.pay_method === "เงินสด") cashSatang += amt;
-    else transferSatang += amt;
-  }
 
   const history: CashShiftRow[] = (shiftRows ?? []).map((r) => ({
     id: r.id,
@@ -110,8 +86,8 @@ export default async function PosShiftClosePage({
     <ShiftCloseClient
       branchId={branchId}
       shiftDate={shiftDate}
-      systemCashSales={Number(formatMoney(cashSatang))}
-      systemTransferSales={Number(formatMoney(transferSatang))}
+      systemCashSales={systemTotals.systemCashSales}
+      systemTransferSales={systemTotals.systemTransferSales}
       initialHistory={history}
       canEdit={canEdit}
       showDailyEntry={tenantId === "00000000-0000-0000-0000-000000000001"}

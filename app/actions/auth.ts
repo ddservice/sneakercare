@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -8,44 +9,81 @@ import { logAudit } from "@/lib/audit";
 export type LoginState = { error?: string } | undefined;
 
 // ── In-memory rate limiter (per-process, resets on server restart) ──
-// ใช้ IP + username เป็น key เพื่อป้องกัน brute-force
+// ใช้ทั้ง IP + username (5 ครั้ง/5 นาที) และ IP อย่างเดียว (20 ครั้ง/5 นาที)
+// เพื่อกันทั้งการสาดรหัสผ่านใส่หลายบัญชี และการแกล้งล็อกชื่อผู้ใช้คนอื่นจากคนละ IP
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
-const MAX_ATTEMPTS = 5;
+const MAX_ATTEMPTS_PAIR = 5;
+const MAX_ATTEMPTS_IP = 20;
 const LOCKOUT_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_TRACKED_KEYS = 5000;
 
-function getRateLimitKey(identifier: string): string {
-  return `login:${identifier.toLowerCase().trim()}`;
+function pruneAttempts(now: number): void {
+  if (loginAttempts.size < 200) return;
+  for (const [k, v] of loginAttempts) {
+    if (now > v.resetAt) loginAttempts.delete(k);
+  }
+  while (loginAttempts.size >= MAX_TRACKED_KEYS) {
+    const oldest = loginAttempts.keys().next().value;
+    if (!oldest) break;
+    loginAttempts.delete(oldest);
+  }
 }
 
-function checkRateLimit(key: string): { blocked: boolean; remaining: number; resetAt: number } {
+async function getClientIp(): Promise<string> {
+  try {
+    const h = await headers();
+    const realIp = h.get("x-real-ip")?.trim();
+    if (realIp) return realIp.slice(0, 64);
+    const forwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim();
+    if (forwarded) return forwarded.slice(0, 64);
+  } catch {
+    // ignore outside request context
+  }
+  return "unknown";
+}
+
+function escapeIlike(raw: string): string {
+  return raw.replace(/[\\%_]/g, "\\$&");
+}
+
+function getRateLimitKey(ip: string, identifier: string): string {
+  return `login:${ip}:${identifier.toLowerCase().trim()}`;
+}
+
+function getIpRateLimitKey(ip: string): string {
+  return `login-ip:${ip}`;
+}
+
+function checkRateLimit(key: string, maxAttempts: number): { blocked: boolean; remaining: number; resetAt: number } {
   const now = Date.now();
   const entry = loginAttempts.get(key);
 
   if (!entry || now > entry.resetAt) {
-    return { blocked: false, remaining: MAX_ATTEMPTS, resetAt: now + LOCKOUT_MS };
+    if (entry) loginAttempts.delete(key);
+    return { blocked: false, remaining: maxAttempts, resetAt: now + LOCKOUT_MS };
   }
 
-  if (entry.count >= MAX_ATTEMPTS) {
-    // ผู้เรียกคำนวณเวลาที่ต้องรอเองจาก resetAt ได้ ไม่ต้องส่งมาซ้ำ
+  if (entry.count >= maxAttempts) {
     return { blocked: true, remaining: 0, resetAt: entry.resetAt };
   }
 
-  return { blocked: false, remaining: MAX_ATTEMPTS - entry.count, resetAt: entry.resetAt };
+  return { blocked: false, remaining: maxAttempts - entry.count, resetAt: entry.resetAt };
 }
 
-function recordFailedAttempt(key: string): number {
+function recordFailedAttempt(key: string, maxAttempts: number): number {
   const now = Date.now();
+  pruneAttempts(now);
   const entry = loginAttempts.get(key);
 
   if (!entry || now > entry.resetAt) {
     loginAttempts.set(key, { count: 1, resetAt: now + LOCKOUT_MS });
-    return MAX_ATTEMPTS - 1;
+    return maxAttempts - 1;
   }
 
   const newCount = entry.count + 1;
   loginAttempts.set(key, { count: newCount, resetAt: entry.resetAt });
-  return Math.max(0, MAX_ATTEMPTS - newCount);
+  return Math.max(0, maxAttempts - newCount);
 }
 
 function clearAttempts(key: string): void {
@@ -60,33 +98,36 @@ export async function login(_prevState: LoginState, formData: FormData): Promise
     return { error: "กรุณากรอกชื่อผู้ใช้หรืออีเมล และรหัสผ่าน" };
   }
 
-  // ── Rate limit check ──
-  const rlKey = getRateLimitKey(identifier);
-  const rl = checkRateLimit(rlKey);
+  // ── Dual rate limit check (IP + identifier และ IP) ──
+  const clientIp = await getClientIp();
+  const rlKey = getRateLimitKey(clientIp, identifier);
+  const ipKey = getIpRateLimitKey(clientIp);
+  const rl = checkRateLimit(rlKey, MAX_ATTEMPTS_PAIR);
+  const ipRl = checkRateLimit(ipKey, MAX_ATTEMPTS_IP);
 
-  if (rl.blocked) {
-    const now = Date.now();
-    const entry = loginAttempts.get(rlKey);
-    const minutesLeft = entry ? Math.ceil((entry.resetAt - now) / 60000) : 5;
+  if (rl.blocked || ipRl.blocked) {
+    const resetAt = rl.blocked ? rl.resetAt : ipRl.resetAt;
+    const minutesLeft = Math.max(1, Math.ceil((resetAt - Date.now()) / 60000));
     return {
-      error: `บัญชีถูกล็อกชั่วคราว กรุณาลองใหม่ในอีก ${minutesLeft} นาที (เกินจำนวนครั้งที่กำหนด)`,
+      error: `ลองเข้าสู่ระบบบ่อยเกินไป กรุณาลองใหม่ในอีก ${minutesLeft} นาที`,
     };
   }
 
   let email = identifier;
 
-  // หากไม่มี @ ให้ค้นหา email จาก profiles.username
+  // หากไม่มี @ ให้ค้นหา email จาก profiles.username (escape % และ _ กัน wildcard)
   if (!identifier.includes("@")) {
     try {
       const admin = createAdminClient();
       const { data: profile, error: profileError } = await admin
         .from("profiles")
         .select("id")
-        .ilike("username", identifier)
+        .ilike("username", escapeIlike(identifier))
         .maybeSingle();
 
       if (profileError || !profile) {
-        const remaining = recordFailedAttempt(rlKey);
+        recordFailedAttempt(ipKey, MAX_ATTEMPTS_IP);
+        const remaining = recordFailedAttempt(rlKey, MAX_ATTEMPTS_PAIR);
         const hint =
           remaining > 0
             ? ` (เหลือ ${remaining} ครั้งก่อนถูกล็อก)`
@@ -96,7 +137,8 @@ export async function login(_prevState: LoginState, formData: FormData): Promise
 
       const { data: userData, error: userError } = await admin.auth.admin.getUserById(profile.id);
       if (userError || !userData?.user?.email) {
-        const remaining = recordFailedAttempt(rlKey);
+        recordFailedAttempt(ipKey, MAX_ATTEMPTS_IP);
+        const remaining = recordFailedAttempt(rlKey, MAX_ATTEMPTS_PAIR);
         const hint =
           remaining > 0
             ? ` (เหลือ ${remaining} ครั้งก่อนถูกล็อก)`
@@ -117,7 +159,8 @@ export async function login(_prevState: LoginState, formData: FormData): Promise
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
-    const remaining = recordFailedAttempt(rlKey);
+    recordFailedAttempt(ipKey, MAX_ATTEMPTS_IP);
+    const remaining = recordFailedAttempt(rlKey, MAX_ATTEMPTS_PAIR);
     const hint =
       remaining > 0
         ? ` (เหลือ ${remaining} ครั้งก่อนถูกล็อก)`

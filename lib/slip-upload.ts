@@ -1,7 +1,11 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  buildCanonicalPrivateAssetUrl,
+  PRIVATE_ASSETS_BUCKET,
+} from "@/lib/private-assets";
 
-const SLIP_BUCKET = "shop-assets";
 const MAX_SLIP_BYTES = 1 * 1024 * 1024; // 1 MB (หลังย่อจริง ~100-180 KB)
 const ALLOWED_SLIP_TYPES: Record<string, string> = {
   "image/webp": "webp",
@@ -48,30 +52,37 @@ export async function storeSlipFile(
   }
 
   const supabase = createAdminClient();
-  const { data: existingBucket } = await supabase.storage.getBucket(SLIP_BUCKET);
+  const { data: existingBucket } = await supabase.storage.getBucket(PRIVATE_ASSETS_BUCKET);
   if (!existingBucket) {
-    const { error: bucketErr } = await supabase.storage.createBucket(SLIP_BUCKET, {
-      public: true,
+    const { error: bucketErr } = await supabase.storage.createBucket(PRIVATE_ASSETS_BUCKET, {
+      public: false,
       fileSizeLimit: 2 * 1024 * 1024,
-      allowedMimeTypes: ["image/png", "image/jpeg", "image/webp", "image/svg+xml"],
+      allowedMimeTypes: Object.keys(ALLOWED_SLIP_TYPES),
     });
     if (bucketErr && !/already exists/i.test(bucketErr.message)) {
-      return { success: false, error: `สร้างพื้นที่เก็บรูปไม่สำเร็จ: ${bucketErr.message}` };
+      return { success: false, error: `สร้างพื้นที่เก็บรูปส่วนตัวไม่สำเร็จ: ${bucketErr.message}` };
     }
   }
 
-  const rand = Math.random().toString(36).slice(2, 8);
-  const path = `${tenantId}/slips/${folder}/slip-${Date.now()}-${rand}.${ext}`;
-  const { error: uploadErr } = await supabase.storage.from(SLIP_BUCKET).upload(path, bytes, {
-    contentType: file.type,
-    cacheControl: "31536000",
-    upsert: true,
-  });
+  const path = `${tenantId}/slips/${folder}/${Date.now()}-${randomUUID()}.${ext}`;
+  const { error: uploadErr } = await supabase.storage
+    .from(PRIVATE_ASSETS_BUCKET)
+    .upload(path, bytes, {
+      contentType: file.type,
+      cacheControl: "31536000",
+      upsert: false,
+    });
 
   if (uploadErr) {
     return { success: false, error: `อัปโหลดสลิปไม่สำเร็จ: ${uploadErr.message}` };
   }
 
-  const { data: publicData } = supabase.storage.from(SLIP_BUCKET).getPublicUrl(path);
-  return { success: true, url: publicData.publicUrl };
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+  if (!supabaseUrl.startsWith("https://")) {
+    return { success: false, error: "ไม่พบค่า NEXT_PUBLIC_SUPABASE_URL" };
+  }
+
+  // เก็บ canonical object URL (https://...) เพื่อให้ผ่าน rule ของ migration 0065
+  // แต่ฝั่งหน้าเว็บจะแปลงผ่าน toDisplayAssetUrl() เป็น /api/files/private?path=... เพื่อตรวจสิทธิ์ก่อนโหลดเสมอ
+  return { success: true, url: buildCanonicalPrivateAssetUrl(supabaseUrl, path) };
 }
