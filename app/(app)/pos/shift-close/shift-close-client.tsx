@@ -26,6 +26,7 @@ export function ShiftCloseClient({
   systemTransferSales,
   initialHistory,
   canEdit,
+  showDailyEntry = true,
 }: {
   branchId: string;
   shiftDate: string;
@@ -33,6 +34,7 @@ export function ShiftCloseClient({
   systemTransferSales: number;
   initialHistory: CashShiftRow[];
   canEdit: boolean;
+  showDailyEntry?: boolean;
 }) {
   const router = useRouter();
   const [history, setHistory] = useState<CashShiftRow[]>(initialHistory);
@@ -113,7 +115,7 @@ export function ShiftCloseClient({
           </div>
         }
       />
-      <PosNav />
+      <PosNav showDailyEntry={showDailyEntry} />
 
       {/* System Totals Summary Strip */}
       <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">

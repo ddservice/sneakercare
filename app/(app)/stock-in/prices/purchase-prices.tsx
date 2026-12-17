@@ -3,15 +3,16 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Check, Download, Edit2, Search, Trash2, X } from "lucide-react";
+import { Check, Download, Edit2, FileImage, Search, Trash2, X } from "lucide-react";
 import {
   purchaseTotals,
   summarizePurchases,
   type PurchaseReceipt,
 } from "@/lib/purchase-receipts";
-import { deletePurchaseReceipt, updatePurchaseReceipt } from "@/app/actions/stock";
+import { deletePurchaseReceipt, updatePurchaseReceipt, uploadPurchaseSlip } from "@/app/actions/stock";
 import { downloadJsonWorkbook } from "@/lib/spreadsheet";
 import { ModalBackdrop } from "@/components/modal-shell";
+import { SlipAttachmentField } from "@/components/slip-attachment-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -71,6 +72,7 @@ export function PurchasePrices({
   const [editShipping, setEditShipping] = useState("0");
   const [editDiscount, setEditDiscount] = useState("0");
   const [editPaidBy, setEditPaidBy] = useState("");
+  const [editReceiptUrl, setEditReceiptUrl] = useState("");
   const [editNote, setEditNote] = useState("");
 
   // Aggregate KPI totals across all receipts in range
@@ -152,6 +154,7 @@ export function PurchasePrices({
     setEditShipping(String(r.shipping_amount));
     setEditDiscount(String(r.discount_amount));
     setEditPaidBy(r.paid_by || "");
+    setEditReceiptUrl(r.receipt_url || "");
     setEditNote(r.reference_note || "");
   }
 
@@ -168,6 +171,7 @@ export function PurchasePrices({
       shipping_amount: Number(editShipping),
       discount_amount: Number(editDiscount),
       paid_by: editPaidBy.trim(),
+      receipt_url: editReceiptUrl.trim(),
       reference_note: editNote.trim(),
     };
 
@@ -221,6 +225,7 @@ export function PurchasePrices({
       "ยอดจ่ายสุทธิ (บาท)": r.paid_amount,
       "ต้นทุนสุทธิ/หน่วย (บาท)": Number((r.paid_amount / r.base_quantity).toFixed(4)),
       ผู้จ่าย: r.paid_by || "-",
+      ลิงก์สลิป_ใบเสร็จ: r.receipt_url || "-",
       "เลขออเดอร์ / หมายเหตุ": r.reference_note,
     }));
 
@@ -607,6 +612,16 @@ export function PurchasePrices({
                     {r.reference_note && (
                       <p className="break-words text-xs text-muted-foreground">{r.reference_note}</p>
                     )}
+                    {r.receipt_url && (
+                      <a
+                        href={r.receipt_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-2 py-1 text-xs font-medium text-[#14532D] hover:bg-muted dark:text-emerald-400"
+                      >
+                        <FileImage className="h-3.5 w-3.5" /> ดูสลิป / ใบเสร็จ
+                      </a>
+                    )}
 
                     {isSuperAdmin && (
                       <div className="flex items-center justify-end gap-1.5 pt-1">
@@ -690,6 +705,16 @@ export function PurchasePrices({
                           <div className="mt-0.5 break-all text-xs text-muted-foreground">
                             {r.reference_note}
                           </div>
+                        )}
+                        {r.receipt_url && (
+                          <a
+                            href={r.receipt_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#14532D] hover:underline dark:text-emerald-400"
+                          >
+                            <FileImage className="h-3 w-3" /> ดูสลิป / ใบเสร็จ
+                          </a>
                         )}
                       </td>
                         <td className="px-3 py-3 text-right whitespace-nowrap">
@@ -935,6 +960,13 @@ export function PurchasePrices({
                   />
                 </div>
               </div>
+
+              <SlipAttachmentField
+                value={editReceiptUrl}
+                onChange={setEditReceiptUrl}
+                onUpload={uploadPurchaseSlip}
+                disabled={isPending}
+              />
 
               <p className="text-[11px] text-muted-foreground">
                 การบันทึกจะปรับยอดสต๊อกคงเหลือและคำนวณต้นทุนเฉลี่ยของสินค้ารายการนี้ใหม่อัตโนมัติพร้อมบันทึก Audit Log

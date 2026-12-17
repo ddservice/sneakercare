@@ -1,6 +1,7 @@
 import { requireProfile } from "@/lib/auth";
 import { withId, text } from "@/lib/db-rows";
 import { getSelectedBranchId, getActiveBranches } from "@/lib/branch";
+import { resolveBranchVat } from "@/lib/branch-vat";
 import { countLowStockAlerts } from "@/lib/low-stock-count";
 import { mainNavItemsFor, ROLE_LABEL } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
@@ -21,12 +22,24 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const profile = await requireProfile();
-  const mainNav = mainNavItemsFor(profile.role, profile.module_permissions);
-  const [selectedBranchId, branches, lowStockCount] = await Promise.all([
+  const rawMainNav = mainNavItemsFor(profile.role, profile.module_permissions);
+  const [selectedBranchId, branches, lowStockCount, vatCtx] = await Promise.all([
     getSelectedBranchId(profile),
     getActiveBranches(),
     getSelectedBranchId(profile).then((id) => countLowStockAlerts(profile, id).catch(() => 0)),
+    resolveBranchVat(profile).catch(() => ({
+      branchId: null,
+      branchName: null,
+      vatRegistered: false,
+      branchSelected: false,
+    })),
   ]);
+  // ซ่อนเมนูภาษี/ออกเอกสารภาษีอัตโนมัติเมื่อเลือกสาขาที่ยังไม่จด VAT (เช่น สาขาวัดกู่เต้า)
+  // เพื่อให้หน้าจอโล่งขึ้น — สลับไปสาขาที่จด VAT หรือ "ทุกสาขา" เมนูจะกลับมาทันที
+  const hideVatMenus = vatCtx.branchSelected && !vatCtx.vatRegistered;
+  const mainNav = hideVatMenus
+    ? rawMainNav.filter((m) => m.key !== "tax-filing" && m.key !== "invoicing")
+    : rawMainNav;
 
   const branchRows = withId(branches);
   const distinctTenantIds = new Set(

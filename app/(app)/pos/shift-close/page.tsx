@@ -33,7 +33,7 @@ export default async function PosShiftClosePage({
           title="ปิดกะ / นับเงินสดในลิ้นชัก"
           description="กระทบยอดเงินสดในลิ้นชักจริงเทียบกับยอดรับเงินสด (CA) ในระบบประจำวัน"
         />
-        <PosNav />
+        <PosNav showDailyEntry={tenantId === "00000000-0000-0000-0000-000000000001"} />
         <NeedBranchEmpty
           title="เลือกสาขาก่อนบันทึกปิดกะเงินสด"
           description="กรุณาเลือกสาขาที่มุมขวาบน เพื่อดึงยอดขายเงินสดและบันทึกการนับลิ้นชักให้ตรงสาขา"
@@ -114,6 +114,7 @@ export default async function PosShiftClosePage({
       systemTransferSales={Number(formatMoney(transferSatang))}
       initialHistory={history}
       canEdit={canEdit}
+      showDailyEntry={tenantId === "00000000-0000-0000-0000-000000000001"}
     />
   );
 }

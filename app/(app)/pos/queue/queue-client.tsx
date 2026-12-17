@@ -105,11 +105,13 @@ export function QueueClient({
   shopProfile,
   todayYmd,
   canEdit,
+  showDailyEntry = true,
 }: {
   initialOrders: QueueOrderItem[];
   shopProfile: ShopProfile;
   todayYmd: string;
   canEdit: boolean;
+  showDailyEntry?: boolean;
 }) {
   const [orders, setOrders] = useState<QueueOrderItem[]>(initialOrders);
   const [statusTab, setStatusTab] = useState<StatusTab>("active");
@@ -318,7 +320,7 @@ export function QueueClient({
           </Link>
         }
       />
-      <PosNav activeQueueCount={counts.activeTotal} />
+      <PosNav activeQueueCount={counts.activeTotal} showDailyEntry={showDailyEntry} />
 
       {/* ── Urgency Summary Strip (4 Clickable Filters) ── */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">

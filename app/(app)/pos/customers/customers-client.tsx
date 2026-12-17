@@ -66,7 +66,13 @@ function formatThaiDate(iso: string | null): string {
   return d.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "2-digit" });
 }
 
-export function CustomersClient({ customers }: { customers: CustomerDirectoryEntry[] }) {
+export function CustomersClient({
+  customers,
+  showDailyEntry = true,
+}: {
+  customers: CustomerDirectoryEntry[];
+  showDailyEntry?: boolean;
+}) {
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("recent");
   const [repeatOnly, setRepeatOnly] = useState(false);
@@ -123,7 +129,7 @@ export function CustomersClient({ customers }: { customers: CustomerDirectoryEnt
           </Link>
         }
       />
-      <PosNav />
+      <PosNav showDailyEntry={showDailyEntry} />
 
       {/* Unified 3-column POS Summary Strip */}
       <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">

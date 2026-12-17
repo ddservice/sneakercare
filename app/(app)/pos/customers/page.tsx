@@ -135,5 +135,5 @@ export default async function PosCustomersPage() {
     }))
     .sort((a, b) => (b.lastVisitAt || "").localeCompare(a.lastVisitAt || ""));
 
-  return <CustomersClient customers={directory} />;
+  return <CustomersClient customers={directory} showDailyEntry={tenantId === "00000000-0000-0000-0000-000000000001"} />;
 }

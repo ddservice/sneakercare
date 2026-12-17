@@ -2,12 +2,13 @@
 
 import { useState, useActionState } from "react";
 import Link from "next/link";
-import { createStockIn, type StockActionState } from "@/app/actions/stock";
+import { createStockIn, uploadPurchaseSlip, type StockActionState } from "@/app/actions/stock";
 import { bangkokToday, purchaseTotals } from "@/lib/purchase-receipts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InventoryAlert, SegmentedControl, inventoryInput } from "@/components/inventory-shell";
+import { SlipAttachmentField } from "@/components/slip-attachment-field";
 
 type ItemOption = { id: string; name: string; purchase_unit: string; purchase_unit_qty: number; base_unit: string };
 type Props = {
@@ -45,7 +46,7 @@ function PurchaseForm({
     purchase_unit: preselected?.purchase_unit || 'แพ็ก',
     purchase_qty: '',
     units_per_pack: String(preselected?.purchase_unit_qty || 1),
-    goods_amount: '', shipping_amount: '0', discount_amount: '0', reference_note: '', paid_by: '',
+    goods_amount: '', shipping_amount: '0', discount_amount: '0', reference_note: '', paid_by: '', receipt_url: '',
   });
   const update = (key: string, value: string) => setValues(v => ({ ...v, [key]: value }));
   const item = items.find(i => i.id === values.item_id);
@@ -65,6 +66,7 @@ function PurchaseForm({
       <input type="hidden" name="expense_item_name" value={isNew ? values.new_item_name : (item?.name ?? '')} />
       <input type="hidden" name="record_expense" value={recordExpense ? '1' : '0'} />
       <input type="hidden" name="expense_pay_method" value={expensePayMethod} />
+      <input type="hidden" name="receipt_url" value={values.receipt_url} />
       <p className="text-sm text-muted-foreground">ถุงต่างขนาด / วัสดุ / แบบ ให้แยกสินค้า เช่น “ถุงหูรูดผ้า 30×40 ซม.” ร้านหรือจำนวนต่อแพ็กเปลี่ยน ใช้สินค้าเดิมได้</p>
       <fieldset disabled={pending || state?.success} className="space-y-5 disabled:opacity-70">
         <legend className="sr-only">รายละเอียดซื้อเข้าคลัง</legend>
@@ -106,6 +108,11 @@ function PurchaseForm({
           {field('paid_by','ผู้จ่าย (เช่น เอ็ม, บัญชีร้าน)',{ maxLength:80,placeholder:'ระบุชื่อผู้สำรองจ่าย หรือ บัญชีร้าน',required:false })}
           {field('reference_note','เลขบิล / ลิงก์ร้าน / หมายเหตุ',{ maxLength:500,required:false })}
         </div>
+        <SlipAttachmentField
+          value={values.receipt_url}
+          onChange={(url) => update('receipt_url', url)}
+          onUpload={uploadPurchaseSlip}
+        />
         <div className="rounded-xl border bg-muted/40 p-4 text-sm tabular-nums" aria-live="polite">
           <p>รับเข้าคลัง <strong>{number(totals.baseQuantity)} {baseUnit}</strong></p>
           <p>ยอดสุทธิรวมค่าส่ง <strong>{number(totals.paid)} บาท</strong></p>

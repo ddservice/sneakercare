@@ -1,7 +1,7 @@
 export type PurchaseData = {
   item_id: string; new_item_name: string; new_item_category: string; new_item_unit: string; new_min_stock: number;
   supplier_name: string; purchase_date: string; purchase_unit: string; purchase_qty: number; units_per_pack: number;
-  goods_amount: number; shipping_amount: number; discount_amount: number; reference_note: string; paid_by?: string;
+  goods_amount: number; shipping_amount: number; discount_amount: number; reference_note: string; paid_by?: string; receipt_url?: string;
 };
 
 export function bangkokToday() {
@@ -31,6 +31,7 @@ export function validatePurchase(data: PurchaseData, today = bangkokToday()): st
   if (paid/base > 9999999999) return 'ต้นทุนต่อหน่วยสูงเกินขอบเขตคลัง กรุณาตรวจจำนวนและยอดเงิน';
   if (data.reference_note.length > 500) return 'หมายเหตุ: ไม่เกิน 500 ตัวอักษร';
   if (data.paid_by && data.paid_by.trim().length > 80) return 'ผู้จ่าย: ไม่เกิน 80 ตัวอักษร';
+  if (data.receipt_url && (data.receipt_url.trim().length > 500 || !/^https:\/\//.test(data.receipt_url.trim()))) return 'ลิงก์รูปสลิปไม่ถูกต้อง';
   return null;
 }
 
@@ -40,7 +41,7 @@ export type PurchaseReceipt = {
   purchase_date: string; supplier_name: string; purchase_unit: string;
   pack_count: number; units_per_pack: number; base_quantity: number;
   goods_amount: number; shipping_amount: number; discount_amount: number; paid_amount: number;
-  reference_note: string; paid_by?: string | null; created_at: string; stock_transaction_id: string;
+  reference_note: string; paid_by?: string | null; receipt_url?: string | null; created_at: string; stock_transaction_id: string;
 };
 
 export type PurchaseUpdateInput = {
@@ -54,6 +55,7 @@ export type PurchaseUpdateInput = {
   discount_amount: number;
   reference_note: string;
   paid_by?: string;
+  receipt_url?: string;
 };
 
 export function validatePurchaseUpdate(data: PurchaseUpdateInput, today = bangkokToday()): string | null {
@@ -73,6 +75,7 @@ export function validatePurchaseUpdate(data: PurchaseUpdateInput, today = bangko
     discount_amount: data.discount_amount,
     reference_note: data.reference_note,
     paid_by: data.paid_by,
+    receipt_url: data.receipt_url,
   }, today);
 }
 

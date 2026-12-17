@@ -18,6 +18,7 @@ import { expenseCommandSchema } from "@/lib/finance-validation";
 import { requireTenantId } from "@/lib/tenant";
 import { purchaseRpcError } from "@/lib/purchase-rpc-error";
 import { stockWriteError } from "@/lib/stock-errors";
+import { storeSlipFile } from "@/lib/slip-upload";
 
 export type StockActionState = {
   error?: string;
@@ -97,6 +98,7 @@ export async function createStockIn(_prev: StockActionState, formData: FormData)
     shipping_amount: numeric("shipping_amount"), discount_amount: numeric("discount_amount"),
     reference_note: field("reference_note"),
     ...(field("paid_by") ? { paid_by: field("paid_by").slice(0, 80) } : {}),
+    ...(field("receipt_url") ? { receipt_url: field("receipt_url").slice(0, 500) } : {}),
   };
   if (!isNew && !data.item_id) return { error: "สินค้า: เลือกสินค้าที่รับเข้า" };
   const error = validatePurchase(data);
@@ -360,6 +362,7 @@ export async function updatePurchaseReceipt(
       discount_amount: input.discount_amount,
       reference_note: input.reference_note.trim(),
       ...(input.paid_by !== undefined ? { paid_by: input.paid_by.trim().slice(0, 80) } : {}),
+      ...(input.receipt_url !== undefined ? { receipt_url: input.receipt_url.trim().slice(0, 500) } : {}),
     },
   });
 
@@ -394,4 +397,21 @@ export async function deletePurchaseReceipt(
 
   revalidateStock(["/stock-in", "/stock-in/prices", "/inventory"]);
   return { success: true };
+}
+
+export async function uploadPurchaseSlip(
+  formData: FormData
+): Promise<{ success: true; url: string } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "stock-in");
+  let tenantId: string;
+  try {
+    tenantId = await requireTenantId(profile);
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "กรุณาเลือกสาขาก่อนอัปโหลดสลิป",
+    };
+  }
+  return storeSlipFile(tenantId, "purchases", formData.get("file"));
 }

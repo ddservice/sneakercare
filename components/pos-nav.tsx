@@ -4,7 +4,13 @@ import { usePathname } from "next/navigation";
 import { Calculator, Calendar, ClipboardList, Sparkles, Users } from "lucide-react";
 import { UnderlineNav } from "@/components/underline-nav";
 
-export function PosNav({ activeQueueCount }: { activeQueueCount?: number }) {
+export function PosNav({
+  activeQueueCount,
+  showDailyEntry = true,
+}: {
+  activeQueueCount?: number;
+  showDailyEntry?: boolean;
+}) {
   const pathname = usePathname();
   const value = pathname.startsWith("/pos/queue")
     ? "/pos/queue"
@@ -34,10 +40,12 @@ export function PosNav({ activeQueueCount }: { activeQueueCount?: number }) {
       href: "/pos/queue",
       icon: ClipboardList,
     },
-    { id: "/pos/daily-entry", label: "ยอดสรุปรายวัน", href: "/pos/daily-entry", icon: Calendar },
+    ...(showDailyEntry
+      ? [{ id: "/pos/daily-entry", label: "ยอดสรุปรายวัน", href: "/pos/daily-entry", icon: Calendar }]
+      : []),
     { id: "/pos/shift-close", label: "ปิดกะเงินสด", href: "/pos/shift-close", icon: Calculator },
     { id: "/pos/customers", label: "ลูกค้าประจำ", href: "/pos/customers", icon: Users },
-  ] as const;
+  ];
 
   return <UnderlineNav items={items} value={value} aria-label="เมนูงานบริการ" className="print:hidden" />;
 }

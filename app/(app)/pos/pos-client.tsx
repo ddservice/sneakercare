@@ -433,7 +433,7 @@ export function PosClient({
           </Link>
         }
       />
-      <PosNav activeQueueCount={queueCount} />
+      <PosNav activeQueueCount={queueCount} showDailyEntry={allowLegacyCatalog} />
 
       <div className="grid gap-5 lg:grid-cols-12">
         {/* ══ LEFT PANE (7 COLS): TAP-TO-ADD POS SERVICE CATALOG ══ */}

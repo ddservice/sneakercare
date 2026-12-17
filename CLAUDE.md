@@ -1,4 +1,16 @@
-## สถานะล่าสุด 2026-12-17 — หน้าแผนลงทุน จุดคุ้มทุน & สรุปหุ้นส่วน (`/admin/finance-plan`, เฉพาะ Super Admin)
+## สถานะล่าสุด 2026-12-17 — ซ่อนเมนูที่ไม่จำเป็นตามสถานะ VAT + แนบสลิป/ใบเสร็จ (`0065`) + ช่องผู้จ่ายใน `/expenses`
+
+- **ชุดที่ 1 — เคลียร์ระบบให้โล่ง (Navigation Cleanup):**
+  - `app/(app)/layout.tsx`: ตรวจสถานะจด VAT ของสาขาที่เลือกผ่าน `resolveBranchVat` — เมื่อเลือกสาขาที่ **ยังไม่จด VAT** ระบบจะซ่อนเมนู `/tax-filing` (ยื่นภาษี) และ `/invoicing` (ออกใบกำกับภาษี) อัตโนมัติ และจะกลับมาแสดงทันทีเมื่อสลับเป็นสาขาที่จด VAT หรือดูภาพรวมทุกสาขา
+  - `app/(app)/admin/items/page.tsx`: ปลดระวางหน้าจัดการรายการซ้ำซ้อนโดยเปลี่ยนเป็น server redirect ไปยัง `/inventory`
+  - `components/pos-nav.tsx` และหน้าใน `app/(app)/pos/**`: ซ่อนแท็บเก่า `ยอดสรุปรายวัน` (`/pos/daily-entry`) สำหรับสาขาใหม่ทั้งหมด (คงแสดงเฉพาะ SneakerCare สาขาหลัก `00000000-0000-0000-0000-000000000001`)
+- **ชุดที่ 2 — คุมบัญชีให้สมบูรณ์ (Migration `0065_receipt_slip_attachments.sql`):**
+  - เพิ่มคอลัมน์ `receipt_url text` บน `public.inv_purchase_receipts` และ `public.sc_expense_entries` พร้อมอัปเดต RPC `inv_fn_receive_purchase` และ `inv_fn_update_purchase_receipt` ให้รับ/ตรวจ `receipt_url` (`^https://`, สูงสุด 500 ตัวอักษร)
+  - เพิ่มตัวช่วยอัปโหลด `lib/slip-upload.ts` (ตรวจ magic bytes, เก็บใน `shop-assets/{tenantId}/slips/{purchases|expenses}/...`) และคอมโพเนนต์ `components/slip-attachment-field.tsx` (รองรับถ่ายรูปจากกล้อง/เลือกจากคลัง ย่ออัตโนมัติที่ `1200px` WebP/JPEG ~100–180 KB)
+  - **`/stock-in` และ `/stock-in/prices`:** เพิ่มช่องแนบสลิปตอนรับของเข้า, แก้ไข/แนบสลิปในหน้าต่างแก้ไขสำหรับ Super Admin, ลิงก์ "ดูสลิป / ใบเสร็จ" ทั้งบนมือถือและเดสก์ท็อป และคอลัมน์ `ลิงก์สลิป_ใบเสร็จ` ใน Excel
+  - **`/expenses`:** เพิ่มช่อง **ผู้จ่าย / สำรองจ่าย (`paid_by`)** และ **แนบรูปสลิป / ใบเสร็จ (`receipt_url`)** พร้อมป้ายผู้จ่ายและปุ่ม **"ดูสลิป"** บนการ์ดมือถือและตารางเดสก์ท็อป (action `uploadExpenseSlip` ตรวจสิทธิ์ `requireModuleWrite(profile, "expenses")`)
+
+## สถานะก่อนหน้า 2026-12-17 — หน้าแผนลงทุน จุดคุ้มทุน & สรุปหุ้นส่วน (`/admin/finance-plan`, เฉพาะ Super Admin)
 
 - **เส้นทางใหม่ `app/(app)/admin/finance-plan/`:** บังคับสิทธิ์ `profile.role === "super_admin"` ทั้งฝั่งเซิร์ฟเวอร์ (ดีดออกหากไม่ใช่ `super_admin`) และฝั่งเมนู (`SettingsNav` + ปุ่มลัดใน `/inventory` แสดงเฉพาะ `super_admin`)
   - ดึงยอด CapEx, เงินประกันสถานที่ (ได้คืน), สต๊อกหมุนเวียน และยอดสำรองจ่ายรายผู้จ่าย (`paid_by`) จากสาขาที่เลือกแบบเรียลไทม์

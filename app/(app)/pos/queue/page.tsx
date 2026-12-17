@@ -91,6 +91,7 @@ export default async function PosQueuePage() {
       shopProfile={shopProfile}
       todayYmd={todayYmdBangkok()}
       canEdit={canWrite(profile.role, "pos", profile.module_permissions)}
+      showDailyEntry={tenantId === "00000000-0000-0000-0000-000000000001"}
     />
   );
 }

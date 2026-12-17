@@ -649,14 +649,14 @@ isOneToOne: false
                   ]
                 },"inv_purchase_receipts": {
                   Row: {
-                    "base_quantity": number,"base_unit": string,"branch_id": string,"created_at": string,"discount_amount": number,"goods_amount": number,"id": string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by": string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"reference_note": string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number
+                    "base_quantity": number,"base_unit": string,"branch_id": string,"created_at": string,"discount_amount": number,"goods_amount": number,"id": string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by": string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"receipt_url": string | null,"reference_note": string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_quantity": number,"base_unit": string,"branch_id": string,"created_at"?: string,"discount_amount": number,"goods_amount": number,"id"?: string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by"?: string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"reference_note"?: string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number
+                    "base_quantity": number,"base_unit": string,"branch_id": string,"created_at"?: string,"discount_amount": number,"goods_amount": number,"id"?: string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by"?: string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"receipt_url"?: string | null,"reference_note"?: string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number
                   }
                   Update: {
-                    "base_quantity"?: number,"base_unit"?: string,"branch_id"?: string,"created_at"?: string,"discount_amount"?: number,"goods_amount"?: number,"id"?: string,"item_id"?: string,"item_name"?: string,"pack_count"?: number,"paid_amount"?: number,"paid_by"?: string | null,"payload"?: NonNullable<Json>,"performed_by"?: string,"purchase_date"?: string,"purchase_unit"?: string,"reference_note"?: string,"request_id"?: string,"shipping_amount"?: number,"stock_transaction_id"?: string,"supplier_name"?: string,"tenant_id"?: string,"units_per_pack"?: number
+                    "base_quantity"?: number,"base_unit"?: string,"branch_id"?: string,"created_at"?: string,"discount_amount"?: number,"goods_amount"?: number,"id"?: string,"item_id"?: string,"item_name"?: string,"pack_count"?: number,"paid_amount"?: number,"paid_by"?: string | null,"payload"?: NonNullable<Json>,"performed_by"?: string,"purchase_date"?: string,"purchase_unit"?: string,"receipt_url"?: string | null,"reference_note"?: string,"request_id"?: string,"shipping_amount"?: number,"stock_transaction_id"?: string,"supplier_name"?: string,"tenant_id"?: string,"units_per_pack"?: number
                   }
                   Relationships: [
                     {
@@ -897,14 +897,14 @@ isOneToOne: false
                   ]
                 },"sc_expense_entries": {
                   Row: {
-                    "amount": number,"branch_id": string | null,"category": string,"created_at": string,"created_by": string | null,"entry_date": string,"id": number,"legacy_opex_id": number | null,"legacy_ref": string | null,"note": string | null,"pay_method": string,"stock_txn_id": string | null,"tenant_id": string,"title": string,"updated_at": string
+                    "amount": number,"branch_id": string | null,"category": string,"created_at": string,"created_by": string | null,"entry_date": string,"id": number,"legacy_opex_id": number | null,"legacy_ref": string | null,"note": string | null,"paid_by": string | null,"pay_method": string,"receipt_url": string | null,"stock_txn_id": string | null,"tenant_id": string,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"branch_id"?: string | null,"category": string,"created_at"?: string,"created_by"?: string | null,"entry_date": string,"id"?: number,"legacy_opex_id"?: number | null,"legacy_ref"?: string | null,"note"?: string | null,"pay_method"?: string,"stock_txn_id"?: string | null,"tenant_id"?: string,"title": string,"updated_at"?: string
+                    "amount": number,"branch_id"?: string | null,"category": string,"created_at"?: string,"created_by"?: string | null,"entry_date": string,"id"?: number,"legacy_opex_id"?: number | null,"legacy_ref"?: string | null,"note"?: string | null,"paid_by"?: string | null,"pay_method"?: string,"receipt_url"?: string | null,"stock_txn_id"?: string | null,"tenant_id"?: string,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "amount"?: number,"branch_id"?: string | null,"category"?: string,"created_at"?: string,"created_by"?: string | null,"entry_date"?: string,"id"?: number,"legacy_opex_id"?: number | null,"legacy_ref"?: string | null,"note"?: string | null,"pay_method"?: string,"stock_txn_id"?: string | null,"tenant_id"?: string,"title"?: string,"updated_at"?: string
+                    "amount"?: number,"branch_id"?: string | null,"category"?: string,"created_at"?: string,"created_by"?: string | null,"entry_date"?: string,"id"?: number,"legacy_opex_id"?: number | null,"legacy_ref"?: string | null,"note"?: string | null,"paid_by"?: string | null,"pay_method"?: string,"receipt_url"?: string | null,"stock_txn_id"?: string | null,"tenant_id"?: string,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

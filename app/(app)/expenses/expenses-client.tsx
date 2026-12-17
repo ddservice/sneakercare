@@ -8,6 +8,7 @@ import { useState, useMemo, useTransition, useRef } from "react";
 import {
   fetchAllExpensesData,
   addExpense,
+  uploadExpenseSlip,
   deleteExpense,
   deleteMiscExpenseItem,
   saveStaffPayrollAdjustment,
@@ -42,6 +43,7 @@ import { errorMessage } from "@/lib/errors";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { PageHeader } from "@/components/page-header";
 import { UnderlineNav } from "@/components/underline-nav";
+import { SlipAttachmentField } from "@/components/slip-attachment-field";
 import {
   Wallet,
   Building2,
@@ -67,6 +69,7 @@ import {
   RefreshCw,
   AlertCircle,
   Contact,
+  FileImage,
 } from "lucide-react";
 
 const THAI_MONTH_NAMES = [
@@ -180,6 +183,8 @@ export function ExpensesClient({
   const [expTitle, setExpTitle] = useState("");
   const [expAmount, setExpAmount] = useState<number>(0);
   const [expPayMethod, setExpPayMethod] = useState("บัญชีร้าน (โอน)");
+  const [expPaidBy, setExpPaidBy] = useState("");
+  const [expReceiptUrl, setExpReceiptUrl] = useState("");
   const [expDate, setExpDate] = useState(bangkokToday);
   const [expWithhold, setExpWithhold] = useState(false);
   const [expVat, setExpVat] = useState(false);
@@ -611,6 +616,8 @@ export function ExpensesClient({
       formData.set("category", categoryName);
       formData.set("amount", String(expAmount));
       formData.set("pay_method", expPayMethod);
+      formData.set("paid_by", expPaidBy.trim());
+      formData.set("receipt_url", expReceiptUrl.trim());
       formData.set("expense_date", expDate);
       if (expWithhold) {
         formData.set("withhold", "1");
@@ -639,6 +646,8 @@ export function ExpensesClient({
         setShowAddExpenseModal(false);
         setExpTitle("");
         setExpAmount(0);
+        setExpPaidBy("");
+        setExpReceiptUrl("");
         setExpWithhold(false);
         setExpVat(false);
         setExpWhtRate(0);
@@ -1624,6 +1633,11 @@ export function ExpensesClient({
                             {catMeta.shortLabel}
                           </span>
                           <span className="text-[11px] tabular-nums text-muted-foreground">{item.month}</span>
+                          {item.paidBy ? (
+                            <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              ผู้จ่าย: {item.paidBy}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="text-sm font-semibold text-foreground">{item.name}</div>
                         {item.whtAmount ? (
@@ -1640,7 +1654,17 @@ export function ExpensesClient({
                         <div className="text-[11px] text-muted-foreground">{item.payMethod}</div>
                       </div>
                     </div>
-                    <div className="flex justify-end">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {item.receiptUrl ? (
+                        <a
+                          href={item.receiptUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                        >
+                          <FileImage className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" /> ดูสลิป
+                        </a>
+                      ) : null}
                       <Button
                         type="button"
                         variant="ghost"
@@ -1691,7 +1715,14 @@ export function ExpensesClient({
                           </span>
                         </td>
                         <td className="px-3 py-2.5 font-semibold text-foreground">
-                          {item.name}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{item.name}</span>
+                            {item.paidBy ? (
+                              <span className="inline-flex items-center rounded-md border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                ผู้จ่าย: {item.paidBy}
+                              </span>
+                            ) : null}
+                          </div>
                           {item.whtAmount ? (
                             <div className="text-[11px] font-medium text-rose-700 dark:text-rose-400">
                               หัก ณ ที่จ่าย {item.whtRate}% ฿{item.whtAmount.toLocaleString()}
@@ -1704,16 +1735,29 @@ export function ExpensesClient({
                           ฿{item.amount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                         </td>
                         <td className="px-3 py-2.5 text-center">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleDeleteExpense(item.id, item.name)}
-                            className="h-8 w-8 p-0 text-muted-foreground hover:bg-rose-50 hover:text-rose-600"
-                            title="ลบรายการค่าใช้จ่าย"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          <div className="inline-flex items-center justify-center gap-0.5">
+                            {item.receiptUrl ? (
+                              <a
+                                href={item.receiptUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#14532D] hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
+                                title="ดูสลิป / ใบเสร็จ"
+                              >
+                                <FileImage className="h-3.5 w-3.5" />
+                              </a>
+                            ) : null}
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDeleteExpense(item.id, item.name)}
+                              className="h-8 w-8 p-0 text-muted-foreground hover:bg-rose-50 hover:text-rose-600"
+                              title="ลบรายการค่าใช้จ่าย"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1954,6 +1998,26 @@ export function ExpensesClient({
                   </select>
                 </div>
               </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="expense-paid-by" className="font-bold text-slate-700">
+                  ผู้จ่าย / สำรองจ่าย (ไม่บังคับ)
+                </Label>
+                <Input
+                  id="expense-paid-by"
+                  value={expPaidBy}
+                  onChange={(e) => setExpPaidBy(e.target.value)}
+                  maxLength={80}
+                  placeholder="เช่น เอ็ม, รุ้ง, บัญชีร้าน"
+                  className="h-9 text-xs font-medium"
+                />
+              </div>
+
+              <SlipAttachmentField
+                value={expReceiptUrl}
+                onChange={setExpReceiptUrl}
+                onUpload={uploadExpenseSlip}
+              />
 
               <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
                 <input

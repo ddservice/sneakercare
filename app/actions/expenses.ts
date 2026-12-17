@@ -15,6 +15,7 @@ import { financeRpc } from "@/lib/finance-rpc";
 import { validationMessage } from "@/lib/finance-validation";
 import { parseExpenseForm } from "@/lib/expense-command";
 import { assertPeriodOpen } from "@/lib/period-close-store";
+import { storeSlipFile } from "@/lib/slip-upload";
 
 /** เดือนปัจจุบันในรูปแบบ "MM/YYYY" ที่ตาราง sc_opex ใช้ทั้งไฟล์ */
 function currentMonthMY(): string {
@@ -67,6 +68,8 @@ export type RealExpenseRecord = {
   whtAmount?: number;
   netPayment?: number;
   payeeName?: string;
+  paidBy?: string | null;
+  receiptUrl?: string | null;
 };
 
 export type RentalRecord = {
@@ -346,10 +349,11 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
   // แหล่งเก่าดีกว่าให้หน้าค่าใช้จ่ายพังหรือแสดงยอดขาด (พิสูจน์แล้วว่าสองแหล่งให้ยอดเท่ากันทุกเดือน
   // ด้วย npm run check:expense-mirror)
   let breakdown = legacyBreakdown;
+  const entryMetaByRef = new Map<string, { paidBy: string | null; receiptUrl: string | null }>();
   try {
     let entryQuery = supabase
       .from("sc_expense_entries")
-      .select("id, entry_date, amount, category, title, pay_method, legacy_ref");
+      .select("id, entry_date, amount, category, title, pay_method, legacy_ref, paid_by, receipt_url");
     if (!isAllTime) {
       const b = monthBounds(targetMonthFilter);
       if (b) entryQuery = entryQuery.gte("entry_date", b.gte).lt("entry_date", b.lt);
@@ -359,6 +363,15 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     if (entryError) {
       console.error("[expenses] อ่าน sc_expense_entries ไม่สำเร็จ ใช้ sc_opex แทน:", entryError.message);
     } else {
+      for (const e of entryRows ?? []) {
+        const ref = String(e.legacy_ref ?? e.id ?? "");
+        if (ref && (e.paid_by || e.receipt_url)) {
+          entryMetaByRef.set(ref, {
+            paidBy: e.paid_by ?? null,
+            receiptUrl: e.receipt_url ?? null,
+          });
+        }
+      }
       breakdown = applyEntriesToBreakdown(legacyBreakdown, entryRows ?? [], filteredRows);
     }
   } catch (err) {
@@ -366,15 +379,21 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
   }
 
   const opexList: RealExpenseRecord[] = breakdown.opexLines.map((line) => {
+    const meta = entryMetaByRef.get(String(line.id));
     const cert = (certRes?.data ?? []).find((c) => Number(c.legacy_opex_id) === Number(line.id));
-    if (!cert) return line;
-    const payee = (payeeRes?.data ?? []).find((p) => p.id === cert.payee_id);
+    if (!cert && !meta) return line;
+    const payee = cert ? (payeeRes?.data ?? []).find((p) => p.id === cert.payee_id) : undefined;
     return {
       ...line,
-      whtRate: Number(cert.wht_rate),
-      whtAmount: Number(cert.tax_amount),
-      netPayment: Number(cert.net_payment),
-      payeeName: payee?.name,
+      ...(meta ? { paidBy: meta.paidBy, receiptUrl: meta.receiptUrl } : {}),
+      ...(cert
+        ? {
+            whtRate: Number(cert.wht_rate),
+            whtAmount: Number(cert.tax_amount),
+            netPayment: Number(cert.net_payment),
+            payeeName: payee?.name,
+          }
+        : {}),
     };
   });
   const totalOpex = breakdown.totalOpex;
@@ -1135,6 +1154,15 @@ export async function saveStaffPayrollAdjustment(payload: {
   return { success: true };
 }
 
+export async function uploadExpenseSlip(
+  formData: FormData
+): Promise<{ success: true; url: string } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "expenses");
+  const tenantId = await requireTenantId(profile);
+  return storeSlipFile(tenantId, "expenses", formData.get("file"));
+}
+
 export async function addExpense(
   _prevState: ExpenseActionState | undefined,
   formData: FormData
@@ -1144,13 +1172,35 @@ export async function addExpense(
   const tenantId = await requireTenantId(profile);
   const requestId = String(formData.get("request_id") ?? "");
   if (!requestId || requestId.length > 120) return { error: "ไม่พบคีย์รายการ กรุณาโหลดหน้าใหม่" };
+  const paidBy = String(formData.get("paid_by") ?? "").trim().slice(0, 80);
+  const receiptUrl = String(formData.get("receipt_url") ?? "").trim();
+  if (receiptUrl && (receiptUrl.length > 500 || !/^https:\/\/\S+$/.test(receiptUrl))) {
+    return { error: "ลิงก์รูปสลิป/ใบเสร็จไม่ถูกต้อง" };
+  }
   const parsed = parseExpenseForm(formData);
   if (!parsed.success) return { error: validationMessage(parsed.error) };
   try {
     const result = await financeRpc("rrs_create_expense", { p_actor: profile.id, p_tenant: tenantId, p_request: requestId, p_data: parsed.data });
+    let warning: string | undefined;
+    const entryId = Number(result.entry_id);
+    if (result.replay !== true && Number.isSafeInteger(entryId) && entryId > 0 && (paidBy || receiptUrl)) {
+      const supabase = createAdminClient();
+      const { error: metaErr } = await supabase
+        .from("sc_expense_entries")
+        .update({
+          ...(paidBy ? { paid_by: paidBy } : {}),
+          ...(receiptUrl ? { receipt_url: receiptUrl } : {}),
+        })
+        .eq("id", entryId)
+        .eq("tenant_id", tenantId);
+      if (metaErr) {
+        console.error("[expenses] อัปเดตผู้จ่าย/สลิปไม่สำเร็จ:", metaErr.message);
+        warning = "บันทึกค่าใช้จ่ายแล้ว แต่ไม่สามารถแนบชื่อผู้จ่ายหรือสลิปได้ในขณะนี้";
+      }
+    }
     revalidatePath("/", "layout");
     revalidatePath("/tax-filing");
-    return { success: true, certificateIssued: result.certificateIssued === true };
+    return { success: true, certificateIssued: result.certificateIssued === true, ...(warning ? { warning } : {}) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "บันทึกไม่สำเร็จ กรุณาลองซ้ำด้วยรายการเดิม" };
   }
