@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { ShieldAlert, Store, Users } from "lucide-react";
+import { Calculator, ShieldAlert, Store, Users } from "lucide-react";
 import { UnderlineNav } from "@/components/underline-nav";
 import { canView, type ModuleKey, type ModulePermissionMap, type Role } from "@/lib/permissions";
 
@@ -19,9 +19,22 @@ export function SettingsNav({
   permissions?: ModulePermissionMap;
 }) {
   const pathname = usePathname();
-  const visibleItems = role
+  const baseItems = role
     ? ITEMS.filter((item) => canView(role, item.key, permissions))
     : ITEMS;
+  const visibleItems =
+    role === "super_admin"
+      ? [
+          ...baseItems,
+          {
+            id: "/admin/finance-plan",
+            key: "settings" as ModuleKey,
+            label: "แผนลงทุน & หุ้นส่วน",
+            href: "/admin/finance-plan",
+            icon: Calculator,
+          },
+        ]
+      : baseItems;
   const value =
     visibleItems.find((item) =>
       item.id === "/settings" ? pathname === "/settings" : pathname.startsWith(item.id)

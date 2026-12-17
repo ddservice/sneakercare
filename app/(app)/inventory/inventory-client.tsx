@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { downloadJsonWorkbook } from "@/lib/spreadsheet";
 import {
   PackagePlus,
+  Calculator,
   AlertTriangle,
   Search,
   Edit2,
@@ -1145,6 +1146,13 @@ export function InventoryClient({
             <Button onClick={handleOpenCreate} className="h-9 gap-1.5 text-sm">
               <PackagePlus className="h-4 w-4" /> เพิ่มรายการ
             </Button>
+          )}
+          {role === "super_admin" && (
+            <Link href="/admin/finance-plan">
+              <Button variant="outline" className="h-9 gap-1.5 text-sm">
+                <Calculator className="h-4 w-4 text-[#14532D] dark:text-emerald-400" /> แผนลงทุน &amp; หุ้นส่วน
+              </Button>
+            </Link>
           )}
           <Button variant="outline" onClick={exportToExcel} className="h-9 gap-1.5 text-sm">
             <Download className="h-4 w-4" /> ส่งออก Excel

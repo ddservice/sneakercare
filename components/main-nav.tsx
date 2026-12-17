@@ -46,7 +46,7 @@ export function isActivePath(pathname: string, href: string, key: string): boole
     );
   }
   if (key === "settings") {
-    return ["/admin/users", "/admin/audit", "/admin/settings"].some((p) => pathname.startsWith(p));
+    return ["/admin/users", "/admin/audit", "/admin/settings", "/admin/finance-plan"].some((p) => pathname.startsWith(p));
   }
   return false;
 }
