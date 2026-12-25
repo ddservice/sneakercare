@@ -190,6 +190,7 @@ export function ExpensesClient({
   const [expWithhold, setExpWithhold] = useState(false);
   const [expVat, setExpVat] = useState(false);
   const [expWhtRate, setExpWhtRate] = useState<number>(0);
+  const [expWhtCondition, setExpWhtCondition] = useState<"1" | "2">("1");
   const [expPayeeId, setExpPayeeId] = useState("");
   const [expPayeeKind, setExpPayeeKind] = useState<"person" | "juristic">("person");
   const [expPayeeName, setExpPayeeName] = useState("");
@@ -323,8 +324,9 @@ export function ExpensesClient({
         vatRate: expVat ? 7 : 0,
         whtRate: expWhtRate,
         category: expWithhold ? expCategory : undefined,
+        condition: expWithhold ? expWhtCondition : "1",
       }),
-    [expAmount, expVat, expWhtRate, expWithhold, expCategory]
+    [expAmount, expVat, expWhtRate, expWithhold, expCategory, expWhtCondition]
   );
 
   function onSelectExpenseCategory(next: ExpenseCategoryKey) {
@@ -623,6 +625,7 @@ export function ExpensesClient({
       if (expWithhold) {
         formData.set("withhold", "1");
         formData.set("wht_rate", String(expWhtRate || (expCategory === BUILDING_RENT_CATEGORY ? BUILDING_RENT_WHT_RATE : 3)));
+        formData.set("wht_condition", expWhtCondition);
         formData.set("vat_rate", expVat ? "7" : "0");
         formData.set("payee_id", expPayeeId);
         formData.set("payee_kind", expPayeeKind);
@@ -652,6 +655,7 @@ export function ExpensesClient({
         setExpWithhold(false);
         setExpVat(false);
         setExpWhtRate(0);
+        setExpWhtCondition("1");
         setExpPayeeId("");
         setExpPayeeName("");
         setExpPayeeTaxId("");
@@ -1643,7 +1647,7 @@ export function ExpensesClient({
                         <div className="text-sm font-semibold text-foreground">{item.name}</div>
                         {item.whtAmount ? (
                           <div className="text-[11px] text-rose-700 dark:text-rose-400">
-                            หัก ณ ที่จ่าย {item.whtRate}% ฿{item.whtAmount.toLocaleString()}
+                            {item.whtCondition === "2" ? "ออกภาษีแทน" : "หัก ณ ที่จ่าย"} {item.whtRate}% ฿{item.whtAmount.toLocaleString()}
                             {item.payeeName ? ` · ${item.payeeName}` : ""} · โอนสุทธิ ฿{item.netPayment?.toLocaleString()}
                           </div>
                         ) : null}
@@ -1726,7 +1730,7 @@ export function ExpensesClient({
                           </div>
                           {item.whtAmount ? (
                             <div className="text-[11px] font-medium text-rose-700 dark:text-rose-400">
-                              หัก ณ ที่จ่าย {item.whtRate}% ฿{item.whtAmount.toLocaleString()}
+                              {item.whtCondition === "2" ? "ออกภาษีแทน" : "หัก ณ ที่จ่าย"} {item.whtRate}% ฿{item.whtAmount.toLocaleString()}
                               {item.payeeName ? ` · ${item.payeeName}` : ""} · โอนสุทธิ ฿{item.netPayment?.toLocaleString()}
                             </div>
                           ) : null}
@@ -1972,7 +1976,11 @@ export function ExpensesClient({
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <Label htmlFor="expense-amount" className="font-bold text-slate-700">จำนวนเงิน (บาท) *</Label>
+                  <Label htmlFor="expense-amount" className="font-bold text-slate-700">
+                    {expWithhold && expWhtCondition === "2"
+                      ? "ยอดโอนสุทธิให้ผู้รับเงิน (บาท) *"
+                      : "จำนวนเงิน (บาท) *"}
+                  </Label>
                   <Input
                     type="number"
                     step="0.01"
@@ -2036,6 +2044,39 @@ export function ExpensesClient({
 
               {expWithhold && (
                 <div className="space-y-3 rounded-lg border border-rose-200 bg-rose-50/50 p-3">
+                  <div className="space-y-1">
+                    <Label className="font-bold text-slate-700">เงื่อนไขการหักภาษี (บนแบบ 50 ทวิ)</Label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setExpWhtCondition("1")}
+                        className={`rounded-md border px-2.5 py-2 text-left text-[11px] transition-colors ${
+                          expWhtCondition === "1"
+                            ? "border-[#14532D] bg-[#14532D] font-semibold text-white"
+                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <div>(1) หักจากยอดโอน</div>
+                        <div className={`text-[10px] ${expWhtCondition === "1" ? "text-emerald-100" : "text-slate-500"}`}>
+                          ผู้รับถูกหักลดตามอัตรา
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExpWhtCondition("2")}
+                        className={`rounded-md border px-2.5 py-2 text-left text-[11px] transition-colors ${
+                          expWhtCondition === "2"
+                            ? "border-[#14532D] bg-[#14532D] font-semibold text-white"
+                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <div>(2) ออกภาษีแทนตลอดไป</div>
+                        <div className={`text-[10px] ${expWhtCondition === "2" ? "text-emerald-100" : "text-slate-500"}`}>
+                          ผู้รับได้เต็ม (คำนวณ Gross-up)
+                        </div>
+                      </button>
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
                       <Label className="font-bold text-slate-700">อัตราหัก ณ ที่จ่าย</Label>
@@ -2057,13 +2098,17 @@ export function ExpensesClient({
                     </label>
                   </div>
                   <div className="rounded-md bg-white px-3 py-2 text-[11px] text-slate-700 space-y-0.5 font-mono">
-                    <div>ฐานก่อน VAT ฿{liveWht.baseAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}</div>
+                    <div>
+                      {expWhtCondition === "2" ? "ฐานบน 50 ทวิ (Gross-up)" : "ฐานก่อน VAT"} ฿{liveWht.baseAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                    </div>
                     {liveWht.vatAmount > 0 && (
                       <div>+ VAT {liveWht.vatRate}% ฿{liveWht.vatAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}</div>
                     )}
                     <div>ลงบัญชี (ค่าใช้จ่าย) ฿{liveWht.grossAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}</div>
-                    <div className="text-rose-700">− WHT {liveWht.whtRate}% ฿{liveWht.whtAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}</div>
-                    <div className="font-bold">ยอดโอนสุทธิ ฿{liveWht.netPayment.toLocaleString("th-TH", { minimumFractionDigits: 2 })}</div>
+                    <div className="text-rose-700">
+                      {expWhtCondition === "2" ? "ภาษีที่บริษัทออกแทน (ภ.ง.ด.)" : "− WHT"} {liveWht.whtRate}% ฿{liveWht.whtAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                    </div>
+                    <div className="font-bold">ยอดโอนสุทธิให้ผู้รับ ฿{liveWht.netPayment.toLocaleString("th-TH", { minimumFractionDigits: 2 })}</div>
                   </div>
                   <div className="space-y-1">
                     <Label className="font-bold text-slate-700">ผู้รับเงินในสมุดคู่ค้า</Label>

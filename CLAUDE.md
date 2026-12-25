@@ -1,4 +1,11 @@
-## สถานะล่าสุด 2026-12-17 — PromptPay QR ล็อกยอด + ข้อมูลบัญชีบริษัท + ปิดช่องโหว่รอบ A
+## สถานะล่าสุด 2026-12-25 — รองรับหัก ณ ที่จ่ายแบบ "ออกภาษีแทนตลอดไป (Gross-up 5/95)" (`0066`) + คืนเมนู `/tax-filing` โหมด 50 ทวิ / ภ.ง.ด.3 ให้สาขาไม่จด VAT
+
+- **Migration `0066_wht_condition_code.sql`:** เพิ่มคอลัมน์ `condition_code text not null default '1' check (condition_code in ('1','2','3','4'))` บน `public.sc_wht_certificates` และอัปเดต RPC `public.rrs_create_expense` ให้รองรับ `wht_condition = '2'` (คำนวณฐาน Gross-up `input_amt × 100 / (100 - wr)` และภาษี `base - input_amt` อัตโนมัติ เช่น โอนสุทธิ 4,500 → ฐาน 4,736.84 / ภาษี 236.84)
+- **สูตรกลาง & ไฟล์ยื่นสรรพากร (`lib/wht.ts`, `lib/finance-validation.ts`, `lib/expense-command.ts`, `lib/smartacc/tax-reports.ts`):** รองรับ `condition: "2"` ใน `settleWht`, ส่งรหัสเงื่อนไข `2` ในไฟล์ e-Filing ภ.ง.ด.3 / ภ.ง.ด.53 ของกรมสรรพากรอัตโนมัติ
+- **หน้าบันทึกค่าใช้จ่าย & พิมพ์ 50 ทวิ (`app/(app)/expenses/expenses-client.tsx`, `app/actions/wht.ts`, `app/actions/expenses.ts`, `app/actions/smartacc-documents.ts`):** เพิ่มปุ่มสลับ **`(1) หักจากยอดโอน`** vs **`(2) ออกภาษีแทนตลอดไป`** พร้อมแสดงฐาน Gross-up / ภาษี / ยอดโอนสุทธิแบบเรียลไทม์ และติ๊กช่อง `(2) ออกให้ตลอดไป` บนใบ **50 ทวิ** อัตโนมัติตอนกดพิมพ์
+- **เมนู `/tax-filing` สำหรับสาขาไม่จด VAT (`app/(app)/layout.tsx`, `app/(app)/tax-filing/tax-filing-client.tsx`):** คืนเมนู `/tax-filing` กลับมาให้สาขาไม่จด VAT (ยังคงซ่อน `/invoicing`) โดยเปิดแท็บเริ่มต้นเป็น **หนังสือรับรอง 50 ทวิ** และซ่อนส่วน VAT / ภ.พ.30 / e-Tax XML เพื่อแสดงเฉพาะ **50 ทวิ** และ **ไฟล์ ภ.ง.ด.3 / ภ.ง.ด.53**
+
+## สถานะก่อนหน้า 2026-12-17 — PromptPay QR ล็อกยอด + ข้อมูลบัญชีบริษัท + ปิดช่องโหว่รอบ A
 
 - **PromptPay QR & ข้อมูลบัญชีธนาคาร (`/settings`, `/pos`, `/pos/queue`, `/track/[token]`):**
   - เพิ่มฟิลด์ `bankName`, `bankBranch`, `bankAccountNo`, `bankAccountName` ใน [app/actions/shop-settings.ts](file:///z:/independentz/Web/sneakercare/app/actions/shop-settings.ts) และหน้า [shop-profile-form.tsx](file:///z:/independentz/Web/sneakercare/app/(app)/settings/shop-profile-form.tsx) (เก็บใน `sc_settings` ไม่ต้องเพิ่ม migration) พร้อมบันทึกข้อมูล **บริษัท ซักเกิบ กรุ๊ป จำกัด** (เลขนิติบุคคล/PromptPay `0505569027861`, ธ.กสิกรไทย สาขาบิ๊กซี เชียงใหม่ 2 (แยกศาลเด็ก), `244-1-93541-5`) ให้ **SneakerCare สาขาวัดกู่เต้า**

@@ -126,7 +126,10 @@ export function TaxFilingClient({
     evidenceNote: "",
     confirmedExternal: false,
   });
-  const [activeTab, setActiveTab] = useState<"efiling" | "tawi50" | "etax_xml">("efiling");
+  const isNonVatBranch = Boolean(shopProfile?.vatBranchSelected && !shopProfile?.vatRegistered);
+  const [activeTab, setActiveTab] = useState<"efiling" | "tawi50" | "etax_xml">(
+    isNonVatBranch ? "tawi50" : "efiling"
+  );
   const [selectedWhtCert, setSelectedWhtCert] = useState<TaxFilingWhtCert | null>(null);
   const [tawiCondition, setTawiCondition] = useState<Tawi50ConditionId>(DEFAULT_TAWI50_CONDITION);
   const [tawiOtherNote, setTawiOtherNote] = useState("");
@@ -208,6 +211,7 @@ export function TaxFilingClient({
     baseAmount: r.baseAmount,
     taxAmount: r.taxAmount,
     payeeKind: r.payeeKind,
+    conditionCode: r.conditionCode,
   }));
 
   const pnd53Records = whtRecords.filter((r) => r.payeeKind !== "person");
@@ -627,16 +631,29 @@ export function TaxFilingClient({
         aria-label="เมนูภาษี"
         value={activeTab}
         onChange={(id) => setActiveTab(id as "efiling" | "tawi50" | "etax_xml")}
-        items={[
-          { id: "efiling", label: "ไฟล์ e-Filing", icon: FileSpreadsheet },
-          { id: "tawi50", label: "หนังสือรับรอง 50 ทวิ", icon: FileCheck2 },
-          { id: "etax_xml", label: "e-Tax XML", icon: Code2 },
-        ]}
+        items={
+          isNonVatBranch
+            ? [
+                { id: "tawi50", label: "หนังสือรับรอง 50 ทวิ", icon: FileCheck2 },
+                { id: "efiling", label: "ไฟล์ e-Filing (ภ.ง.ด.3 / 53)", icon: FileSpreadsheet },
+              ]
+            : [
+                { id: "efiling", label: "ไฟล์ e-Filing", icon: FileSpreadsheet },
+                { id: "tawi50", label: "หนังสือรับรอง 50 ทวิ", icon: FileCheck2 },
+                { id: "etax_xml", label: "e-Tax XML", icon: Code2 },
+              ]
+        }
       />
 
       {/* ── TAB 1: E-FILING EXPORTS ── */}
       {activeTab === "efiling" && (
         <div className="space-y-4">
+          {isNonVatBranch ? (
+            <div className="rounded-xl border border-[#D5E6DA] bg-[#F7FAF8] px-4 py-3 text-xs text-[#14532D] dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300">
+              สาขานี้ยังไม่จดทะเบียนภาษีมูลค่าเพิ่ม (VAT) — ระบบซ่อนส่วน ภ.พ.30 / ภาษีซื้อ-ขาย และแสดงเฉพาะการออก <strong>50 ทวิ</strong> และไฟล์ <strong>ภ.ง.ด.3 / ภ.ง.ด.53</strong>
+            </div>
+          ) : (
+            <>
           <Card className="border-amber-200 bg-amber-50/60 shadow-sm">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-semibold text-amber-950">กระดาษทำงานงวด {selectedMonth}</CardTitle>
@@ -1021,7 +1038,10 @@ export function TaxFilingClient({
               </p>
             </CardContent>
           </Card>
-        <div className="grid gap-6 sm:grid-cols-3">
+            </>
+          )}
+        <div className={`grid gap-6 ${isNonVatBranch ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
+          {!isNonVatBranch && (
           <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-bold flex items-center justify-between">
@@ -1058,6 +1078,7 @@ export function TaxFilingClient({
               </Button>
             </CardContent>
           </Card>
+          )}
 
           <Card className="border-slate-200 dark:border-slate-700 shadow-sm">
             <CardHeader className="pb-3">
@@ -1174,7 +1195,14 @@ export function TaxFilingClient({
                             {r.certificateNumber} · Tax ID: {r.taxId}
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-slate-600">{r.incomeTypeLine || r.incomeType}</td>
+                        <td className="px-4 py-3 text-slate-600">
+                          <div>{r.incomeTypeLine || r.incomeType}</div>
+                          {r.conditionCode === "2" && (
+                            <span className="mt-0.5 inline-flex items-center rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800">
+                              (2) ออกภาษีแทนตลอดไป
+                            </span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-right font-mono font-semibold">
                           {formatTawi50Amount(r.baseAmount)}
                         </td>
@@ -1186,7 +1214,9 @@ export function TaxFilingClient({
                           <Button
                             size="sm"
                             onClick={() => {
-                              setTawiCondition(DEFAULT_TAWI50_CONDITION);
+                              setTawiCondition(
+                                (r.conditionCode as Tawi50ConditionId) || DEFAULT_TAWI50_CONDITION
+                              );
                               setTawiOtherNote("");
                               setTawiCopyNo(1);
                               setSelectedWhtCert({ ...r, sequence: index + 1 });

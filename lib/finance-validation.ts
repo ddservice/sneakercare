@@ -28,11 +28,13 @@ export const expenseCommandSchema=z.object({
  amount:money.positive('จำนวนเงินต้องมากกว่า 0').lt(10000000,'ยอดต้องน้อยกว่า 10,000,000 บาท'),
  pay_method:text(100).min(1,'ระบุช่องทางจ่าย'),withhold:z.boolean(),vat_rate:z.union([z.literal(0),z.literal(7)]),
  wht_rate:z.union([z.literal(0),z.literal(1),z.literal(2),z.literal(3),z.literal(5)]),
+ wht_condition:z.enum(['1','2','3','4']).optional(),
  payee_id:z.union([z.string().uuid(),z.literal('')]),payee_kind:z.enum(['person','juristic']),
  payee_name:text(300),payee_tax_id:text(13),payee_address:text(2000),
 }).strict().superRefine((v,ctx)=>{
  if(v.withhold&&v.wht_rate===0)ctx.addIssue({code:'custom',path:['wht_rate'],message:'ระบุอัตราหัก ณ ที่จ่าย'});
  if(!v.withhold&&(v.wht_rate!==0||v.vat_rate!==0))ctx.addIssue({code:'custom',path:['withhold'],message:'อัตราภาษีไม่ตรงกับรายการ'});
  if(v.withhold&&!v.payee_id&&(!v.payee_name||!/^\d{13}$/.test(v.payee_tax_id)))ctx.addIssue({code:'custom',path:['payee_name'],message:'ระบุชื่อและเลขผู้เสียภาษีผู้รับเงิน 13 หลัก'});
- if(v.amount+Math.round(v.amount*v.vat_rate)/100>=10000000)ctx.addIssue({code:'custom',path:['amount'],message:'ยอดรวม VAT ต้องน้อยกว่า 10,000,000 บาท'});
+ const effBase=v.withhold&&v.wht_condition==='2'&&v.wht_rate>0?Math.round((v.amount*100/(100-v.wht_rate))*100)/100:v.amount;
+ if(effBase+Math.round(effBase*v.vat_rate)/100>=10000000)ctx.addIssue({code:'custom',path:['amount'],message:'ยอดรวม VAT ต้องน้อยกว่า 10,000,000 บาท'});
 });

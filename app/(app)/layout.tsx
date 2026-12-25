@@ -34,11 +34,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       branchSelected: false,
     })),
   ]);
-  // ซ่อนเมนูภาษี/ออกเอกสารภาษีอัตโนมัติเมื่อเลือกสาขาที่ยังไม่จด VAT (เช่น สาขาวัดกู่เต้า)
-  // เพื่อให้หน้าจอโล่งขึ้น — สลับไปสาขาที่จด VAT หรือ "ทุกสาขา" เมนูจะกลับมาทันที
+  // ซ่อนเมนูออกใบกำกับภาษีอัตโนมัติเมื่อเลือกสาขาที่ยังไม่จด VAT (เช่น สาขาวัดกู่เต้า)
+  // แต่คงเมนูยื่นภาษี (/tax-filing) ไว้เพราะนิติบุคคลที่ไม่จด VAT ยังต้องพิมพ์ 50 ทวิ และยื่น ภ.ง.ด.3/53
   const hideVatMenus = vatCtx.branchSelected && !vatCtx.vatRegistered;
   const mainNav = hideVatMenus
-    ? rawMainNav.filter((m) => m.key !== "tax-filing" && m.key !== "invoicing")
+    ? rawMainNav.filter((m) => m.key !== "invoicing")
     : rawMainNav;
 
   const branchRows = withId(branches);

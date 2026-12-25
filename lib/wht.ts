@@ -29,7 +29,7 @@ export type WhtDirection = "payable" | "receivable";
 export type PndFormType = "PND3" | "PND53";
 
 export type WhtSettlementInput = {
-  /** ยอดก่อน VAT (ฐานที่ใช้คูณอัตราหัก ณ ที่จ่าย) */
+  /** ยอดก่อน VAT (หรือยอดโอนสุทธิที่ต้องการให้ผู้รับ เมื่อ condition === "2" ออกให้ตลอดไป) */
   baseAmount: number;
   /** 0 = ไม่มี VAT, 7 = จด VAT */
   vatRate?: number;
@@ -37,6 +37,8 @@ export type WhtSettlementInput = {
   whtRate?: number;
   /** หมวดค่าใช้จ่าย — ค่าเช่าอาคารบังคับอัตรา 5% ถ้าไม่ได้ระบุอัตรา */
   category?: string | null;
+  /** '1' = หักจากผู้รับเงิน (ปกติ), '2' = บริษัทออกภาษีแทนตลอดไป (Gross-up) */
+  condition?: Tawi50ConditionId;
 };
 
 export type WhtSettlement = {
@@ -49,6 +51,7 @@ export type WhtSettlement = {
   whtAmount: number;
   /** เงินโอนจริง / เงินเข้าบัญชีจริง */
   netPayment: number;
+  condition: Tawi50ConditionId;
 };
 
 export function money(n: number): number {
@@ -64,15 +67,29 @@ export function defaultWhtRateForCategory(category?: string | null): WhtRate | 0
 }
 
 export function settleWht(input: WhtSettlementInput): WhtSettlement {
-  const baseAmount = money(Math.max(0, Number(input.baseAmount) || 0));
+  const inputAmount = money(Math.max(0, Number(input.baseAmount) || 0));
   const vatRate = input.vatRate === STANDARD_VAT_RATE ? STANDARD_VAT_RATE : 0;
   const requested = Number(input.whtRate);
   const fallback = defaultWhtRateForCategory(input.category);
   const whtRate = isWhtRate(requested) ? requested : requested === 0 ? 0 : fallback;
+  const condition: Tawi50ConditionId =
+    input.condition === "2" || input.condition === "3" || input.condition === "4"
+      ? input.condition
+      : DEFAULT_TAWI50_CONDITION;
+
+  let baseAmount: number;
+  let whtAmount: number;
+  if (condition === "2" && whtRate > 0) {
+    // ออกให้ตลอดไป (Gross-up): ฐานบน 50 ทวิ = ยอดโอนสุทธิ × 100 / (100 - อัตรา)
+    baseAmount = money((inputAmount * 100) / (100 - whtRate));
+    whtAmount = money(baseAmount - inputAmount);
+  } else {
+    baseAmount = inputAmount;
+    whtAmount = money(baseAmount * (whtRate / 100));
+  }
 
   const vatAmount = money(baseAmount * (vatRate / 100));
   const grossAmount = money(baseAmount + vatAmount);
-  const whtAmount = money(baseAmount * (whtRate / 100));
   const netPayment = money(grossAmount - whtAmount);
 
   return {
@@ -83,6 +100,7 @@ export function settleWht(input: WhtSettlementInput): WhtSettlement {
     whtRate,
     whtAmount,
     netPayment,
+    condition,
   };
 }
 

@@ -21,6 +21,8 @@ export type WhtRecord = {
   taxAmount: number;
   /** นิติบุคคล (ภ.ง.ด.53) หรือบุคคลธรรมดา (ภ.ง.ด.3) */
   payeeKind?: "juristic" | "person";
+  /** เงื่อนไขการหักภาษี ณ ที่จ่าย: '1' = หัก ณ ที่จ่าย, '2' = ออกให้ตลอดไป, '3' = ออกให้ครั้งเดียว */
+  conditionCode?: string;
 };
 
 export type VatTransaction = {
@@ -200,7 +202,7 @@ function buildDetail(record: WhtRecord, formType: "PND3" | "PND53", payerBranch:
     rdMoney(record.baseAmount),
     rdMoney(record.taxAmount),
     rdText(record.incomeType || "ค่าบริการ", 100),
-    "1",
+    record.conditionCode === "2" || record.conditionCode === "3" ? record.conditionCode : "1",
     "00000000",
     "0.00",
     "0.00",

@@ -66,6 +66,7 @@ export type RealExpenseRecord = {
   key?: string;
   whtRate?: number;
   whtAmount?: number;
+  whtCondition?: string;
   netPayment?: number;
   payeeName?: string;
   paidBy?: string | null;
@@ -269,7 +270,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     ? null
     : supabase
         .from("sc_wht_certificates")
-        .select("legacy_opex_id, wht_rate, tax_amount, net_payment, payee_id")
+        .select("legacy_opex_id, wht_rate, tax_amount, net_payment, condition_code, payee_id")
         .eq("direction", "payable");
   if (certQuery && tenantId) certQuery = certQuery.eq("tenant_id", tenantId);
 
@@ -390,6 +391,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
         ? {
             whtRate: Number(cert.wht_rate),
             whtAmount: Number(cert.tax_amount),
+            whtCondition: cert.condition_code ?? "1",
             netPayment: Number(cert.net_payment),
             payeeName: payee?.name,
           }

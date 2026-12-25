@@ -1259,14 +1259,14 @@ isOneToOne: false
                   ]
                 },"sc_wht_certificates": {
                   Row: {
-                    "base_amount": number,"certificate_number": string,"created_at": string,"created_by": string | null,"direction": string,"form_type": string,"gross_amount": number,"id": string,"income_type_code": string,"income_type_label": string,"legacy_opex_id": number | null,"net_payment": number,"note": string | null,"payee_id": string | null,"payment_date": string,"rental_record_id": number | null,"tax_amount": number,"tenant_id": string,"vat_amount": number,"wht_rate": number
+                    "base_amount": number,"certificate_number": string,"condition_code": string,"created_at": string,"created_by": string | null,"direction": string,"form_type": string,"gross_amount": number,"id": string,"income_type_code": string,"income_type_label": string,"legacy_opex_id": number | null,"net_payment": number,"note": string | null,"payee_id": string | null,"payment_date": string,"rental_record_id": number | null,"tax_amount": number,"tenant_id": string,"vat_amount": number,"wht_rate": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_amount": number,"certificate_number": string,"created_at"?: string,"created_by"?: string | null,"direction"?: string,"form_type": string,"gross_amount": number,"id"?: string,"income_type_code"?: string,"income_type_label"?: string,"legacy_opex_id"?: number | null,"net_payment": number,"note"?: string | null,"payee_id"?: string | null,"payment_date": string,"rental_record_id"?: number | null,"tax_amount": number,"tenant_id": string,"vat_amount"?: number,"wht_rate": number
+                    "base_amount": number,"certificate_number": string,"condition_code"?: string,"created_at"?: string,"created_by"?: string | null,"direction"?: string,"form_type": string,"gross_amount": number,"id"?: string,"income_type_code"?: string,"income_type_label"?: string,"legacy_opex_id"?: number | null,"net_payment": number,"note"?: string | null,"payee_id"?: string | null,"payment_date": string,"rental_record_id"?: number | null,"tax_amount": number,"tenant_id": string,"vat_amount"?: number,"wht_rate": number
                   }
                   Update: {
-                    "base_amount"?: number,"certificate_number"?: string,"created_at"?: string,"created_by"?: string | null,"direction"?: string,"form_type"?: string,"gross_amount"?: number,"id"?: string,"income_type_code"?: string,"income_type_label"?: string,"legacy_opex_id"?: number | null,"net_payment"?: number,"note"?: string | null,"payee_id"?: string | null,"payment_date"?: string,"rental_record_id"?: number | null,"tax_amount"?: number,"tenant_id"?: string,"vat_amount"?: number,"wht_rate"?: number
+                    "base_amount"?: number,"certificate_number"?: string,"condition_code"?: string,"created_at"?: string,"created_by"?: string | null,"direction"?: string,"form_type"?: string,"gross_amount"?: number,"id"?: string,"income_type_code"?: string,"income_type_label"?: string,"legacy_opex_id"?: number | null,"net_payment"?: number,"note"?: string | null,"payee_id"?: string | null,"payment_date"?: string,"rental_record_id"?: number | null,"tax_amount"?: number,"tenant_id"?: string,"vat_amount"?: number,"wht_rate"?: number
                   }
                   Relationships: [
                     {

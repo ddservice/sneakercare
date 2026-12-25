@@ -648,6 +648,7 @@ export async function fetchTaxFilingData(yearMonth?: string) {
       ),
       certificateNumber: row.certificateNumber,
       direction: row.direction,
+      conditionCode: row.conditionCode,
       netPayment: row.netPayment,
       vatAmount: row.vatAmount,
     })),

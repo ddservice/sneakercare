@@ -18,6 +18,7 @@ import {
   validatePayeeTaxId,
   type WhtPayeeKind,
   type PndFormType,
+  type Tawi50ConditionId,
 } from "@/lib/wht";
 
 export type WhtPayee = {
@@ -46,6 +47,7 @@ export type WhtCertificateRow = {
   whtRate: number;
   taxAmount: number;
   netPayment: number;
+  conditionCode: Tawi50ConditionId;
   legacyOpexId: number | null;
   rentalRecordId: number | null;
 };
@@ -137,7 +139,7 @@ export async function fetchWhtCertificates(yearMonth?: string): Promise<WhtCerti
   let query = supabase
     .from("sc_wht_certificates")
     .select(
-      "id, certificate_number, direction, form_type, payment_date, income_type_code, income_type_label, base_amount, vat_amount, gross_amount, wht_rate, tax_amount, net_payment, legacy_opex_id, rental_record_id, payee_id, sc_wht_payees(name, tax_id, address, kind)"
+      "id, certificate_number, direction, form_type, payment_date, income_type_code, income_type_label, base_amount, vat_amount, gross_amount, wht_rate, tax_amount, net_payment, condition_code, legacy_opex_id, rental_record_id, payee_id, sc_wht_payees(name, tax_id, address, kind)"
     )
     .order("payment_date", { ascending: true });
   const tenantId = await tenantFilter(profile);
@@ -172,6 +174,10 @@ export async function fetchWhtCertificates(yearMonth?: string): Promise<WhtCerti
       whtRate: Number(row.wht_rate),
       taxAmount: Number(row.tax_amount),
       netPayment: Number(row.net_payment),
+      conditionCode:
+        row.condition_code === "2" || row.condition_code === "3" || row.condition_code === "4"
+          ? row.condition_code
+          : "1",
       legacyOpexId: row.legacy_opex_id,
       rentalRecordId: row.rental_record_id,
     };
