@@ -64,6 +64,8 @@ export type InventoryRow = {
   is_active: boolean;
   /** ปิดแจ้งเตือนสต๊อกต่ำเฉพาะรายการนี้ — เช่น ครุภัณฑ์ ของตกแต่ง หรือของที่ตั้งใจสั่งทีละน้อย */
   alert_muted: boolean;
+  /** วันที่-เวลาที่เพิ่มรายการเข้าระบบ (ISO timestamp) */
+  created_at?: string | null;
 };
 
 const SUGGESTED_CATEGORIES = [
@@ -76,9 +78,26 @@ const SUGGESTED_CATEGORIES = [
   "ทั่วไป",
 ];
 
-type SortKey = "sku" | "name" | "category" | "qty" | "min" | "unit_cost" | "total_value" | "status";
+type SortKey = "sku" | "created_at" | "name" | "category" | "qty" | "min" | "unit_cost" | "total_value" | "status";
 type SortDir = "asc" | "desc";
 type GroupMode = "none" | "category" | "status";
+
+const THAI_MONTHS_SHORT = [
+  "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+  "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+] as const;
+
+function formatShortThaiDate(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  // ใช้เวลาไทย (UTC+7) ป้องกันวันที่เหลื่อมช่วงตี 0–7 โมง
+  const bkk = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+  const day = bkk.getUTCDate();
+  const mon = THAI_MONTHS_SHORT[bkk.getUTCMonth()] ?? "";
+  const yr = (bkk.getUTCFullYear() + 543) % 100;
+  return `${day} ${mon} ${String(yr).padStart(2, "0")}`;
+}
 
 function itemStatusRank(item: InventoryRow): number {
   if (item.min_stock_level <= 0) return 3; // ไม่ต้องเติม
@@ -426,6 +445,12 @@ export function InventoryClient({
         case "status":
           cmp = itemStatusRank(a) - itemStatusRank(b);
           break;
+        case "created_at": {
+          const ta = a.created_at ? Date.parse(a.created_at) : 0;
+          const tb = b.created_at ? Date.parse(b.created_at) : 0;
+          cmp = (Number.isFinite(ta) ? ta : 0) - (Number.isFinite(tb) ? tb : 0);
+          break;
+        }
       }
       if (cmp !== 0) return cmp * dir;
       const skuTie = (a.sku || "ZZZ").localeCompare(b.sku || "ZZZ", "en", { numeric: true, sensitivity: "base" });
@@ -731,6 +756,7 @@ export function InventoryClient({
             is_low_stock: parsedMin > 0 && parsedQty <= parsedMin,
             is_active: true,
             alert_muted: effectiveMuted,
+            created_at: new Date().toISOString(),
           },
           ...prev,
         ]);
@@ -780,6 +806,7 @@ export function InventoryClient({
         row["ต้นทุนเฉลี่ย/หน่วย (บาท)"] = i.avg_unit_cost;
         row["มูลค่าคงเหลือ (บาท)"] = Number(i.total_value.toFixed(2));
       }
+      row["วันที่เพิ่มเข้าระบบ"] = formatShortThaiDate(i.created_at) || "-";
       return row;
     });
 
@@ -878,6 +905,7 @@ export function InventoryClient({
               <div className="mt-0.5 text-xs text-muted-foreground">
                 {itemTypeLabel(item.item_type)} · {noMin ? "ไม่มีขั้นต่ำ" : `ขั้นต่ำ ${formatQty(item.min_stock_level)} ${item.base_unit}`}
                 {isCostVisible && item.paid_by ? ` · ผู้จ่าย: ${item.paid_by}` : ""}
+                {item.created_at ? ` · เพิ่ม ${formatShortThaiDate(item.created_at)}` : ""}
               </div>
             </div>
           </div>
@@ -1017,6 +1045,7 @@ export function InventoryClient({
               <div className="text-[11px] text-muted-foreground">
                 หน่วย: {item.base_unit} · {itemTypeLabel(item.item_type)}
                 {isCostVisible && item.paid_by ? ` · ผู้จ่าย: ${item.paid_by}` : ""}
+                {item.created_at ? ` · เพิ่ม ${formatShortThaiDate(item.created_at)}` : ""}
               </div>
             </div>
           </div>
@@ -1689,11 +1718,16 @@ export function InventoryClient({
                     onChange={(e) => {
                       const next = e.target.value as SortKey;
                       setSortKey(next);
-                      setSortDir(next === "total_value" || next === "unit_cost" ? "desc" : "asc");
+                      setSortDir(
+                        next === "created_at" || next === "total_value" || next === "unit_cost"
+                          ? "desc"
+                          : "asc"
+                      );
                     }}
                     className="h-8 appearance-none rounded-lg border border-border bg-card pr-7 pl-2.5 text-xs font-medium text-foreground focus:border-[#14532D] focus:outline-none"
                   >
                     <option value="sku">เรียง: รหัส SKU</option>
+                    <option value="created_at">เรียง: วันที่เพิ่มเข้าระบบ</option>
                     <option value="name">เรียง: ชื่อ (ก–ฮ)</option>
                     <option value="category">เรียง: หมวดหมู่</option>
                     <option value="qty">เรียง: คงเหลือ</option>

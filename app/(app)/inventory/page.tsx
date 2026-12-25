@@ -82,6 +82,7 @@ export default async function InventoryHubPage() {
       is_low_stock: minStock > 0 && currentQty <= minStock,
       is_active: item.is_active ?? true,
       alert_muted: stockRow?.alert_muted ?? false,
+      created_at: item.created_at ?? null,
     };
   });
 
