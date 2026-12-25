@@ -8,18 +8,20 @@ import {
   Boxes,
   ClipboardList,
   History,
+  Landmark,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { canView, type ModuleKey, type ModulePermissionMap, type Role } from "@/lib/permissions";
+import { canSeeCost, canView, type ModuleKey, type ModulePermissionMap, type Role } from "@/lib/permissions";
 
 const NAV = [
-  { href: "/inventory", label: "สต๊อก", icon: Boxes, exact: true, module: "inventory" as const },
-  { href: "/stock-in", label: "รับเข้าคลัง", icon: ArrowDownToLine, exact: true, module: "stock-in" as const },
-  { href: "/stock-in/prices", label: "ประวัติซื้อ", icon: History, exact: false, module: "purchase-history" as const },
-  { href: "/stock-out", label: "เบิกใช้", icon: ArrowUpFromLine, exact: false, module: "stock-out" as const },
-  { href: "/adjustments", label: "ตรวจนับ", icon: ClipboardList, exact: false, module: "adjustments" as const },
-  { href: "/history", label: "เคลื่อนไหว", icon: History, exact: false, module: "history" as const },
-] satisfies { href: string; label: string; icon: typeof Boxes; exact: boolean; module: ModuleKey }[];
+  { href: "/inventory", label: "สต๊อก", icon: Boxes, exact: true, module: "inventory" as const, costOnly: false },
+  { href: "/inventory/ledger", label: "เงินทุน / โอนเข้า-ออก", icon: Landmark, exact: false, module: "inventory" as const, costOnly: true },
+  { href: "/stock-in", label: "รับเข้าคลัง", icon: ArrowDownToLine, exact: true, module: "stock-in" as const, costOnly: false },
+  { href: "/stock-in/prices", label: "ประวัติซื้อ", icon: History, exact: false, module: "purchase-history" as const, costOnly: false },
+  { href: "/stock-out", label: "เบิกใช้", icon: ArrowUpFromLine, exact: false, module: "stock-out" as const, costOnly: false },
+  { href: "/adjustments", label: "ตรวจนับ", icon: ClipboardList, exact: false, module: "adjustments" as const, costOnly: false },
+  { href: "/history", label: "เคลื่อนไหว", icon: History, exact: false, module: "history" as const, costOnly: false },
+] satisfies { href: string; label: string; icon: typeof Boxes; exact: boolean; module: ModuleKey; costOnly: boolean }[];
 
 export function InventoryShell({
   title,
@@ -37,7 +39,10 @@ export function InventoryShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const items = NAV.filter((item) => canView(role, item.module, permissions));
+  const showCostTabs = canSeeCost(role);
+  const items = NAV.filter(
+    (item) => (!item.costOnly || showCostTabs) && canView(role, item.module, permissions)
+  );
 
   return (
     <div className="space-y-5">

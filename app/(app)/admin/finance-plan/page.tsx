@@ -5,6 +5,11 @@ import { getSelectedBranchId } from "@/lib/branch";
 import { tenantFilter } from "@/lib/tenant";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isDepositCategory } from "@/lib/inventory-sku";
+import {
+  CAPITAL_CATEGORIES,
+  summarizeCapitalLedger,
+  type CapitalCategory,
+} from "@/lib/capital-ledger";
 import { num, text, withId } from "@/lib/db-rows";
 import { SettingsNav } from "@/components/settings-nav";
 import { NeedBranchEmpty } from "@/components/need-branch-empty";
@@ -41,7 +46,7 @@ export default async function AdminFinancePlanPage() {
   }
 
   const admin = createAdminClient();
-  const [branchRes, itemsRes, stockRes, receiptsRes] = await Promise.all([
+  const [branchRes, itemsRes, stockRes, receiptsRes, capitalRes] = await Promise.all([
     admin.from("branches").select("id, name").eq("id", branchId).maybeSingle(),
     admin
       .from("items")
@@ -59,6 +64,11 @@ export default async function AdminFinancePlanPage() {
       .select("item_id, purchase_date, supplier_name, reference_note, paid_amount, paid_by")
       .eq("branch_id", branchId)
       .order("purchase_date", { ascending: true }),
+    admin
+      .from("inv_capital_movements")
+      .select("direction, category, counterparty, for_partner, amount")
+      .eq("tenant_id", tenantId)
+      .eq("branch_id", branchId),
   ]);
 
   const branchName = branchRes.data?.name || "สาขาที่เลือก";
@@ -146,6 +156,21 @@ export default async function AdminFinancePlanPage() {
   const grandTotal = Math.round((capexTotal + depositTotal + consumableTotal) * 100) / 100;
   const payers = Array.from(payerMap.values()).sort((a, b) => b.totalValue - a.totalValue);
 
+  const capitalLedger = summarizeCapitalLedger(
+    (capitalRes.data ?? []).map((m) => ({
+      direction: m.direction === "out" ? ("out" as const) : ("in" as const),
+      category: (m.category in CAPITAL_CATEGORIES
+        ? m.category
+        : m.direction === "out"
+          ? "other_out"
+          : "other_in") as CapitalCategory,
+      counterparty: m.counterparty,
+      for_partner: m.for_partner ?? null,
+      amount: Number(m.amount ?? 0),
+    })),
+    payers
+  );
+
   const isWatKutao = tenantId === "ec284c55-a8c8-4d31-9d93-a2c1dfb73b19";
 
   return (
@@ -164,7 +189,8 @@ export default async function AdminFinancePlanPage() {
         grandTotal={grandTotal}
         payers={payers}
         lineItems={lineItems}
-        defaultPendingPayable={isWatKutao ? 6000 : 0}
+        capitalLedger={capitalLedger}
+        defaultPendingPayable={0}
         defaultMonthlyRent={isWatKutao ? 9000 : 0}
       />
     </div>

@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { downloadJsonWorkbook } from "@/lib/spreadsheet";
+import type { CapitalLedgerSummary } from "@/lib/capital-ledger";
 
 export type PayerSummary = {
   payer: string;
@@ -114,6 +115,7 @@ export function FinancePlanClient({
   grandTotal,
   payers,
   lineItems,
+  capitalLedger,
   defaultPendingPayable,
   defaultMonthlyRent,
 }: {
@@ -125,6 +127,7 @@ export function FinancePlanClient({
   grandTotal: number;
   payers: PayerSummary[];
   lineItems: FinancePlanItem[];
+  capitalLedger: CapitalLedgerSummary;
   defaultPendingPayable: number;
   defaultMonthlyRent: number;
 }) {
@@ -263,7 +266,7 @@ export function FinancePlanClient({
   const rentWht5 = Math.round(Math.max(0, monthlyRent) * 0.05 * 100) / 100;
   const rentNetTransfer = Math.round((Math.max(0, monthlyRent) - rentWht5) * 100) / 100;
 
-  // Partner lookup from live DB payers
+  // Partner lookup from live DB payers & capital movements ledger
   const payerValueMap = useMemo(() => {
     const m = new Map<string, PayerSummary>();
     for (const p of payers) {
@@ -272,26 +275,46 @@ export function FinancePlanClient({
     return m;
   }, [payers]);
 
+  const ledgerPartnerMap = useMemo(() => {
+    const m = new Map<string, CapitalLedgerSummary["partners"][number]>();
+    for (const p of capitalLedger.partners) {
+      m.set(p.partner.trim().toLowerCase(), p);
+    }
+    return m;
+  }, [capitalLedger.partners]);
+
   const totalSharePct = Math.round(partners.reduce((s, p) => s + (Number(p.sharePct) || 0), 0) * 100) / 100;
   const shareValid = Math.abs(totalSharePct - 100) < 0.01;
 
   const partnerRows = useMemo(() => {
     return partners.map((p) => {
-      const matched = payerValueMap.get(p.name.trim().toLowerCase());
+      const key = p.name.trim().toLowerCase();
+      const matched = payerValueMap.get(key);
+      const ledgerRow = ledgerPartnerMap.get(key);
       const advanced = matched?.totalValue ?? 0;
+      const capitalPaidIn = ledgerRow?.capitalTransferredIn ?? 0;
+      const reimbursed = ledgerRow?.reimbursedOut ?? 0;
       const equityDue = Math.round(Math.max(0, paidUpCapital) * ((Number(p.sharePct) || 0) / 100) * 100) / 100;
-      const netTransfer = Math.round((equityDue - advanced) * 100) / 100;
+      const remainingEquityToTransfer = Math.round(Math.max(0, equityDue - capitalPaidIn) * 100) / 100;
+      const remainingReimburse = Math.round(Math.max(0, advanced - reimbursed) * 100) / 100;
+      const netTransfer = Math.round(((equityDue - capitalPaidIn) - (advanced - reimbursed)) * 100) / 100;
       return {
         ...p,
         advanced,
+        capitalPaidIn,
+        reimbursed,
+        remainingEquityToTransfer,
+        remainingReimburse,
         itemCount: matched?.count ?? 0,
         equityDue,
         netTransfer,
       };
     });
-  }, [partners, payerValueMap, paidUpCapital]);
+  }, [partners, payerValueMap, ledgerPartnerMap, paidUpCapital]);
 
   const totalAdvancedByPartners = Math.round(partnerRows.reduce((s, r) => s + r.advanced, 0) * 100) / 100;
+  const totalRemainingEquity = Math.round(partnerRows.reduce((s, r) => s + r.remainingEquityToTransfer, 0) * 100) / 100;
+  const totalRemainingReimburse = Math.round(partnerRows.reduce((s, r) => s + r.remainingReimburse, 0) * 100) / 100;
   const cashLeftAfterReimburse = Math.round((paidUpCapital - totalAdvancedByPartners) * 100) / 100;
   const cashLeftAfterPending = Math.round((cashLeftAfterReimburse - Math.max(0, pendingPayable)) * 100) / 100;
   const runwayMonths = fixedCostPerMonth > 0 ? cashLeftAfterPending / fixedCostPerMonth : null;
@@ -333,6 +356,9 @@ export function FinancePlanClient({
       { หัวข้อ: "จุดคุ้มทุนยอดขายต่อเดือน", ค่า: Math.round(breakEvenSalesMonth), หน่วย: "บาท/เดือน" },
       { หัวข้อ: "จุดคุ้มทุนจำนวนคู่/เดือน", ค่า: breakEvenOrdersMonth, หน่วย: "คู่/เดือน" },
       { หัวข้อ: "ทุนจดทะเบียนชำระแล้วที่ตั้งไว้", ค่า: paidUpCapital, หน่วย: "บาท" },
+      { หัวข้อ: "โอนเข้า บช. บริษัทแล้วจริง (สมุดเงินทุน)", ค่า: capitalLedger.totalIn, หน่วย: "บาท" },
+      { หัวข้อ: "โอนออกจาก บช. บริษัทแล้วจริง (สมุดเงินทุน)", ค่า: capitalLedger.totalOut, หน่วย: "บาท" },
+      { หัวข้อ: "เงินสดคงเหลือใน บช. บริษัทปัจจุบัน", ค่า: capitalLedger.bankBalance, หน่วย: "บาท" },
       { หัวข้อ: "เงินสดคงเหลือหลังคืนเงินทดรองจ่าย", ค่า: cashLeftAfterReimburse, หน่วย: "บาท" },
       { หัวข้อ: "เงินสดคงเหลือหลังหักยอดค้างจ่าย", ค่า: cashLeftAfterPending, หน่วย: "บาท" },
       { หัวข้อ: "หัก ณ ที่จ่ายค่าเช่า 5% (ภ.ง.ด.3)", ค่า: rentWht5, หน่วย: "บาท/เดือน" },
@@ -342,11 +368,13 @@ export function FinancePlanClient({
       ชื่อผู้ถือหุ้น: p.name,
       "สัดส่วนหุ้น (%)": p.sharePct,
       "ค่าหุ้นที่ต้องชำระ (บาท)": p.equityDue,
+      "โอนเข้า บช. บริษัทแล้ว (บาท)": p.capitalPaidIn,
       "จำนวนรายการที่จ่ายสำรอง": p.itemCount,
       "ยอดจ่ายสำรองไปแล้ว (บาท)": p.advanced,
-      "โอนเข้าบัญชีบริษัท (วิธีแนะนำ - บาท)": p.equityDue,
-      "เบิกคืนจากบริษัท (วิธีแนะนำ - บาท)": p.advanced,
-      "ส่วนต่างสุทธิ (บวก=โอนเพิ่ม / ลบ=รับคืน)": p.netTransfer,
+      "เบิกคืน/จ่ายแทนแล้ว (บาท)": p.reimbursed,
+      "เหลือโอนเข้าบัญชีบริษัท (วิธีแนะนำ - บาท)": p.remainingEquityToTransfer,
+      "เหลือเบิกคืนจากบริษัท (วิธีแนะนำ - บาท)": p.remainingReimburse,
+      "ส่วนต่างสุทธิคงเหลือ (บวก=โอนเพิ่ม / ลบ=รับคืน)": p.netTransfer,
     }));
 
     const detailSheet = lineItems.map((item, idx) => ({
@@ -728,6 +756,30 @@ export function FinancePlanClient({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
+          {/* Live Company Bank Ledger Sync Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D5E6DA] bg-[#F7FAF8] px-3.5 py-2.5 text-xs dark:border-emerald-900 dark:bg-emerald-950/25">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+              <span className="font-semibold text-[#14532D] dark:text-emerald-300">
+                สมุดเงินทุน บช. บริษัทจริง:
+              </span>
+              <span className="text-muted-foreground">
+                โอนเข้าแล้ว <strong className="text-emerald-700 dark:text-emerald-400">฿{money(capitalLedger.totalIn)}</strong>
+              </span>
+              <span className="text-muted-foreground">
+                โอนออกแล้ว <strong className="text-rose-700 dark:text-rose-400">฿{money(capitalLedger.totalOut)}</strong>
+              </span>
+              <span className="text-muted-foreground">
+                คงเหลือใน บช. <strong className="text-foreground">฿{money(capitalLedger.bankBalance)}</strong>
+              </span>
+            </div>
+            <Link
+              href="/inventory/ledger"
+              className="text-xs font-semibold text-[#14532D] underline-offset-2 hover:underline dark:text-emerald-300"
+            >
+              เปิดสมุดเงินทุน / โอนเข้า-ออก →
+            </Link>
+          </div>
+
           {/* Paid-up capital input + quick presets */}
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-wrap items-end gap-2">
@@ -844,22 +896,39 @@ export function FinancePlanClient({
                     {settlementMode === "reimburse" ? (
                       <>
                         <td className="px-3 py-2.5 text-right font-semibold text-[#14532D] dark:text-emerald-400">
-                          ฿{money(p.equityDue)}
+                          <div>฿{money(p.remainingEquityToTransfer)}</div>
+                          {p.capitalPaidIn > 0 && (
+                            <div className="text-[10px] font-normal text-muted-foreground">
+                              โอนเข้าแล้ว ฿{money(p.capitalPaidIn)}
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2.5 text-right font-semibold text-amber-800 dark:text-amber-300">
-                          ฿{money(p.advanced)}
+                          <div>฿{money(p.remainingReimburse)}</div>
+                          {p.reimbursed > 0 && (
+                            <div className="text-[10px] font-normal text-muted-foreground">
+                              คืนแล้ว ฿{money(p.reimbursed)}
+                            </div>
+                          )}
                         </td>
                       </>
                     ) : (
                       <td className="px-3 py-2.5 text-right font-bold">
                         {p.netTransfer >= 0 ? (
                           <span className="text-[#14532D] dark:text-emerald-400">
-                            โอนเพิ่ม ฿{money(p.netTransfer)}
+                            เหลือโอนเพิ่ม ฿{money(p.netTransfer)}
                           </span>
                         ) : (
                           <span className="text-amber-800 dark:text-amber-300">
-                            รับคืน ฿{money(Math.abs(p.netTransfer))}
+                            เหลือรับคืน ฿{money(Math.abs(p.netTransfer))}
                           </span>
+                        )}
+                        {(p.capitalPaidIn > 0 || p.reimbursed > 0) && (
+                          <div className="text-[10px] font-normal text-muted-foreground">
+                            {p.capitalPaidIn > 0 ? `โอนเข้าแล้ว ฿${money(p.capitalPaidIn)}` : ""}
+                            {p.capitalPaidIn > 0 && p.reimbursed > 0 ? " · " : ""}
+                            {p.reimbursed > 0 ? `คืนแล้ว ฿${money(p.reimbursed)}` : ""}
+                          </div>
                         )}
                       </td>
                     )}
@@ -889,10 +958,10 @@ export function FinancePlanClient({
                   {settlementMode === "reimburse" ? (
                     <>
                       <td className="px-3 py-2.5 text-right text-[#14532D] dark:text-emerald-400">
-                        ฿{money(paidUpCapital)}
+                        ฿{money(totalRemainingEquity)}
                       </td>
                       <td className="px-3 py-2.5 text-right text-amber-800 dark:text-amber-300">
-                        ฿{money(totalAdvancedByPartners)}
+                        ฿{money(totalRemainingReimburse)}
                       </td>
                     </>
                   ) : (

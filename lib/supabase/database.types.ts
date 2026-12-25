@@ -647,6 +647,18 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"inv_capital_movements": {
+                  Row: {
+                    "amount": number,"branch_id": string,"category": string,"counterparty": string,"created_at": string,"created_by": string,"created_by_name": string,"direction": string,"for_partner": string | null,"id": string,"movement_date": string,"note": string,"slip_url": string | null,"tenant_id": string,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"branch_id": string,"category": string,"counterparty": string,"created_at"?: string,"created_by": string,"created_by_name"?: string,"direction": string,"for_partner"?: string | null,"id"?: string,"movement_date": string,"note"?: string,"slip_url"?: string | null,"tenant_id": string,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "amount"?: number,"branch_id"?: string,"category"?: string,"counterparty"?: string,"created_at"?: string,"created_by"?: string,"created_by_name"?: string,"direction"?: string,"for_partner"?: string | null,"id"?: string,"movement_date"?: string,"note"?: string,"slip_url"?: string | null,"tenant_id"?: string,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: []
                 },"inv_purchase_receipts": {
                   Row: {
                     "base_quantity": number,"base_unit": string,"branch_id": string,"created_at": string,"discount_amount": number,"goods_amount": number,"id": string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by": string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"receipt_url": string | null,"reference_note": string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number

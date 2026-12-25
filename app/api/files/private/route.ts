@@ -56,6 +56,10 @@ export async function GET(request: NextRequest) {
       canView(profile.role, "purchase-history", profile.module_permissions);
   } else if (category === "slips" && subFolder === "expenses") {
     permitted = canView(profile.role, "expenses", profile.module_permissions);
+  } else if (category === "slips" && subFolder === "capital") {
+    permitted =
+      profile.role === "admin" &&
+      canView(profile.role, "inventory", profile.module_permissions);
   } else if (category === "assets") {
     permitted =
       canView(profile.role, "settings", profile.module_permissions) ||

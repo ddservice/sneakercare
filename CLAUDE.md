@@ -1,4 +1,12 @@
-## สถานะล่าสุด 2026-12-25 — รองรับหัก ณ ที่จ่ายแบบ "ออกภาษีแทนตลอดไป (Gross-up 5/95)" (`0066`) + คืนเมนู `/tax-filing` โหมด 50 ทวิ / ภ.ง.ด.3 ให้สาขาไม่จด VAT
+## สถานะล่าสุด 2026-12-25 — สมุดเงินทุน / โอนเข้า-ออกบัญชีบริษัท (`/inventory/ledger`, Migration `0067`) เชื่อมยอดกับ `/admin/finance-plan`
+
+- **Migration `0067_capital_movements.sql`:** สร้างตาราง `public.inv_capital_movements` (ปิด direct client DML, RLS select เฉพาะ `admin` ที่มีสิทธิ์สาขาและ `super_admin`) เก็บรายการโอนเข้า-ออกบัญชีบริษัท (`capital_in`, `reimburse_partner`, `intercompany_pay`, `operating_pay`, `other_in`, `other_out`), `counterparty`, `for_partner` (สำหรับหักลดยอดสำรองจ่ายของหุ้นส่วนเมื่อจ่ายให้บริษัทเกี่ยวข้องกันเช่น `บจก. ดีดีเซอร์วิส2015`), และ `slip_url` (ไม่บังคับ, เก็บใน private bucket `shop-private/{tenantId}/slips/capital/...`)
+- **หน้าใหม่ `/inventory/ledger` (`app/(app)/inventory/ledger/`, `app/actions/capital.ts`, `lib/capital-ledger.ts`, `components/inventory-shell.tsx`):**
+  - แสดงแท็บ **เงินทุน / โอนเข้า-ออก** ใน `InventoryShell` สำหรับ `admin` และ `super_admin` (ซ่อนจาก `staff`/`co_admin`) แยกจาก `/admin/finance-plan` ที่จำกัดเฉพาะ `super_admin`
+  - แสดง 4 KPI หลัก (โอนเข้า, โอนออก, คงเหลือใน บช. บริษัท, สำรองจ่ายคงค้างรอเบิกคืน), ตารางสรุปสถานะรายคนเชื่อมจากคลังสินค้า, ตาราง/การ์ดรายการโอนพร้อมปุ่ม **ดูสลิป**, Modal เพิ่ม/แก้ไขพร้อมแนบสลิปแบบไม่บังคับ และส่งออก Excel 2 ชีต
+- **เชื่อมตัวเลขเข้า `/admin/finance-plan` (`app/(app)/admin/finance-plan/`):** ดึงยอดโอนเข้า-ออกจริงจาก `inv_capital_movements` มาหักลบให้เห็น **"เหลือโอนเข้าบริษัท"**, **"เหลือเบิกคืน"** และ **"ส่วนต่างสุทธิคงเหลือจริง"** อัตโนมัติ
+
+## สถานะก่อนหน้า 2026-12-25 — รองรับหัก ณ ที่จ่ายแบบ "ออกภาษีแทนตลอดไป (Gross-up 5/95)" (`0066`) + คืนเมนู `/tax-filing` โหมด 50 ทวิ / ภ.ง.ด.3 ให้สาขาไม่จด VAT
 
 - **Migration `0066_wht_condition_code.sql`:** เพิ่มคอลัมน์ `condition_code text not null default '1' check (condition_code in ('1','2','3','4'))` บน `public.sc_wht_certificates` และอัปเดต RPC `public.rrs_create_expense` ให้รองรับ `wht_condition = '2'` (คำนวณฐาน Gross-up `input_amt × 100 / (100 - wr)` และภาษี `base - input_amt` อัตโนมัติ เช่น โอนสุทธิ 4,500 → ฐาน 4,736.84 / ภาษี 236.84)
 - **สูตรกลาง & ไฟล์ยื่นสรรพากร (`lib/wht.ts`, `lib/finance-validation.ts`, `lib/expense-command.ts`, `lib/smartacc/tax-reports.ts`):** รองรับ `condition: "2"` ใน `settleWht`, ส่งรหัสเงื่อนไข `2` ในไฟล์ e-Filing ภ.ง.ด.3 / ภ.ง.ด.53 ของกรมสรรพากรอัตโนมัติ
