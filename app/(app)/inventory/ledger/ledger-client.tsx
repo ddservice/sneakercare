@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
+  Banknote,
   Download,
   Edit2,
   FileImage,
@@ -24,11 +25,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   CAPITAL_CATEGORIES,
+  FUNDING_SOURCES,
   IN_CATEGORIES,
   OUT_CATEGORIES,
   summarizeCapitalLedger,
   type CapitalCategory,
   type CapitalDirection,
+  type CapitalFundingSource,
   type CapitalMovementRow,
 } from "@/lib/capital-ledger";
 import {
@@ -83,6 +86,7 @@ export function LedgerClient({
 }) {
   const [movements, setMovements] = useState<CapitalMovementRow[]>(initialMovements);
   const [dirFilter, setDirFilter] = useState<"all" | "in" | "out">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | CapitalFundingSource>("all");
   const [partnerFilter, setPartnerFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -91,6 +95,7 @@ export function LedgerClient({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingRow, setEditingRow] = useState<CapitalMovementRow | null>(null);
   const [direction, setDirection] = useState<CapitalDirection>("in");
+  const [fundingSource, setFundingSource] = useState<CapitalFundingSource>("bank");
   const [category, setCategory] = useState<CapitalCategory>("capital_in");
   const [movementDate, setMovementDate] = useState(bangkokToday);
   const [counterparty, setCounterparty] = useState("");
@@ -121,6 +126,7 @@ export function LedgerClient({
     const q = search.trim().toLowerCase();
     return movements.filter((m) => {
       if (dirFilter !== "all" && m.direction !== dirFilter) return false;
+      if (sourceFilter !== "all" && m.funding_source !== sourceFilter) return false;
       if (partnerFilter !== "all") {
         const pf = partnerFilter.toLowerCase();
         const hitCounterparty = m.counterparty.trim().toLowerCase() === pf;
@@ -128,16 +134,20 @@ export function LedgerClient({
         if (!hitCounterparty && !hitForPartner) return false;
       }
       if (q) {
-        const hay = `${m.title} ${m.counterparty} ${m.for_partner ?? ""} ${m.via_account ?? ""} ${m.note} ${CAPITAL_CATEGORIES[m.category]?.label ?? ""}`.toLowerCase();
+        const hay = `${m.title} ${m.counterparty} ${m.for_partner ?? ""} ${m.via_account ?? ""} ${m.note} ${CAPITAL_CATEGORIES[m.category]?.label ?? ""} ${FUNDING_SOURCES[m.funding_source]?.label ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [movements, dirFilter, partnerFilter, search]);
+  }, [movements, dirFilter, sourceFilter, partnerFilter, search]);
 
-  function openCreateModal(presetDir: CapitalDirection = "in") {
+  function openCreateModal(
+    presetDir: CapitalDirection = "in",
+    presetSource: CapitalFundingSource = "bank"
+  ) {
     setEditingRow(null);
     setDirection(presetDir);
+    setFundingSource(presetSource);
     setCategory(presetDir === "in" ? "capital_in" : "reimburse_partner");
     setMovementDate(bangkokToday());
     setCounterparty("");
@@ -153,6 +163,7 @@ export function LedgerClient({
   function openEditModal(row: CapitalMovementRow) {
     setEditingRow(row);
     setDirection(row.direction);
+    setFundingSource(row.funding_source);
     setCategory(row.category);
     setMovementDate(row.movement_date);
     setCounterparty(row.counterparty);
@@ -196,6 +207,7 @@ export function LedgerClient({
       branchId,
       movementDate,
       direction,
+      fundingSource,
       category,
       counterparty: counterparty.trim(),
       forPartner: forPartner.trim() ? forPartner.trim() : null,
@@ -250,14 +262,15 @@ export function LedgerClient({
     const ledgerSheet = filteredMovements.map((m, idx) => ({
       ลำดับ: idx + 1,
       วันที่: m.movement_date,
-      ทิศทาง: m.direction === "in" ? "โอนเข้าบริษัท" : "โอนออกจากบริษัท",
+      แหล่งเงิน: FUNDING_SOURCES[m.funding_source]?.label ?? m.funding_source,
+      ทิศทาง: m.direction === "in" ? "เข้าบริษัท" : "ออกจากบริษัท",
       ประเภท: CAPITAL_CATEGORIES[m.category]?.label ?? m.category,
       ผู้โอนเข้า_ผู้รับเงิน: m.counterparty,
       หักยอด_เจ้าของรายการ: m.for_partner || (m.category === "reimburse_partner" ? m.counterparty : "-"),
       โอนผ่านบัญชี: m.via_account || "-",
       รายการ: m.title,
-      "โอนเข้า (บาท)": m.direction === "in" ? m.amount : 0,
-      "โอนออก (บาท)": m.direction === "out" ? m.amount : 0,
+      "เงินเข้า (บาท)": m.direction === "in" ? m.amount : 0,
+      "เงินออก (บาท)": m.direction === "out" ? m.amount : 0,
       หมายเหตุ: m.note || "-",
       มีสลิปแนบ: m.slip_url ? "มี" : "-",
     }));
@@ -268,7 +281,9 @@ export function LedgerClient({
       "โอนเข้า บช. บริษัทแล้ว (บาท)": p.capitalTransferredIn,
       "เบิกคืน/จ่ายแทนแล้ว (บาท)": p.reimbursedOut,
       "สำรองจ่ายคงค้างรอเบิกคืน (บาท)": p.unreimbursedBalance,
-      "เงินยืมกรรมการคงค้างคืนบริษัท (บาท)": p.outstandingLoan,
+      "ค้างคืนเงินยืม บช.ธนาคาร (บาท)": p.outstandingLoanBank,
+      "ค้างคืนเงินยืม เงินสดบริษัท (บาท)": p.outstandingLoanCash,
+      "เงินยืมกรรมการคงค้างรวม (บาท)": p.outstandingLoan,
       "ลงเงินสุทธิรวม (บาท)": p.netContributed,
     }));
 
@@ -353,37 +368,37 @@ export function LedgerClient({
         </div>
       )}
 
-      {/* ── 4 Executive KPI Cards ── */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* ── Executive KPI Cards (Bank vs Company Cash separated) ── */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>โอนเข้า บช. บริษัท (รวม)</span>
+            <span>โอนเข้า บช. ธนาคาร</span>
             <ArrowDownLeft className="h-4 w-4 text-emerald-600" />
           </div>
           <div className="mt-1.5 text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400 sm:text-xl">
-            ฿{fmtMoney(summary.totalIn)}
+            ฿{fmtMoney(summary.bankIn)}
           </div>
           <div className="mt-0.5 text-[11px] text-muted-foreground">
-            {movements.filter((m) => m.direction === "in").length} รายการ
+            {movements.filter((m) => m.direction === "in" && m.funding_source !== "cash").length} รายการ
           </div>
         </div>
 
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>โอนออกจาก บช. บริษัท (รวม)</span>
+            <span>โอนออก บช. ธนาคาร</span>
             <ArrowUpRight className="h-4 w-4 text-rose-600" />
           </div>
           <div className="mt-1.5 text-lg font-bold tabular-nums text-rose-700 dark:text-rose-400 sm:text-xl">
-            ฿{fmtMoney(summary.totalOut)}
+            ฿{fmtMoney(summary.bankOut)}
           </div>
           <div className="mt-0.5 text-[11px] text-muted-foreground">
-            {movements.filter((m) => m.direction === "out").length} รายการ
+            {movements.filter((m) => m.direction === "out" && m.funding_source !== "cash").length} รายการ
           </div>
         </div>
 
         <div className="rounded-xl border border-[#14532D]/30 bg-[#F7FAF8] p-4 dark:border-emerald-800 dark:bg-emerald-950/25">
           <div className="flex items-center justify-between text-xs font-semibold text-[#14532D] dark:text-emerald-300">
-            <span>ยอดเงินคงเหลือใน บช. บริษัท</span>
+            <span>คงเหลือ บช. ธนาคาร</span>
             <Wallet className="h-4 w-4" />
           </div>
           <div
@@ -395,19 +410,38 @@ export function LedgerClient({
           >
             ฿{fmtMoney(summary.bankBalance)}
           </div>
-          <div className="mt-0.5 text-[11px] text-muted-foreground">โอนเข้า − โอนออก</div>
+          <div className="mt-0.5 text-[11px] text-muted-foreground">เฉพาะบัญชีธนาคาร (ไม่รวมเงินสด)</div>
         </div>
 
-        <div className="rounded-xl border border-border bg-card p-4">
+        <div className="rounded-xl border border-amber-300/70 bg-amber-50/50 p-4 dark:border-amber-800/60 dark:bg-amber-950/20">
+          <div className="flex items-center justify-between text-xs font-semibold text-amber-900 dark:text-amber-300">
+            <span>เงินสดบริษัท (สุทธิ)</span>
+            <Banknote className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+          </div>
+          <div
+            className={`mt-1.5 text-lg font-bold tabular-nums sm:text-xl ${
+              summary.cashBalance < 0
+                ? "text-rose-700 dark:text-rose-400"
+                : "text-amber-900 dark:text-amber-200"
+            }`}
+          >
+            ฿{fmtMoney(summary.cashBalance)}
+          </div>
+          <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+            เข้า ฿{fmtMoney(summary.cashIn)} · ออก ฿{fmtMoney(summary.cashOut)}
+          </div>
+        </div>
+
+        <div className="col-span-2 rounded-xl border border-border bg-card p-4 sm:col-span-1">
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>สำรองจ่ายคงค้างรอเบิกคืน</span>
+            <span>สำรองจ่ายรอเบิกคืน</span>
             <Landmark className="h-4 w-4 text-amber-600" />
           </div>
           <div className="mt-1.5 text-lg font-bold tabular-nums text-foreground sm:text-xl">
             ฿{fmtMoney(summary.totalUnreimbursed)}
           </div>
-          <div className="mt-0.5 text-[11px] text-muted-foreground">
-            จากคลัง ฿{fmtMoney(summary.totalInventorySpent)} · คืนแล้ว ฿{fmtMoney(summary.totalReimbursed)}
+          <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+            คลัง ฿{fmtMoney(summary.totalInventorySpent)} · คืนแล้ว ฿{fmtMoney(summary.totalReimbursed)}
           </div>
         </div>
       </div>
@@ -420,6 +454,12 @@ export function LedgerClient({
             <div className="space-y-0.5">
               <p className="font-semibold">
                 มียอดเงินยืมกรรมการคงค้างคืนให้บริษัท ฿{fmtMoney(summary.totalOutstandingLoans)}
+                {(summary.totalOutstandingLoansBank > 0 || summary.totalOutstandingLoansCash > 0) && (
+                  <span className="ml-1.5 font-normal text-amber-900/90 dark:text-amber-200/90">
+                    (บัญชีธนาคาร ฿{fmtMoney(summary.totalOutstandingLoansBank)} · เงินสดบริษัท ฿
+                    {fmtMoney(summary.totalOutstandingLoansCash)})
+                  </span>
+                )}
               </p>
               <p className="text-[11px] opacity-90">
                 ควรโอนคืนเข้าบัญชีบริษัท หรือทำใบสำคัญหักกลบกับยอดเงินสำรองจ่ายกรรมการให้จบก่อนปิดงบวันที่ 31 ธ.ค. เพื่อลดความเสี่ยงการประเมินดอกเบี้ยรับและภาษีธุรกิจเฉพาะ (3.3%)
@@ -432,7 +472,7 @@ export function LedgerClient({
               size="sm"
               variant="outline"
               onClick={() => {
-                openCreateModal("in");
+                openCreateModal("in", "bank");
                 setCategory("director_loan_repay");
               }}
               className="h-8 border-amber-400 bg-white/80 text-xs font-semibold text-amber-900 hover:bg-white dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
@@ -495,6 +535,11 @@ export function LedgerClient({
                     {p.outstandingLoan > 0 && (
                       <div className="col-span-2 text-rose-700 dark:text-rose-400">
                         ค้างคืนเงินยืมบริษัท: <span className="font-bold">฿{fmtMoney(p.outstandingLoan)}</span>
+                        {(p.outstandingLoanBank > 0 || p.outstandingLoanCash > 0) && (
+                          <span className="ml-1 text-[10px] opacity-85">
+                            (บช. ฿{fmtMoney(p.outstandingLoanBank)} · สด ฿{fmtMoney(p.outstandingLoanCash)})
+                          </span>
+                        )}
                       </div>
                     )}
                   </div>
@@ -549,7 +594,18 @@ export function LedgerClient({
                             : "text-muted-foreground"
                         }`}
                       >
-                        {p.outstandingLoan > 0 ? `฿${fmtMoney(p.outstandingLoan)}` : "—"}
+                        {p.outstandingLoan > 0 ? (
+                          <div>
+                            <div>฿{fmtMoney(p.outstandingLoan)}</div>
+                            {(p.outstandingLoanBank > 0 || p.outstandingLoanCash > 0) && (
+                              <div className="text-[10px] font-normal text-muted-foreground">
+                                บช. ฿{fmtMoney(p.outstandingLoanBank)} · สด ฿{fmtMoney(p.outstandingLoanCash)}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                       <td className="px-4 py-2.5 text-right font-bold text-[#14532D] dark:text-emerald-300">
                         ฿{fmtMoney(p.netContributed)}
@@ -570,8 +626,8 @@ export function LedgerClient({
             {(
               [
                 { id: "all", label: `ทั้งหมด (${movements.length})` },
-                { id: "in", label: `โอนเข้า (${movements.filter((m) => m.direction === "in").length})` },
-                { id: "out", label: `โอนออก (${movements.filter((m) => m.direction === "out").length})` },
+                { id: "in", label: `เข้า (${movements.filter((m) => m.direction === "in").length})` },
+                { id: "out", label: `ออก (${movements.filter((m) => m.direction === "out").length})` },
               ] as const
             ).map((tab) => (
               <button
@@ -585,6 +641,31 @@ export function LedgerClient({
                 }`}
               >
                 {tab.label}
+              </button>
+            ))}
+
+            <span className="mx-0.5 hidden h-5 w-px bg-border sm:inline-block" />
+
+            {(
+              [
+                { id: "all", label: "ทุกแหล่งเงิน" },
+                { id: "bank", label: "บัญชีธนาคาร" },
+                { id: "cash", label: "เงินสดบริษัท" },
+              ] as const
+            ).map((src) => (
+              <button
+                key={src.id}
+                type="button"
+                onClick={() => setSourceFilter(src.id)}
+                className={`h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                  sourceFilter === src.id
+                    ? src.id === "cash"
+                      ? "border-amber-600 bg-amber-600 text-white"
+                      : "border-foreground/80 bg-foreground text-background"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {src.label}
               </button>
             ))}
           </div>
@@ -619,6 +700,20 @@ export function LedgerClient({
                       >
                         {isIn ? <ArrowDownLeft className="h-3 w-3" /> : <ArrowUpRight className="h-3 w-3" />}
                         {catMeta?.shortLabel ?? row.category}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                          row.funding_source === "cash"
+                            ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        }`}
+                      >
+                        {row.funding_source === "cash" ? (
+                          <Banknote className="h-2.5 w-2.5" />
+                        ) : (
+                          <Landmark className="h-2.5 w-2.5" />
+                        )}
+                        {FUNDING_SOURCES[row.funding_source]?.shortLabel ?? "บัญชีธนาคาร"}
                       </span>
                       <span className="text-[11px] tabular-nums text-muted-foreground">
                         {formatThaiYmd(row.movement_date)}
@@ -719,16 +814,32 @@ export function LedgerClient({
                       {formatThaiYmd(row.movement_date)}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                          isIn
-                            ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
-                            : "bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
-                        }`}
-                      >
-                        {isIn ? <ArrowDownLeft className="h-3 w-3" /> : <ArrowUpRight className="h-3 w-3" />}
-                        {catMeta?.shortLabel ?? row.category}
-                      </span>
+                      <div className="flex flex-col items-start gap-1">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                            isIn
+                              ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                              : "bg-rose-50 text-rose-800 dark:bg-rose-950/50 dark:text-rose-300"
+                          }`}
+                        >
+                          {isIn ? <ArrowDownLeft className="h-3 w-3" /> : <ArrowUpRight className="h-3 w-3" />}
+                          {catMeta?.shortLabel ?? row.category}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
+                            row.funding_source === "cash"
+                              ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
+                              : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                          }`}
+                        >
+                          {row.funding_source === "cash" ? (
+                            <Banknote className="h-2.5 w-2.5" />
+                          ) : (
+                            <Landmark className="h-2.5 w-2.5" />
+                          )}
+                          {FUNDING_SOURCES[row.funding_source]?.shortLabel ?? "บัญชีธนาคาร"}
+                        </span>
+                      </div>
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="font-semibold text-foreground">{row.title}</div>
@@ -840,7 +951,8 @@ export function LedgerClient({
                       : "border-border bg-background text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <ArrowDownLeft className="h-4 w-4" /> โอนเข้าบัญชีบริษัท
+                  <ArrowDownLeft className="h-4 w-4" />
+                  {fundingSource === "cash" ? "รับเข้าเงินสดบริษัท" : "โอนเข้าบัญชีบริษัท"}
                 </button>
                 <button
                   type="button"
@@ -851,8 +963,38 @@ export function LedgerClient({
                       : "border-border bg-background text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <ArrowUpRight className="h-4 w-4" /> โอนออกจากบัญชีบริษัท
+                  <ArrowUpRight className="h-4 w-4" />
+                  {fundingSource === "cash" ? "จ่าย / ยืมจากเงินสดบริษัท" : "โอนออกจากบัญชีบริษัท"}
                 </button>
+              </div>
+
+              {/* Funding source toggle */}
+              <div className="space-y-1">
+                <Label className="text-xs font-medium text-foreground">แหล่งเงิน *</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFundingSource("bank")}
+                    className={`flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                      fundingSource === "bank"
+                        ? "border-foreground bg-foreground text-background"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Landmark className="h-3.5 w-3.5" /> บัญชีธนาคารบริษัท
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFundingSource("cash")}
+                    className={`flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                      fundingSource === "cash"
+                        ? "border-amber-600 bg-amber-600 text-white"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Banknote className="h-3.5 w-3.5" /> เงินสดของบริษัท
+                  </button>
+                </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">

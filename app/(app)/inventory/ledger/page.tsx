@@ -95,6 +95,8 @@ export default async function InventoryCapitalLedgerPage() {
     branch_id: r.branch_id,
     movement_date: r.movement_date,
     direction: r.direction === "out" ? "out" : "in",
+    funding_source:
+      (r as { funding_source?: string | null }).funding_source === "cash" ? "cash" : "bank",
     category: (r.category in CAPITAL_CATEGORIES
       ? r.category
       : r.direction === "out"

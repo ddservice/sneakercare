@@ -66,7 +66,7 @@ export default async function AdminFinancePlanPage() {
       .order("purchase_date", { ascending: true }),
     admin
       .from("inv_capital_movements")
-      .select("direction, category, counterparty, for_partner, amount")
+      .select("direction, funding_source, category, counterparty, for_partner, amount")
       .eq("tenant_id", tenantId)
       .eq("branch_id", branchId),
   ]);
@@ -159,6 +159,7 @@ export default async function AdminFinancePlanPage() {
   const capitalLedger = summarizeCapitalLedger(
     (capitalRes.data ?? []).map((m) => ({
       direction: m.direction === "out" ? ("out" as const) : ("in" as const),
+      funding_source: m.funding_source === "cash" ? ("cash" as const) : ("bank" as const),
       category: (m.category in CAPITAL_CATEGORIES
         ? m.category
         : m.direction === "out"

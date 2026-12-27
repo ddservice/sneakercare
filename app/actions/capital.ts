@@ -11,6 +11,7 @@ import {
   CAPITAL_CATEGORIES,
   type CapitalCategory,
   type CapitalDirection,
+  type CapitalFundingSource,
   type CapitalMovementRow,
 } from "@/lib/capital-ledger";
 
@@ -31,6 +32,7 @@ type CapitalMovementInput = {
   branchId: string;
   movementDate: string;
   direction: CapitalDirection;
+  fundingSource?: CapitalFundingSource;
   category: CapitalCategory;
   counterparty: string;
   forPartner?: string | null;
@@ -47,6 +49,7 @@ function validateMovementInput(input: CapitalMovementInput):
       data: {
         movement_date: string;
         direction: CapitalDirection;
+        funding_source: CapitalFundingSource;
         category: CapitalCategory;
         counterparty: string;
         for_partner: string | null;
@@ -63,6 +66,8 @@ function validateMovementInput(input: CapitalMovementInput):
     return { ok: false, error: "วันที่ทำรายการไม่ถูกต้อง" };
   }
   const direction: CapitalDirection = input.direction === "out" ? "out" : "in";
+  const fundingSource: CapitalFundingSource =
+    input.fundingSource === "cash" ? "cash" : "bank";
   const category = input.category;
   if (!(category in CAPITAL_CATEGORIES)) {
     return { ok: false, error: "ประเภทการโอนไม่ถูกต้อง" };
@@ -97,6 +102,7 @@ function validateMovementInput(input: CapitalMovementInput):
     data: {
       movement_date: movementDate,
       direction,
+      funding_source: fundingSource,
       category,
       counterparty,
       for_partner: forPartner,
@@ -116,6 +122,7 @@ function mapRow(r: Record<string, unknown>): CapitalMovementRow {
     branch_id: String(r.branch_id),
     movement_date: String(r.movement_date),
     direction: r.direction === "out" ? "out" : "in",
+    funding_source: r.funding_source === "cash" ? "cash" : "bank",
     category: (String(r.category) in CAPITAL_CATEGORIES
       ? String(r.category)
       : r.direction === "out"
@@ -173,6 +180,7 @@ export async function createCapitalMovement(
     detail: {
       branch_id: input.branchId,
       direction: checked.data.direction,
+      funding_source: checked.data.funding_source,
       category: checked.data.category,
       counterparty: checked.data.counterparty,
       for_partner: checked.data.for_partner,
@@ -228,6 +236,7 @@ export async function updateCapitalMovement(
     detail: {
       branch_id: input.branchId,
       direction: checked.data.direction,
+      funding_source: checked.data.funding_source,
       category: checked.data.category,
       counterparty: checked.data.counterparty,
       for_partner: checked.data.for_partner,

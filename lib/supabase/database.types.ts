@@ -649,14 +649,14 @@ isOneToOne: false
                   ]
                 },"inv_capital_movements": {
                   Row: {
-                    "amount": number,"branch_id": string,"category": string,"counterparty": string,"created_at": string,"created_by": string,"created_by_name": string,"direction": string,"for_partner": string | null,"id": string,"movement_date": string,"note": string,"slip_url": string | null,"tenant_id": string,"title": string,"updated_at": string,"via_account": string | null
+                    "amount": number,"branch_id": string,"category": string,"counterparty": string,"created_at": string,"created_by": string,"created_by_name": string,"direction": string,"for_partner": string | null,"funding_source": string,"id": string,"movement_date": string,"note": string,"slip_url": string | null,"tenant_id": string,"title": string,"updated_at": string,"via_account": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"branch_id": string,"category": string,"counterparty": string,"created_at"?: string,"created_by": string,"created_by_name"?: string,"direction": string,"for_partner"?: string | null,"id"?: string,"movement_date": string,"note"?: string,"slip_url"?: string | null,"tenant_id": string,"title": string,"updated_at"?: string,"via_account"?: string | null
+                    "amount": number,"branch_id": string,"category": string,"counterparty": string,"created_at"?: string,"created_by": string,"created_by_name"?: string,"direction": string,"for_partner"?: string | null,"funding_source"?: string,"id"?: string,"movement_date": string,"note"?: string,"slip_url"?: string | null,"tenant_id": string,"title": string,"updated_at"?: string,"via_account"?: string | null
                   }
                   Update: {
-                    "amount"?: number,"branch_id"?: string,"category"?: string,"counterparty"?: string,"created_at"?: string,"created_by"?: string,"created_by_name"?: string,"direction"?: string,"for_partner"?: string | null,"id"?: string,"movement_date"?: string,"note"?: string,"slip_url"?: string | null,"tenant_id"?: string,"title"?: string,"updated_at"?: string,"via_account"?: string | null
+                    "amount"?: number,"branch_id"?: string,"category"?: string,"counterparty"?: string,"created_at"?: string,"created_by"?: string,"created_by_name"?: string,"direction"?: string,"for_partner"?: string | null,"funding_source"?: string,"id"?: string,"movement_date"?: string,"note"?: string,"slip_url"?: string | null,"tenant_id"?: string,"title"?: string,"updated_at"?: string,"via_account"?: string | null
                   }
                   Relationships: []
                 },"sc_cash_shift_outs": {

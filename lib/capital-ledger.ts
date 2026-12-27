@@ -1,5 +1,15 @@
 export type CapitalDirection = "in" | "out";
 
+export type CapitalFundingSource = "bank" | "cash";
+
+export const FUNDING_SOURCES: Record<
+  CapitalFundingSource,
+  { label: string; shortLabel: string }
+> = {
+  bank: { label: "บัญชีธนาคารบริษัท", shortLabel: "บัญชีธนาคาร" },
+  cash: { label: "เงินสดของบริษัท", shortLabel: "เงินสดบริษัท" },
+};
+
 export type CapitalCategory =
   | "capital_in"
   | "director_loan_repay"
@@ -16,6 +26,7 @@ export type CapitalMovementRow = {
   branch_id: string;
   movement_date: string;
   direction: CapitalDirection;
+  funding_source: CapitalFundingSource;
   category: CapitalCategory;
   counterparty: string;
   for_partner: string | null;
@@ -111,8 +122,12 @@ export type PartnerLedgerSummary = {
   loanTakenOut: number;
   /** ยอดที่กรรมการโอนคืนแล้ว (director_loan_repay) */
   loanRepaidIn: number;
-  /** ยอดเงินยืมกรรมการคงค้างคืนให้บริษัท */
+  /** ยอดเงินยืมกรรมการคงค้างคืนให้บริษัท (รวมธนาคาร + เงินสด) */
   outstandingLoan: number;
+  /** ยอดเงินยืมกรรมการคงค้างส่วนบัญชีธนาคาร */
+  outstandingLoanBank: number;
+  /** ยอดเงินยืมกรรมการคงค้างส่วนเงินสดบริษัท */
+  outstandingLoanCash: number;
   /** ลงเงินสุทธิรวมทั้งหมด (สำรองจ่าย + โอนเข้า บช. บริษัท − เบิกคืนแล้ว) */
   netContributed: number;
 };
@@ -120,11 +135,18 @@ export type PartnerLedgerSummary = {
 export type CapitalLedgerSummary = {
   totalIn: number;
   totalOut: number;
+  bankIn: number;
+  bankOut: number;
   bankBalance: number;
+  cashIn: number;
+  cashOut: number;
+  cashBalance: number;
   totalInventorySpent: number;
   totalReimbursed: number;
   totalUnreimbursed: number;
   totalOutstandingLoans: number;
+  totalOutstandingLoansBank: number;
+  totalOutstandingLoansCash: number;
   partners: PartnerLedgerSummary[];
 };
 
@@ -133,14 +155,16 @@ function round2(n: number): number {
 }
 
 export function summarizeCapitalLedger(
-  movements: readonly Pick<
+  movements: readonly (Pick<
     CapitalMovementRow,
     "direction" | "category" | "counterparty" | "for_partner" | "amount"
-  >[],
+  > & { funding_source?: CapitalFundingSource | null })[],
   inventoryPayers: readonly { payer: string; count: number; totalValue: number }[]
 ): CapitalLedgerSummary {
-  let totalIn = 0;
-  let totalOut = 0;
+  let bankIn = 0;
+  let bankOut = 0;
+  let cashIn = 0;
+  let cashOut = 0;
 
   const partnerMap = new Map<
     string,
@@ -152,6 +176,10 @@ export function summarizeCapitalLedger(
       reimbursedOut: number;
       loanTakenOut: number;
       loanRepaidIn: number;
+      loanTakenBank: number;
+      loanRepaidBank: number;
+      loanTakenCash: number;
+      loanRepaidCash: number;
     }
   >();
 
@@ -168,6 +196,10 @@ export function summarizeCapitalLedger(
       reimbursedOut: 0,
       loanTakenOut: 0,
       loanRepaidIn: 0,
+      loanTakenBank: 0,
+      loanRepaidBank: 0,
+      loanTakenCash: 0,
+      loanRepaidCash: 0,
     };
     partnerMap.set(key, fresh);
     return fresh;
@@ -186,8 +218,10 @@ export function summarizeCapitalLedger(
 
   for (const m of movements) {
     const amt = Number(m.amount) || 0;
+    const isCash = m.funding_source === "cash";
     if (m.direction === "in") {
-      totalIn += amt;
+      if (isCash) cashIn += amt;
+      else bankIn += amt;
       if (m.category === "capital_in") {
         const who = (m.for_partner || m.counterparty || "").trim();
         if (who) {
@@ -199,15 +233,20 @@ export function summarizeCapitalLedger(
         if (who) {
           const row = getOrCreate(who);
           row.loanRepaidIn = round2(row.loanRepaidIn + amt);
+          if (isCash) row.loanRepaidCash = round2(row.loanRepaidCash + amt);
+          else row.loanRepaidBank = round2(row.loanRepaidBank + amt);
         }
       }
     } else {
-      totalOut += amt;
+      if (isCash) cashOut += amt;
+      else bankOut += amt;
       if (m.category === "director_loan_out") {
         const who = (m.for_partner || m.counterparty || "").trim();
         if (who) {
           const row = getOrCreate(who);
           row.loanTakenOut = round2(row.loanTakenOut + amt);
+          if (isCash) row.loanTakenCash = round2(row.loanTakenCash + amt);
+          else row.loanTakenBank = round2(row.loanTakenBank + amt);
         }
       } else if (m.category === "reimburse_partner") {
         const who = (m.for_partner || m.counterparty || "").trim();
@@ -227,11 +266,21 @@ export function summarizeCapitalLedger(
     .map((p) => {
       const unreimbursedBalance = round2(Math.max(0, p.spentInInventory - p.reimbursedOut));
       const outstandingLoan = round2(Math.max(0, p.loanTakenOut - p.loanRepaidIn));
+      const outstandingLoanBank = round2(Math.max(0, p.loanTakenBank - p.loanRepaidBank));
+      const outstandingLoanCash = round2(Math.max(0, p.loanTakenCash - p.loanRepaidCash));
       const netContributed = round2(p.spentInInventory + p.capitalTransferredIn - p.reimbursedOut);
       return {
-        ...p,
+        partner: p.partner,
+        spentInInventory: p.spentInInventory,
+        inventoryCount: p.inventoryCount,
+        capitalTransferredIn: p.capitalTransferredIn,
+        reimbursedOut: p.reimbursedOut,
         unreimbursedBalance,
+        loanTakenOut: p.loanTakenOut,
+        loanRepaidIn: p.loanRepaidIn,
         outstandingLoan,
+        outstandingLoanBank,
+        outstandingLoanCash,
         netContributed,
       };
     })
@@ -240,15 +289,24 @@ export function summarizeCapitalLedger(
   const totalReimbursed = round2(partners.reduce((s, p) => s + p.reimbursedOut, 0));
   const totalUnreimbursed = round2(partners.reduce((s, p) => s + p.unreimbursedBalance, 0));
   const totalOutstandingLoans = round2(partners.reduce((s, p) => s + p.outstandingLoan, 0));
+  const totalOutstandingLoansBank = round2(partners.reduce((s, p) => s + p.outstandingLoanBank, 0));
+  const totalOutstandingLoansCash = round2(partners.reduce((s, p) => s + p.outstandingLoanCash, 0));
 
   return {
-    totalIn: round2(totalIn),
-    totalOut: round2(totalOut),
-    bankBalance: round2(totalIn - totalOut),
+    totalIn: round2(bankIn + cashIn),
+    totalOut: round2(bankOut + cashOut),
+    bankIn: round2(bankIn),
+    bankOut: round2(bankOut),
+    bankBalance: round2(bankIn - bankOut),
+    cashIn: round2(cashIn),
+    cashOut: round2(cashOut),
+    cashBalance: round2(cashIn - cashOut),
     totalInventorySpent: round2(totalInventorySpent),
     totalReimbursed,
     totalUnreimbursed,
     totalOutstandingLoans,
+    totalOutstandingLoansBank,
+    totalOutstandingLoansCash,
     partners,
   };
 }
