@@ -683,6 +683,18 @@ isOneToOne: false
                     "branch_id"?: string,"created_at"?: string,"created_by"?: string | null,"display_name"?: string,"id"?: string,"is_active"?: boolean,"pin_hash"?: string,"profile_id"?: string | null,"tenant_id"?: string,"updated_at"?: string
                   }
                   Relationships: []
+                },"inv_stock_count_sessions": {
+                  Row: {
+                    "adjusted_count": number,"branch_id": string,"counted_at": string,"created_at": string,"id": string,"matched_count": number,"note": string,"pending_approval_count": number,"performed_by": string,"performed_by_name": string,"scope": string,"summary_items": Json,"tenant_id": string,"total_items_checked": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "adjusted_count"?: number,"branch_id": string,"counted_at"?: string,"created_at"?: string,"id"?: string,"matched_count"?: number,"note"?: string,"pending_approval_count"?: number,"performed_by": string,"performed_by_name"?: string,"scope"?: string,"summary_items"?: Json,"tenant_id": string,"total_items_checked": number
+                  }
+                  Update: {
+                    "adjusted_count"?: number,"branch_id"?: string,"counted_at"?: string,"created_at"?: string,"id"?: string,"matched_count"?: number,"note"?: string,"pending_approval_count"?: number,"performed_by"?: string,"performed_by_name"?: string,"scope"?: string,"summary_items"?: Json,"tenant_id"?: string,"total_items_checked"?: number
+                  }
+                  Relationships: []
                 },"inv_purchase_receipts": {
                   Row: {
                     "base_quantity": number,"base_unit": string,"branch_id": string,"created_at": string,"discount_amount": number,"goods_amount": number,"id": string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by": string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"receipt_url": string | null,"reference_note": string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number

@@ -5,9 +5,12 @@ import { getSelectedBranchId } from "@/lib/branch";
 import { tenantFilter } from "@/lib/tenant";
 import { canWrite } from "@/lib/permissions";
 import { NeedBranchEmpty } from "@/components/need-branch-empty";
-import { InventoryFormPanel, InventoryShell } from "@/components/inventory-shell";
-import { AdjustmentForm } from "./adjustment-form";
+import { InventoryShell } from "@/components/inventory-shell";
+import { StockCountSheet, type StockCountItemRow } from "./stock-count-sheet";
 import { PendingAdjustmentsList } from "./pending-list";
+import type { StockCountSessionRow, StockCountSummaryItem } from "@/app/actions/stock";
+
+export const dynamic = "force-dynamic";
 
 export default async function AdjustmentsPage() {
   const profile = await requireProfile();
@@ -16,17 +19,68 @@ export default async function AdjustmentsPage() {
   const branchId = await getSelectedBranchId(profile);
   const supabase = await createClient();
   const tenantId = await tenantFilter(profile);
+  const isApprover = profile.role === "admin" || profile.role === "super_admin";
+
   let itemsQuery = supabase
     .from("items")
-    .select("id, name, base_unit")
+    .select("id, sku, name, category, base_unit, item_type")
     .eq("is_active", true)
+    .order("sku", { ascending: true, nullsFirst: false })
     .order("name");
   if (tenantId) itemsQuery = itemsQuery.eq("tenant_id", tenantId);
-  const { data: items } = await itemsQuery;
 
-  const itemOptions = withId(items).map((i) => ({ id: i.id, name: text(i.name), base_unit: text(i.base_unit) }));
+  let stockQuery = supabase
+    .from("v_item_stock")
+    .select("item_id, current_qty");
+  if (branchId) stockQuery = stockQuery.eq("branch_id", branchId);
 
-  const isApprover = profile.role === "admin" || profile.role === "super_admin";
+  const sessionsQuery = branchId
+    ? supabase
+        .from("inv_stock_count_sessions")
+        .select("*")
+        .eq("branch_id", branchId)
+        .order("counted_at", { ascending: false })
+        .limit(10)
+    : null;
+
+  const [{ data: items }, { data: stockRows }, sessionsRes] = await Promise.all([
+    itemsQuery,
+    stockQuery,
+    sessionsQuery ?? Promise.resolve({ data: [] }),
+  ]);
+
+  const stockMap = new Map(
+    (stockRows ?? []).map((r) => [r.item_id, num(r.current_qty)])
+  );
+
+  const stockItems: StockCountItemRow[] = withId(items).map((i) => ({
+    id: i.id,
+    sku: i.sku ?? null,
+    name: text(i.name),
+    category: text(i.category, "ทั่วไป"),
+    base_unit: text(i.base_unit, "ชิ้น"),
+    item_type: text(i.item_type, "inventory"),
+    current_qty: stockMap.get(i.id) ?? 0,
+  }));
+
+  const initialSessions: StockCountSessionRow[] = (sessionsRes.data ?? []).map((s) => ({
+    id: s.id,
+    branch_id: s.branch_id,
+    scope: (s.scope === "consumable" || s.scope === "custom"
+      ? s.scope
+      : "all") as StockCountSessionRow["scope"],
+    total_items_checked: s.total_items_checked,
+    matched_count: s.matched_count,
+    adjusted_count: s.adjusted_count,
+    pending_approval_count: s.pending_approval_count,
+    note: s.note ?? "",
+    summary_items: Array.isArray(s.summary_items)
+      ? (s.summary_items as unknown as StockCountSummaryItem[])
+      : [],
+    performed_by_name: s.performed_by_name ?? "",
+    counted_at: s.counted_at,
+  }));
+
   let pendingRows: Parameters<typeof PendingAdjustmentsList>[0]["rows"] = [];
   if (isApprover) {
     let pendingQuery = supabase
@@ -50,27 +104,34 @@ export default async function AdjustmentsPage() {
   }
 
   return (
-    <InventoryShell title="ตรวจนับสต๊อก" description="ปรับยอดให้ตรงกับการนับจริง — Co-Admin ต้องรอ Admin อนุมัติ" role={profile.role} permissions={profile.module_permissions}>
+    <InventoryShell
+      title="ตรวจนับสต๊อก"
+      description="ตรวจนับสต๊อกยกชุดพร้อมบันทึกวัน-เวลาเช็กสต๊อกล่าสุด และส่งออกใบตรวจนับให้สำนักงานบัญชี"
+      role={profile.role}
+      permissions={profile.module_permissions}
+    >
       <div className="space-y-6">
-        {canEdit && branchId ? (
-          <InventoryFormPanel>
-            <AdjustmentForm items={itemOptions} branchId={branchId} requiresApproval={!isApprover} />
-          </InventoryFormPanel>
-        ) : canEdit ? (
-          <NeedBranchEmpty
-            title="เลือกสาขาก่อนปรับปรุงสต๊อก"
-            description="ต้องระบุสาขาให้ชัดก่อนบันทึกผลตรวจนับ เพื่อไม่ให้ยอดคงเหลือถูกปรับผิดร้าน"
+        {branchId ? (
+          <StockCountSheet
+            branchId={branchId}
+            items={stockItems}
+            initialSessions={initialSessions}
+            canEdit={canEdit}
+            requiresApproval={!isApprover}
           />
         ) : (
-          <InventoryFormPanel>
-            <p className="text-sm text-slate-500">บัญชีนี้ดูหน้านี้ได้ แต่ไม่มีสิทธิ์กรอกปรับปรุงสต๊อก</p>
-          </InventoryFormPanel>
+          <NeedBranchEmpty
+            title="เลือกสาขาก่อนตรวจนับสต๊อก"
+            description="ต้องระบุสาขาที่มุมขวาบนให้ชัดก่อนบันทึกผลตรวจนับ เพื่อไม่ให้ยอดคงเหลือถูกปรับผิดร้าน"
+          />
         )}
 
-        {isApprover && (
+        {isApprover && pendingRows.length > 0 && (
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <div className="border-b border-slate-100 px-5 py-4 dark:border-slate-800">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">รายการรออนุมัติ</h2>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                รายการรออนุมัติ ({pendingRows.length})
+              </h2>
               <p className="mt-0.5 text-xs text-slate-500">อนุมัติแล้วถึงจะมีผลกับยอดคงเหลือ</p>
             </div>
             <div className="p-4">

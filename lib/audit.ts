@@ -27,6 +27,7 @@ export type AuditEntity =
   | "ar_payment"
   | "inventory_item"
   | "stock_transaction"
+  | "stock_count"
   | "user"
   | "document"
   | "roster_employee"

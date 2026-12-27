@@ -5,6 +5,7 @@ import { getSelectedBranchId } from "@/lib/branch";
 import { tenantFilter } from "@/lib/tenant";
 import { canSeeCost, canWrite } from "@/lib/permissions";
 import { InventoryClient, type InventoryRow } from "./inventory-client";
+import type { LastStockCountInfo } from "@/components/last-stock-count-banner";
 
 export const dynamic = "force-dynamic";
 
@@ -44,13 +45,36 @@ export default async function InventoryHubPage() {
   let itemsQuery = supabase.from("items").select("*").eq("is_active", true).order("sku", { ascending: true, nullsFirst: false }).order("name");
   if (tenantId) itemsQuery = itemsQuery.eq("tenant_id", tenantId);
 
-  const [{ data: rawItems }, { data: stockRows }, { data: costRows }] = await Promise.all([
+  const lastCountQuery = selectedBranchId
+    ? supabase
+        .from("inv_stock_count_sessions")
+        .select("counted_at, performed_by_name, total_items_checked, matched_count, adjusted_count, pending_approval_count, note")
+        .eq("branch_id", selectedBranchId)
+        .order("counted_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+    : Promise.resolve({ data: null });
+
+  const [{ data: rawItems }, { data: stockRows }, { data: costRows }, { data: lastCountRow }] = await Promise.all([
     itemsQuery,
     stockQuery,
     isCostVisible
       ? costQuery
       : Promise.resolve({ data: [] as { item_id: string | null; avg_unit_cost: number | null }[] }),
+    lastCountQuery,
   ]);
+
+  const lastStockCount: LastStockCountInfo | null = lastCountRow
+    ? {
+        countedAt: lastCountRow.counted_at,
+        performedByName: lastCountRow.performed_by_name ?? "",
+        totalItemsChecked: lastCountRow.total_items_checked,
+        matchedCount: lastCountRow.matched_count,
+        adjustedCount: lastCountRow.adjusted_count,
+        pendingApprovalCount: lastCountRow.pending_approval_count,
+        note: lastCountRow.note ?? "",
+      }
+    : null;
 
   const stockByItem = new Map((stockRows ?? []).map((r) => [r.item_id, r]));
   const costByItem = new Map((costRows ?? []).map((r) => [r.item_id, Number(r.avg_unit_cost ?? 0)]));
@@ -93,6 +117,7 @@ export default async function InventoryHubPage() {
       canEdit={canEdit}
       role={profile.role}
       permissions={profile.module_permissions}
+      lastStockCount={lastStockCount}
     />
   );
 }

@@ -2,9 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { requireProfile, requireAdmin, requireModuleWrite, type Profile } from "@/lib/auth";
 import { assertWritableBranch } from "@/lib/branch";
 import { canRecordWaste, canWrite } from "@/lib/permissions";
+import { logAudit } from "@/lib/audit";
+import { escapeTelegramHtml, sendBranchTelegramMessage } from "@/lib/telegram-notify";
 import {
   validatePurchase,
   validatePurchaseUpdate,
@@ -414,4 +417,249 @@ export async function uploadPurchaseSlip(
     };
   }
   return storeSlipFile(tenantId, "purchases", formData.get("file"));
+}
+
+export type StockCountSummaryItem = {
+  item_id: string;
+  sku: string | null;
+  name: string;
+  category: string;
+  unit: string;
+  system_qty: number;
+  counted_qty: number;
+  delta: number;
+};
+
+export type StockCountSessionRow = {
+  id: string;
+  branch_id: string;
+  scope: "all" | "consumable" | "custom";
+  total_items_checked: number;
+  matched_count: number;
+  adjusted_count: number;
+  pending_approval_count: number;
+  note: string;
+  summary_items: StockCountSummaryItem[];
+  performed_by_name: string;
+  counted_at: string;
+};
+
+export async function submitStockCountSession(input: {
+  branchId: string;
+  scope: "all" | "consumable" | "custom";
+  note?: string;
+  items: Array<{ itemId: string; countedQty: number }>;
+}): Promise<
+  | { success: true; session: StockCountSessionRow }
+  | { success: false; error: string }
+> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "adjustments");
+  const branchErr = await assertWritableBranch(profile, input.branchId);
+  if (branchErr) return { success: false, error: branchErr };
+
+  const scope =
+    input.scope === "consumable" || input.scope === "custom" ? input.scope : "all";
+  const cleanNote = String(input.note ?? "").trim().slice(0, 500) || "ตรวจนับสต๊อกประจำรอบ";
+
+  if (!Array.isArray(input.items) || input.items.length === 0) {
+    return { success: false, error: "กรุณากรอกหรือยืนยันยอดตรวจนับอย่างน้อย 1 รายการ" };
+  }
+  if (input.items.length > 500) {
+    return { success: false, error: "จำนวนรายการตรวจนับเกิน 500 รายการต่อรอบ" };
+  }
+
+  const dedup = new Map<string, number>();
+  for (const row of input.items) {
+    const id = String(row.itemId ?? "").trim();
+    const qty = Math.round(Number(row.countedQty) * 100) / 100;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) continue;
+    if (!Number.isFinite(qty) || qty < 0 || qty > 1_000_000) {
+      return { success: false, error: "จำนวนที่นับได้ต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป" };
+    }
+    dedup.set(id, qty);
+  }
+  if (dedup.size === 0) {
+    return { success: false, error: "ไม่พบรายการสินค้าที่ถูกต้องสำหรับตรวจนับ" };
+  }
+
+  const tenantId = await requireTenantId(profile);
+  const supabase = await createClient();
+  const admin = createAdminClient();
+  const itemIds = Array.from(dedup.keys());
+
+  const [{ data: itemRows }, { data: stockRows }] = await Promise.all([
+    supabase
+      .from("items")
+      .select("id, sku, name, category, base_unit")
+      .eq("tenant_id", tenantId)
+      .in("id", itemIds),
+    supabase
+      .from("v_item_stock")
+      .select("item_id, current_qty")
+      .eq("branch_id", input.branchId)
+      .in("item_id", itemIds),
+  ]);
+
+  const itemMeta = new Map(
+    (itemRows ?? [])
+      .filter((r): r is typeof r & { id: string } => Boolean(r.id))
+      .map((r) => [
+        r.id,
+        {
+          sku: r.sku ?? null,
+          name: r.name ?? "(ไม่ทราบชื่อ)",
+          category: r.category ?? "ทั่วไป",
+          unit: r.base_unit ?? "ชิ้น",
+        },
+      ])
+  );
+  const stockByItem = new Map(
+    (stockRows ?? [])
+      .filter((r): r is typeof r & { item_id: string } => Boolean(r.item_id))
+      .map((r) => [r.item_id, Math.round(Number(r.current_qty ?? 0) * 100) / 100])
+  );
+
+  const isApprover = profile.role === "admin" || profile.role === "super_admin";
+  const summaryItems: StockCountSummaryItem[] = [];
+  let matchedCount = 0;
+  let adjustedCount = 0;
+  let pendingApprovalCount = 0;
+
+  for (const [itemId, countedQty] of dedup.entries()) {
+    const meta = itemMeta.get(itemId);
+    if (!meta) continue;
+    const systemQty = stockByItem.get(itemId) ?? 0;
+    const delta = Math.round((countedQty - systemQty) * 100) / 100;
+
+    summaryItems.push({
+      item_id: itemId,
+      sku: meta.sku,
+      name: meta.name,
+      category: meta.category,
+      unit: meta.unit,
+      system_qty: systemQty,
+      counted_qty: countedQty,
+      delta,
+    });
+
+    if (Math.abs(delta) < 0.005) {
+      matchedCount += 1;
+      continue;
+    }
+
+    const { error: txnErr } = await supabase.from("stock_transactions").insert({
+      item_id: itemId,
+      branch_id: input.branchId,
+      txn_type: delta > 0 ? "adjustment_increase" : "adjustment_decrease",
+      status: isApprover ? "approved" : "pending_approval",
+      quantity_delta: delta,
+      reason: `${cleanNote} (ระบบ ${systemQty} → นับจริง ${countedQty})`,
+      performed_by: profile.id,
+    });
+
+    if (txnErr) {
+      return { success: false, error: stockWriteError(txnErr.message) };
+    }
+
+    adjustedCount += 1;
+    if (!isApprover) pendingApprovalCount += 1;
+  }
+
+  if (summaryItems.length === 0) {
+    return { success: false, error: "ไม่พบรายการสินค้าที่ตรงกับกิจการนี้" };
+  }
+
+  const actorName = profile.display_name || profile.username || "ผู้ใช้งาน";
+  const { data: sessionRow, error: sessErr } = await admin
+    .from("inv_stock_count_sessions")
+    .insert({
+      tenant_id: tenantId,
+      branch_id: input.branchId,
+      scope,
+      total_items_checked: summaryItems.length,
+      matched_count: matchedCount,
+      adjusted_count: adjustedCount,
+      pending_approval_count: pendingApprovalCount,
+      note: cleanNote,
+      summary_items: summaryItems,
+      performed_by: profile.id,
+      performed_by_name: actorName,
+      counted_at: new Date().toISOString(),
+    })
+    .select("*")
+    .single();
+
+  if (sessErr || !sessionRow) {
+    return { success: false, error: "บันทึกประวัติรอบตรวจนับสต๊อกไม่สำเร็จ" };
+  }
+
+  await logAudit({
+    action: "CREATE",
+    entity: "stock_count",
+    entity_id: sessionRow.id,
+    actor_id: profile.id,
+    actor_name: actorName,
+    tenant_id: tenantId,
+    detail: {
+      branch_id: input.branchId,
+      scope,
+      total_items_checked: summaryItems.length,
+      matched_count: matchedCount,
+      adjusted_count: adjustedCount,
+      pending_approval_count: pendingApprovalCount,
+      note: cleanNote,
+    },
+  });
+
+  // แจ้งเตือนสรุปผลตรวจนับเข้ากลุ่ม Telegram สาขา (ไม่ขัดขวางการบันทึก)
+  const { data: branchInfo } = await admin
+    .from("inv_branches")
+    .select("name")
+    .eq("id", input.branchId)
+    .maybeSingle();
+  const branchLabel = escapeTelegramHtml(branchInfo?.name || "สาขา");
+  const diffs = summaryItems.filter((s) => Math.abs(s.delta) >= 0.005).slice(0, 8);
+  const tgLines = [
+    `<b>📦 สรุปการตรวจนับสต๊อก (${branchLabel})</b>`,
+    `ตรวจโดย: <b>${escapeTelegramHtml(actorName)}</b>`,
+    `ตรวจครบ: <b>${summaryItems.length}</b> รายการ · ตรงยอด <b>${matchedCount}</b> · ปรับยอด <b>${adjustedCount}</b>${
+      pendingApprovalCount > 0 ? ` (รออนุมัติ ${pendingApprovalCount})` : ""
+    }`,
+    `หมายเหตุ: ${escapeTelegramHtml(cleanNote)}`,
+  ];
+  if (diffs.length > 0) {
+    tgLines.push("", "<b>รายการที่ปรับยอด:</b>");
+    for (const d of diffs) {
+      const sign = d.delta > 0 ? "+" : "";
+      tgLines.push(
+        `• ${escapeTelegramHtml(d.name)}: ${d.system_qty} → ${d.counted_qty} (${sign}${d.delta} ${escapeTelegramHtml(d.unit)})`
+      );
+    }
+    if (adjustedCount > diffs.length) {
+      tgLines.push(`…และอีก ${adjustedCount - diffs.length} รายการ`);
+    }
+  }
+  void sendBranchTelegramMessage(tenantId, input.branchId, tgLines.join("\n"));
+
+  revalidateStock(["/adjustments", "/inventory"]);
+
+  return {
+    success: true,
+    session: {
+      id: sessionRow.id,
+      branch_id: sessionRow.branch_id,
+      scope: (sessionRow.scope === "consumable" || sessionRow.scope === "custom"
+        ? sessionRow.scope
+        : "all") as StockCountSessionRow["scope"],
+      total_items_checked: sessionRow.total_items_checked,
+      matched_count: sessionRow.matched_count,
+      adjusted_count: sessionRow.adjusted_count,
+      pending_approval_count: sessionRow.pending_approval_count,
+      note: sessionRow.note,
+      summary_items: summaryItems,
+      performed_by_name: sessionRow.performed_by_name,
+      counted_at: sessionRow.counted_at,
+    },
+  };
 }

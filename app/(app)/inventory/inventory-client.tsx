@@ -40,6 +40,10 @@ import {
 import Link from "next/link";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { InventoryShell } from "@/components/inventory-shell";
+import {
+  LastStockCountBanner,
+  type LastStockCountInfo,
+} from "@/components/last-stock-count-banner";
 import { isDepositCategory, skuPrefixFor, suggestNextSku } from "@/lib/inventory-sku";
 import type { ModulePermissionMap, Role } from "@/lib/permissions";
 
@@ -231,12 +235,14 @@ export function InventoryClient({
   canEdit,
   role,
   permissions,
+  lastStockCount = null,
 }: {
   initialItems: InventoryRow[];
   isCostVisible: boolean;
   canEdit: boolean;
   role: Role;
   permissions?: ModulePermissionMap;
+  lastStockCount?: LastStockCountInfo | null;
 }) {
   const [items, setItems] = useState<InventoryRow[]>(initialItems);
   const [isPending, startTransition] = useTransition();
@@ -1190,6 +1196,7 @@ export function InventoryClient({
       }
     >
       <div className="space-y-4">
+        <LastStockCountBanner lastCount={lastStockCount} showActionLink />
         {/* ══ SURFACE 1: EXECUTIVE OVERVIEW + PROPORTIONAL CATEGORY BAR ══ */}
         <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(28,25,23,0.04)]">
           <div
