@@ -7,6 +7,10 @@ import { newRequestId } from "@/lib/idempotency";
 import { createServiceOrder } from "@/app/actions/pos";
 import type { ShopService } from "@/app/actions/services";
 import type { ShopProfile } from "@/app/actions/shop-settings";
+import {
+  formatCommissionRate,
+  type DropoffPartner,
+} from "@/lib/dropoff-partners";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -47,6 +51,7 @@ import {
   ExternalLink,
   FileText,
   Footprints,
+  Handshake,
   Hourglass,
   Minus,
   Phone,
@@ -119,6 +124,7 @@ export function PosClient({
   services,
   customers,
   shopProfile,
+  dropoffPartners = [],
   activeQueueCount,
   canManageServices,
   allowLegacyCatalog = false,
@@ -126,6 +132,7 @@ export function PosClient({
   services: ShopService[];
   customers: CustomerQuickOption[];
   shopProfile: ShopProfile;
+  dropoffPartners?: DropoffPartner[];
   activeQueueCount: number;
   canManageServices: boolean;
   allowLegacyCatalog?: boolean;
@@ -167,6 +174,7 @@ export function PosClient({
   const [shoeColor, setShoeColor] = useState("");
   const [selectedSize, setSelectedSize] = useState("8");
   const [notes, setNotes] = useState("");
+  const [dropoffPartnerId, setDropoffPartnerId] = useState("");
 
   // Dates & Payment
   const [receivedDate, setReceivedDate] = useState(() => localYmd());
@@ -318,6 +326,7 @@ export function PosClient({
     setShoeColor("");
     setCustomBrand("");
     setNotes("");
+    setDropoffPartnerId("");
     setDiscount("");
     setPaymentMethod("cash");
     setDueDateManual(false);
@@ -352,6 +361,9 @@ export function PosClient({
       fd.set("net_amount", String(netAmount));
       fd.set("payment_method", paymentMethod);
       fd.set("notes", notes.trim());
+      if (dropoffPartnerId) {
+        fd.set("dropoff_partner_id", dropoffPartnerId);
+      }
 
       const serializedLines = cart.map((s) => ({
         id: s.id,
@@ -763,6 +775,61 @@ export function PosClient({
                     )}
                   </div>
                 </div>
+
+                {/* Drop-off Partner (Optional 1-Tap Source) */}
+                {dropoffPartners.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl border border-border bg-muted/20 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                        <Handshake className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" />
+                        ช่องทางรับงาน / จุดฝากรับ (Drop-off)
+                      </span>
+                      <Link
+                        href="/pos/partners"
+                        className="text-[11px] font-medium text-[#14532D] hover:underline dark:text-emerald-400"
+                      >
+                        สรุปค่าคอม →
+                      </Link>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setDropoffPartnerId("")}
+                        className={`h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                          dropoffPartnerId === ""
+                            ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                            : "border-border bg-card text-foreground hover:bg-muted"
+                        }`}
+                      >
+                        หน้าร้านปกติ
+                      </button>
+                      {dropoffPartners.map((p) => {
+                        const active = dropoffPartnerId === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setDropoffPartnerId(p.id)}
+                            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                              active
+                                ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                                : "border-border bg-card text-foreground hover:bg-muted"
+                            }`}
+                          >
+                            <span>{p.name}</span>
+                            <span
+                              className={`text-[10px] tabular-nums ${
+                                active ? "opacity-90" : "text-muted-foreground"
+                              }`}
+                            >
+                              ({formatCommissionRate(p.commission_type, p.commission_rate)})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Pickup Due Date (1-Tap Turnaround Presets) */}
                 <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3">

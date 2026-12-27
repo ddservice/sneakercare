@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Calculator, Calendar, ClipboardList, Sparkles, Users } from "lucide-react";
+import { Calculator, Calendar, ClipboardList, Handshake, Sparkles, Users } from "lucide-react";
 import { UnderlineNav } from "@/components/underline-nav";
 
 export function PosNav({
@@ -14,13 +14,15 @@ export function PosNav({
   const pathname = usePathname();
   const value = pathname.startsWith("/pos/queue")
     ? "/pos/queue"
-    : pathname.startsWith("/pos/daily-entry")
-      ? "/pos/daily-entry"
-      : pathname.startsWith("/pos/shift-close")
-        ? "/pos/shift-close"
-        : pathname.startsWith("/pos/customers")
-          ? "/pos/customers"
-          : "/pos";
+    : pathname.startsWith("/pos/partners")
+      ? "/pos/partners"
+      : pathname.startsWith("/pos/daily-entry")
+        ? "/pos/daily-entry"
+        : pathname.startsWith("/pos/shift-close")
+          ? "/pos/shift-close"
+          : pathname.startsWith("/pos/customers")
+            ? "/pos/customers"
+            : "/pos";
 
   const items = [
     { id: "/pos", label: "รับงาน (POS)", href: "/pos", icon: Sparkles },
@@ -40,6 +42,7 @@ export function PosNav({
       href: "/pos/queue",
       icon: ClipboardList,
     },
+    { id: "/pos/partners", label: "จุดฝากรับ", href: "/pos/partners", icon: Handshake },
     ...(showDailyEntry
       ? [{ id: "/pos/daily-entry", label: "ยอดสรุปรายวัน", href: "/pos/daily-entry", icon: Calendar }]
       : []),

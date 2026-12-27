@@ -4,6 +4,7 @@ import { parseExpenseForm } from "@/lib/expense-command";
 import { validationMessage } from "@/lib/finance-validation";
 import { bangkokToday } from "@/lib/purchase-receipts";
 import { newRequestId } from "@/lib/idempotency";
+import Link from "next/link";
 import { useState, useMemo, useTransition, useRef } from "react";
 import {
   fetchAllExpensesData,
@@ -44,6 +45,7 @@ import { ModalBackdrop } from "@/components/modal-shell";
 import { PageHeader } from "@/components/page-header";
 import { UnderlineNav } from "@/components/underline-nav";
 import { SlipAttachmentField } from "@/components/slip-attachment-field";
+import { CopyPrevExpensesModal } from "@/components/copy-prev-expenses-modal";
 import { toDisplayAssetUrl } from "@/lib/private-assets";
 import {
   Wallet,
@@ -71,6 +73,7 @@ import {
   AlertCircle,
   Contact,
   FileImage,
+  FileSpreadsheet,
 } from "lucide-react";
 
 const THAI_MONTH_NAMES = [
@@ -705,6 +708,28 @@ export function ExpensesClient({
             >
               <Plus className="h-4 w-4" /> บันทึกค่าใช้จ่าย
             </Button>
+            <CopyPrevExpensesModal
+              targetMonthMY={selectedMonth}
+              targetMonthLabel={currentMonthMeta.monthName}
+              disabled={isPending}
+              onSuccess={() => {
+                startTransition(async () => {
+                  const updated = await fetchAllExpensesData(selectedMonth);
+                  setData(updated);
+                });
+              }}
+            />
+            <Link
+              href={
+                selectedMonth !== "all" && currentMonthMeta.iso !== "all"
+                  ? `/expenses/monthly-sheet?ym=${currentMonthMeta.iso}`
+                  : "/expenses/monthly-sheet"
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+              สรุปรายเดือน (แผ่นเดียว)
+            </Link>
             <Button
               variant="outline"
               onClick={() => {

@@ -1,4 +1,12 @@
-## สถานะล่าสุด 2026-12-25 — สมุดเงินทุน / โอนเข้า-ออกบัญชีบริษัท (`/inventory/ledger`, Migration `0067`) เชื่อมยอดกับ `/admin/finance-plan`
+## สถานะล่าสุด 2026-12-27 — จุดฝากรับ (Drop-off Partner) + คอมซักด่วน (`0068`) + คัดลอกรายจ่ายประจำเดือน + หน้าสรุป Monthly P&L แผ่นเดียว
+
+- **Migration `0068_dropoff_partners_and_express_commission.sql`:** สร้างตาราง `public.sc_dropoff_partners` (รองรับ 3 รูปแบบ: `% ยอดขาย` เช่น Lion Fitness 5%, `เหมาจ่าย/เดือน` เช่น Wash Happens ฿200, และ `บาท/บิล`) และ `public.sc_dropoff_payouts` (ประวัติจ่ายค่าคอมรายเดือนพร้อมสลิป Private Bucket + ลิงก์ลง `/expenses`) พร้อมคอลัมน์ `dropoff_partner_id/name/rate/amount` บน `service_orders` และ `is_express` / `staff_commission_amount` บน `services`
+- **จุดฝากรับ & ซักด่วน (`/pos`, `/pos/partners`, `app/actions/partners.ts`, `lib/dropoff-partners.ts`, `components/service-catalog-manager.tsx`):**
+  - แถบเลือกจุดฝากรับ 1 แตะบนหน้า POS (`/pos`), แท็บ **`จุดฝากรับ`** ใน `PosNav`, หน้าสรุปรายเดือน `/pos/partners` แสดงยอดขาย/ค่าคอมรายเจ้า + ยอดงานซักด่วนประจำเดือน + ปุ่มบันทึกจ่ายค่าคอมลง `/expenses` อัตโนมัติ + เตือนหัก ณ ที่จ่าย 3% เมื่อยอด `>= ฿1,000` + ส่งออก Excel 2 ชีต
+- **คัดลอกรายจ่ายประจำจากเดือนก่อน (`components/copy-prev-expenses-modal.tsx`, `app/actions/expenses.ts`):** ปุ่ม **"คัดลอกเดือนก่อน"** บน `/expenses` ดึงค่าเช่า (พร้อม WHT/คู่ค้า), น้ำ-ไฟ-เน็ต, ประกันสังคม, บรอดแคสไลน์ และค่าเช่าห้องพักจากเดือนก่อน มาให้ปรับยอดแล้วบันทึกทีเดียว พร้อมกันซ้ำ
+- **สรุปรายรับ-รายจ่ายประจำเดือนแบบแผ่นเดียว (`/expenses/monthly-sheet`, `lib/monthly-pnl.ts`):** รวมตารางรายวัน S/M/L/XL + โอน/สด + ดำเนินการ + รายรับค่าเช่าห้อง + ค่าแรง + Drop-off + ซักด่วน + ภาษี WHT + Waterfall แยกชัดระหว่าง **กำไรจากการดำเนินงาน** กับ **ส่วนแบ่ง/คืนทุนหุ้นส่วน** พร้อมพิมพ์ A4 และส่งออก Excel 2 ชีต
+
+## สถานะก่อนหน้า 2026-12-25 — สมุดเงินทุน / โอนเข้า-ออกบัญชีบริษัท (`/inventory/ledger`, Migration `0067`) เชื่อมยอดกับ `/admin/finance-plan`
 
 - **Migration `0067_capital_movements.sql`:** สร้างตาราง `public.inv_capital_movements` (ปิด direct client DML, RLS select เฉพาะ `admin` ที่มีสิทธิ์สาขาและ `super_admin`) เก็บรายการโอนเข้า-ออกบัญชีบริษัท (`capital_in`, `reimburse_partner`, `intercompany_pay`, `operating_pay`, `other_in`, `other_out`), `counterparty`, `for_partner` (สำหรับหักลดยอดสำรองจ่ายของหุ้นส่วนเมื่อจ่ายให้บริษัทเกี่ยวข้องกันเช่น `บจก. ดีดีเซอร์วิส2015`), และ `slip_url` (ไม่บังคับ, เก็บใน private bucket `shop-private/{tenantId}/slips/capital/...`)
 - **หน้าใหม่ `/inventory/ledger` (`app/(app)/inventory/ledger/`, `app/actions/capital.ts`, `lib/capital-ledger.ts`, `components/inventory-shell.tsx`):**

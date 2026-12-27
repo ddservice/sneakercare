@@ -23,6 +23,8 @@ export type ShopService = {
   badgeText?: string | null;
   colorKey?: ServiceColorKey | null;
   sortOrder?: number;
+  isExpress?: boolean;
+  staffCommissionAmount?: number;
 };
 
 const SERVICE_THUMB_BUCKET = "shop-assets";
@@ -90,7 +92,7 @@ export async function fetchShopServices(): Promise<ShopService[]> {
 
   let query = supabase
     .from("services")
-    .select("id, name, category, code, base_price, is_active, image_url, badge_text, color_key, sort_order")
+    .select("id, name, category, code, base_price, is_active, image_url, badge_text, color_key, sort_order, is_express, staff_commission_amount")
     .order("sort_order", { ascending: true })
     .order("category")
     .order("name");
@@ -111,6 +113,8 @@ export async function fetchShopServices(): Promise<ShopService[]> {
     badgeText: s.badge_text ?? null,
     colorKey: isServiceColorKey(s.color_key) ? s.color_key : null,
     sortOrder: typeof s.sort_order === "number" ? s.sort_order : 100,
+    isExpress: Boolean(s.is_express),
+    staffCommissionAmount: Number(s.staff_commission_amount || 0),
   }));
 
   return sortServicesForPos(mapped);
@@ -189,6 +193,8 @@ export async function createShopService(input: {
   badgeText?: string | null;
   colorKey?: ServiceColorKey | null;
   sortOrder?: number;
+  isExpress?: boolean;
+  staffCommissionAmount?: number;
 }) {
   const profile = await requireProfile();
   requireModuleWrite(profile, "pos");
@@ -208,6 +214,10 @@ export async function createShopService(input: {
   const badgeText = cleanOptionalBadge(input.badgeText);
   const colorKey = cleanOptionalColor(input.colorKey);
   const sortOrder = cleanSortOrder(input.sortOrder);
+  const isExpress = Boolean(input.isExpress);
+  const staffCommissionAmount = isExpress
+    ? Math.round(Math.max(0, Number(input.staffCommissionAmount) || 0) * 100) / 100
+    : 0;
 
   const supabase = createAdminClient();
   const { data, error } = await supabase
@@ -223,6 +233,8 @@ export async function createShopService(input: {
       badge_text: badgeText,
       color_key: colorKey,
       sort_order: sortOrder,
+      is_express: isExpress,
+      staff_commission_amount: staffCommissionAmount,
     })
     .select("id")
     .single();
@@ -255,6 +267,8 @@ export async function updateShopService(input: {
   badgeText?: string | null;
   colorKey?: ServiceColorKey | null;
   sortOrder?: number;
+  isExpress?: boolean;
+  staffCommissionAmount?: number;
 }) {
   const profile = await requireProfile();
   requireModuleWrite(profile, "pos");
@@ -277,6 +291,8 @@ export async function updateShopService(input: {
     badge_text?: string | null;
     color_key?: string | null;
     sort_order?: number;
+    is_express?: boolean;
+    staff_commission_amount?: number;
   } = {
     name,
     category: (input.category.trim() || "package").slice(0, 40),
@@ -288,6 +304,15 @@ export async function updateShopService(input: {
   if (input.badgeText !== undefined) updatePayload.badge_text = cleanOptionalBadge(input.badgeText);
   if (input.colorKey !== undefined) updatePayload.color_key = cleanOptionalColor(input.colorKey);
   if (input.sortOrder !== undefined) updatePayload.sort_order = cleanSortOrder(input.sortOrder);
+  if (input.isExpress !== undefined) {
+    updatePayload.is_express = Boolean(input.isExpress);
+    updatePayload.staff_commission_amount = input.isExpress
+      ? Math.round(Math.max(0, Number(input.staffCommissionAmount) || 0) * 100) / 100
+      : 0;
+  } else if (input.staffCommissionAmount !== undefined) {
+    updatePayload.staff_commission_amount =
+      Math.round(Math.max(0, Number(input.staffCommissionAmount) || 0) * 100) / 100;
+  }
 
   const supabase = createAdminClient();
   const { error, data } = await supabase

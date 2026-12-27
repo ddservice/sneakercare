@@ -1353,16 +1353,40 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"service_orders": {
+                },"sc_dropoff_partners": {
                   Row: {
-                    "after_photos": Json,"before_photos": Json,"branch_id": string | null,"cash_amount": number,"completed_at": string | null,"created_at": string,"created_by": string | null,"customer_id": string | null,"customer_name": string,"customer_phone": string,"delivered_at": string | null,"discount_amount": number,"due_date": string | null,"id": string,"net_amount": number,"note": string | null,"order_no": string,"paid_at": string | null,"payment_method": string,"payment_status": string,"public_token": string,"receipt_no": string | null,"received_at": string,"shoe_brand": string | null,"shoe_color": string | null,"shoe_model": string | null,"shoe_size": string | null,"status": string,"tenant_id": string,"total_amount": number,"transfer_amount": number,"updated_at": string
+                    "branch_id": string | null,"commission_rate": number,"commission_type": string,"contact_name": string,"created_at": string,"id": string,"is_active": boolean,"name": string,"note": string,"phone": string,"tenant_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "after_photos"?: Json,"before_photos"?: Json,"branch_id"?: string | null,"cash_amount"?: number,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"customer_name": string,"customer_phone": string,"delivered_at"?: string | null,"discount_amount"?: number,"due_date"?: string | null,"id"?: string,"net_amount"?: number,"note"?: string | null,"order_no": string,"paid_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"public_token"?: string,"receipt_no"?: string | null,"received_at"?: string,"shoe_brand"?: string | null,"shoe_color"?: string | null,"shoe_model"?: string | null,"shoe_size"?: string | null,"status"?: string,"tenant_id"?: string,"total_amount"?: number,"transfer_amount"?: number,"updated_at"?: string
+                    "branch_id"?: string | null,"commission_rate"?: number,"commission_type"?: string,"contact_name"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name": string,"note"?: string,"phone"?: string,"tenant_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "after_photos"?: Json,"before_photos"?: Json,"branch_id"?: string | null,"cash_amount"?: number,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"customer_name"?: string,"customer_phone"?: string,"delivered_at"?: string | null,"discount_amount"?: number,"due_date"?: string | null,"id"?: string,"net_amount"?: number,"note"?: string | null,"order_no"?: string,"paid_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"public_token"?: string,"receipt_no"?: string | null,"received_at"?: string,"shoe_brand"?: string | null,"shoe_color"?: string | null,"shoe_model"?: string | null,"shoe_size"?: string | null,"status"?: string,"tenant_id"?: string,"total_amount"?: number,"transfer_amount"?: number,"updated_at"?: string
+                    "branch_id"?: string | null,"commission_rate"?: number,"commission_type"?: string,"contact_name"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"note"?: string,"phone"?: string,"tenant_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: []
+                },"sc_dropoff_payouts": {
+                  Row: {
+                    "branch_id": string | null,"commission_amount": number,"created_at": string,"created_by": string,"gross_sales": number,"id": string,"note": string,"opex_id": number | null,"order_count": number,"paid_date": string,"partner_id": string,"pay_method": string,"period_ym": string,"slip_url": string | null,"tenant_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id"?: string | null,"commission_amount": number,"created_at"?: string,"created_by": string,"gross_sales"?: number,"id"?: string,"note"?: string,"opex_id"?: number | null,"order_count"?: number,"paid_date": string,"partner_id": string,"pay_method"?: string,"period_ym": string,"slip_url"?: string | null,"tenant_id": string
+                  }
+                  Update: {
+                    "branch_id"?: string | null,"commission_amount"?: number,"created_at"?: string,"created_by"?: string,"gross_sales"?: number,"id"?: string,"note"?: string,"opex_id"?: number | null,"order_count"?: number,"paid_date"?: string,"partner_id": string,"pay_method"?: string,"period_ym": string,"slip_url"?: string | null,"tenant_id": string
+                  }
+                  Relationships: []
+                },"service_orders": {
+                  Row: {
+                    "after_photos": Json,"before_photos": Json,"branch_id": string | null,"cash_amount": number,"completed_at": string | null,"created_at": string,"created_by": string | null,"customer_id": string | null,"customer_name": string,"customer_phone": string,"delivered_at": string | null,"discount_amount": number,"dropoff_commission_amount": number,"dropoff_commission_rate": number | null,"dropoff_partner_id": string | null,"dropoff_partner_name": string | null,"due_date": string | null,"id": string,"net_amount": number,"note": string | null,"order_no": string,"paid_at": string | null,"payment_method": string,"payment_status": string,"public_token": string,"receipt_no": string | null,"received_at": string,"shoe_brand": string | null,"shoe_color": string | null,"shoe_model": string | null,"shoe_size": string | null,"status": string,"tenant_id": string,"total_amount": number,"transfer_amount": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "after_photos"?: Json,"before_photos"?: Json,"branch_id"?: string | null,"cash_amount"?: number,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"customer_name": string,"customer_phone": string,"delivered_at"?: string | null,"discount_amount"?: number,"dropoff_commission_amount"?: number,"dropoff_commission_rate"?: number | null,"dropoff_partner_id"?: string | null,"dropoff_partner_name"?: string | null,"due_date"?: string | null,"id"?: string,"net_amount"?: number,"note"?: string | null,"order_no": string,"paid_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"public_token"?: string,"receipt_no"?: string | null,"received_at"?: string,"shoe_brand"?: string | null,"shoe_color"?: string | null,"shoe_model"?: string | null,"shoe_size"?: string | null,"status"?: string,"tenant_id"?: string,"total_amount"?: number,"transfer_amount"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "after_photos"?: Json,"before_photos"?: Json,"branch_id"?: string | null,"cash_amount"?: number,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"customer_name"?: string,"customer_phone"?: string,"delivered_at"?: string | null,"discount_amount"?: number,"dropoff_commission_amount"?: number,"dropoff_commission_rate"?: number | null,"dropoff_partner_id"?: string | null,"dropoff_partner_name"?: string | null,"due_date"?: string | null,"id"?: string,"net_amount"?: number,"note"?: string | null,"order_no"?: string,"paid_at"?: string | null,"payment_method"?: string,"payment_status"?: string,"public_token"?: string,"receipt_no"?: string | null,"received_at"?: string,"shoe_brand"?: string | null,"shoe_color"?: string | null,"shoe_model"?: string | null,"shoe_size"?: string | null,"status"?: string,"tenant_id"?: string,"total_amount"?: number,"transfer_amount"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1381,14 +1405,14 @@ isOneToOne: false
                   ]
                 },"services": {
                   Row: {
-                    "badge_text": string | null,"base_price": number,"category": string,"code": string,"color_key": string | null,"created_at": string,"estimated_days": number,"id": string,"image_url": string | null,"is_active": boolean,"name": string,"sort_order": number,"tenant_id": string
+                    "badge_text": string | null,"base_price": number,"category": string,"code": string,"color_key": string | null,"created_at": string,"estimated_days": number,"id": string,"image_url": string | null,"is_active": boolean,"is_express": boolean,"name": string,"sort_order": number,"staff_commission_amount": number,"tenant_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "badge_text"?: string | null,"base_price"?: number,"category": string,"code": string,"color_key"?: string | null,"created_at"?: string,"estimated_days"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"name": string,"sort_order"?: number,"tenant_id"?: string
+                    "badge_text"?: string | null,"base_price"?: number,"category": string,"code": string,"color_key"?: string | null,"created_at"?: string,"estimated_days"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"is_express"?: boolean,"name": string,"sort_order"?: number,"staff_commission_amount"?: number,"tenant_id"?: string
                   }
                   Update: {
-                    "badge_text"?: string | null,"base_price"?: number,"category"?: string,"code"?: string,"color_key"?: string | null,"created_at"?: string,"estimated_days"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"name"?: string,"sort_order"?: number,"tenant_id"?: string
+                    "badge_text"?: string | null,"base_price"?: number,"category"?: string,"code"?: string,"color_key"?: string | null,"created_at"?: string,"estimated_days"?: number,"id"?: string,"image_url"?: string | null,"is_active"?: boolean,"is_express"?: boolean,"name"?: string,"sort_order"?: number,"staff_commission_amount"?: number,"tenant_id"?: string
                   }
                   Relationships: [
                     {

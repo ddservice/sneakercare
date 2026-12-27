@@ -6,6 +6,7 @@ import { canWrite } from "@/lib/permissions";
 import { tenantFilter } from "@/lib/tenant";
 import { fetchShopServices } from "@/app/actions/services";
 import { fetchShopProfile } from "@/app/actions/shop-settings";
+import { fetchDropoffPartners } from "@/app/actions/partners";
 import { PosClient, type CustomerQuickOption } from "./pos-client";
 
 export const dynamic = "force-dynamic";
@@ -36,12 +37,13 @@ export default async function PosPage() {
     customersQuery = customersQuery.eq("tenant_id", tenantId);
   }
 
-  const [{ count: activeQueueCount }, { data: rawCustomers }, catalog, shopProfile] =
+  const [{ count: activeQueueCount }, { data: rawCustomers }, catalog, shopProfile, dropoffPartners] =
     await Promise.all([
       activeQueueQuery,
       customersQuery,
       fetchShopServices(),
       fetchShopProfile(),
+      fetchDropoffPartners(false),
     ]);
 
   const customers: CustomerQuickOption[] = (rawCustomers ?? [])
@@ -59,6 +61,7 @@ export default async function PosPage() {
       services={catalog}
       customers={customers}
       shopProfile={shopProfile}
+      dropoffPartners={dropoffPartners}
       activeQueueCount={activeQueueCount ?? 0}
       canManageServices={canWrite(profile.role, "pos", profile.module_permissions)}
       allowLegacyCatalog={isFirstTenant}

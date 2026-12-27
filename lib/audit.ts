@@ -33,7 +33,9 @@ export type AuditEntity =
   | "settings"
   | "service_order"
   | "cash_shift"
-  | "capital_movement";
+  | "capital_movement"
+  | "dropoff_partner"
+  | "dropoff_payout";
 
 export interface AuditLogEntry {
   action: AuditAction;

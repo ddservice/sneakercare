@@ -12,6 +12,7 @@ import { errorMessage } from "@/lib/errors";
 import { mayLiveAutoIssue, planLiveStockIssue } from "@/lib/service-usage";
 import { readServiceUsageConfig } from "@/lib/service-usage-store";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { calculateOrderDropoffCommission, type DropoffCommissionType } from "@/lib/dropoff-partners";
 
 export type PosActionState = {
   error?: string;
@@ -71,6 +72,8 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
     });
     const rawDueDate = field("due_date");
     const dueDate = rawDueDate && YMD_RE.test(rawDueDate) ? rawDueDate : null;
+    const rawDropoffPartnerId = field("dropoff_partner_id");
+    const dropoffPartnerId = /^[0-9a-f-]{36}$/i.test(rawDropoffPartnerId) ? rawDropoffPartnerId : null;
 
     const parsed = posCommandSchema.safeParse({
       branch_id: branchId, date: field("received_date"), customer_name: field("customer_name"), customer_phone: field("customer_phone"),
@@ -87,10 +90,45 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
     let publicToken: string | undefined;
     try {
       const admin = createAdminClient();
+      const extraPatch: {
+        due_date?: string;
+        dropoff_partner_id?: string;
+        dropoff_partner_name?: string;
+        dropoff_commission_rate?: number;
+        dropoff_commission_amount?: number;
+      } = {};
       if (dueDate) {
+        extraPatch.due_date = dueDate;
+      }
+      if (dropoffPartnerId) {
+        const { data: partnerRow } = await admin
+          .from("sc_dropoff_partners")
+          .select("id, name, commission_type, commission_rate")
+          .eq("id", dropoffPartnerId)
+          .eq("tenant_id", tenantId)
+          .eq("is_active", true)
+          .maybeSingle();
+        if (partnerRow) {
+          const cType = (
+            partnerRow.commission_type === "fixed_monthly" ||
+            partnerRow.commission_type === "fixed_per_order"
+              ? partnerRow.commission_type
+              : "percent"
+          ) as DropoffCommissionType;
+          const cRate = Number(partnerRow.commission_rate || 0);
+          extraPatch.dropoff_partner_id = partnerRow.id;
+          extraPatch.dropoff_partner_name = partnerRow.name;
+          extraPatch.dropoff_commission_rate = cRate;
+          extraPatch.dropoff_commission_amount = calculateOrderDropoffCommission(
+            { commission_type: cType, commission_rate: cRate },
+            parsed.data.net
+          );
+        }
+      }
+      if (Object.keys(extraPatch).length > 0) {
         await admin
           .from("service_orders")
-          .update({ due_date: dueDate })
+          .update(extraPatch)
           .eq("id", String(result.id))
           .eq("tenant_id", tenantId);
       }
@@ -105,11 +143,13 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
       // Non-fatal; order creation already succeeded
     }
 
-    await logAudit({ action: "CREATE", entity: "service_order", entity_id: String(result.id), actor_id: profile.id, actor_name: profile.display_name, tenant_id: tenantId, detail: { order_no: result.order_no, receipt_no: result.receipt_no ?? null, due_date: dueDate, posted_to_books: result.posted_to_books, replay: result.replay } });
+    await logAudit({ action: "CREATE", entity: "service_order", entity_id: String(result.id), actor_id: profile.id, actor_name: profile.display_name, tenant_id: tenantId, detail: { order_no: result.order_no, receipt_no: result.receipt_no ?? null, due_date: dueDate, dropoff_partner_id: dropoffPartnerId, posted_to_books: result.posted_to_books, replay: result.replay } });
     revalidatePath("/pos");
     revalidatePath("/pos/queue");
+    revalidatePath("/pos/partners");
     revalidatePath("/pos/customers");
     revalidatePath("/pos/shift-close");
+    revalidatePath("/expenses/monthly-sheet");
     revalidatePath("/dashboard");
     return {
       success: true,

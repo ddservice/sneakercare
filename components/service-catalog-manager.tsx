@@ -103,6 +103,8 @@ export function ServiceCatalogManager({
   const [colorKey, setColorKey] = useState<ServiceColorKey | null>(null);
   const [sortOrder, setSortOrder] = useState("100");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [isExpress, setIsExpress] = useState(false);
+  const [staffCommissionAmount, setStaffCommissionAmount] = useState("50");
   const [uploadingImage, setUploadingImage] = useState(false);
 
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -127,6 +129,8 @@ export function ServiceCatalogManager({
     setColorKey(null);
     setSortOrder("100");
     setImageUrl(null);
+    setIsExpress(false);
+    setStaffCommissionAmount("50");
   }
 
   function startEdit(service: ShopService) {
@@ -140,6 +144,8 @@ export function ServiceCatalogManager({
     setColorKey(service.colorKey ?? null);
     setSortOrder(String(service.sortOrder ?? 100));
     setImageUrl(service.imageUrl ?? null);
+    setIsExpress(Boolean(service.isExpress));
+    setStaffCommissionAmount(String(service.staffCommissionAmount || 50));
   }
 
   async function handleImagePicked(fileList: FileList | null) {
@@ -175,6 +181,7 @@ export function ServiceCatalogManager({
 
     const numericPrice = Math.max(0, Number(price) || 0);
     const numericSort = Number.isFinite(Number(sortOrder)) ? Number(sortOrder) : 100;
+    const numericStaffComm = isExpress ? Math.max(0, Number(staffCommissionAmount) || 0) : 0;
 
     startTransition(async () => {
       if (editingId) {
@@ -188,6 +195,8 @@ export function ServiceCatalogManager({
           badgeText: badgeText.trim() || null,
           colorKey,
           sortOrder: numericSort,
+          isExpress,
+          staffCommissionAmount: numericStaffComm,
         });
         if (!res.success) {
           toast.error(res.error);
@@ -205,6 +214,8 @@ export function ServiceCatalogManager({
           badgeText: badgeText.trim() || null,
           colorKey,
           sortOrder: numericSort,
+          isExpress,
+          staffCommissionAmount: numericStaffComm,
         });
         if (!res.success) {
           toast.error(res.error);
@@ -410,6 +421,35 @@ export function ServiceCatalogManager({
                       className="h-9 bg-background text-sm tabular-nums"
                     />
                   </div>
+                </div>
+
+                {/* Express Wash / Staff Commission Toggle */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/80 bg-muted/30 px-3 py-2">
+                  <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={isExpress}
+                      onChange={(e) => setIsExpress(e.target.checked)}
+                      className="h-4 w-4 rounded border-border accent-[#14532D]"
+                    />
+                    <span>นับเป็นงานซักด่วน (รวมยอดค่าคอมซักด่วนรายเดือนอัตโนมัติ)</span>
+                  </label>
+                  {isExpress && (
+                    <div className="flex items-center gap-1.5">
+                      <Label htmlFor="svc-express-comm" className="text-xs text-muted-foreground">
+                        ค่าคอม/ชิ้น (฿)
+                      </Label>
+                      <Input
+                        id="svc-express-comm"
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        value={staffCommissionAmount}
+                        onChange={(e) => setStaffCommissionAmount(e.target.value)}
+                        className="h-8 w-24 bg-background text-xs tabular-nums"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Row 2: Badge Text + Sort Order + Image Upload */}

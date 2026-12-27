@@ -12,7 +12,8 @@ import { fetchStaffMonthlyStatSummary } from "@/app/actions/roster";
 import { recordRentalWht } from "@/app/actions/wht";
 import { settleWht } from "@/lib/wht";
 import { financeRpc } from "@/lib/finance-rpc";
-import { validationMessage } from "@/lib/finance-validation";
+import { expenseCommandSchema, validationMessage } from "@/lib/finance-validation";
+import { categoryKeyFor } from "@/lib/expense-categories";
 import { parseExpenseForm } from "@/lib/expense-command";
 import { assertPeriodOpen } from "@/lib/period-close-store";
 import { storeSlipFile } from "@/lib/slip-upload";
@@ -1414,5 +1415,322 @@ export async function saveRentalIncome(input: {
   revalidatePath("/", "layout");
   revalidatePath("/tax-filing");
   return { success: true, warning };
+}
+
+export type RecurringExpensePreviewItem = {
+  sourceId: number;
+  title: string;
+  category: string;
+  amount: number;
+  payMethod: string;
+  whtRate: number;
+  whtCondition: "1" | "2";
+  payeeId: string | null;
+  payeeName: string | null;
+  isLikelyRecurring: boolean;
+  alreadyExists: boolean;
+};
+
+export type RecurringRentalPreviewItem = {
+  sourceId: number;
+  roomName: string;
+  tenantName: string;
+  tenantTaxId: string;
+  rentAmount: number;
+  whtRate: number;
+  alreadyExists: boolean;
+};
+
+export type CopyPrevMonthPreview = {
+  targetMonthMY: string;
+  prevMonthMY: string;
+  expenses: RecurringExpensePreviewItem[];
+  rentals: RecurringRentalPreviewItem[];
+};
+
+const RECURRING_EXPENSE_RE =
+  /ค่าเช่า|ค่าน้ำ|ค่าไฟ|อินเตอร์?เน็ต|ประกันสังคม|บรอดแคส|กรองน้ำ|ค่าทำบัญชี|บัญชี|หุ้นส่วน|เซิฟเวอร์|server|ตำแหน่งพิเศษ/i;
+
+function computePrevMonthMY(monthMY: string): string | null {
+  const m = /^(\d{2})\/(\d{4})$/.exec(monthMY.trim());
+  if (!m) return null;
+  const month = Number(m[1]);
+  const year = Number(m[2]);
+  if (month < 1 || month > 12 || year < 2000 || year > 2100) return null;
+  const prev = new Date(year, month - 2, 1);
+  return `${String(prev.getMonth() + 1).padStart(2, "0")}/${prev.getFullYear()}`;
+}
+
+export async function previewCopyPreviousMonthExpenses(
+  targetMonthMY: string
+): Promise<{ success: true; data: CopyPrevMonthPreview } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleView(profile, "expenses");
+
+  const prevMonthMY = computePrevMonthMY(targetMonthMY);
+  if (!prevMonthMY) {
+    return { success: false, error: "กรุณาเลือกงวดบัญชีรายเดือนก่อน (ไม่สามารถใช้กับโหมดสะสมทุกงวด)" };
+  }
+
+  let tenantId: string;
+  try {
+    tenantId = await requireTenantId(profile);
+  } catch {
+    return { success: false, error: "กรุณาเลือกสาขาของกิจการก่อน" };
+  }
+
+  const supabase = createAdminClient();
+  const [prevOpexRes, targetOpexRes, prevRentalsRes, targetRentalsRes, whtRes] = await Promise.all([
+    supabase
+      .from("sc_opex")
+      .select("id, category, name, amount, pay_method, key")
+      .eq("tenant_id", tenantId)
+      .eq("month", prevMonthMY)
+      .order("id", { ascending: true }),
+    supabase
+      .from("sc_opex")
+      .select("name, category")
+      .eq("tenant_id", tenantId)
+      .eq("month", targetMonthMY),
+    supabase
+      .from("sc_rental_records")
+      .select("id, room_name, tenant_name, tenant_tax_id, rent_amount, wht_rate")
+      .eq("tenant_id", tenantId)
+      .eq("month", prevMonthMY)
+      .order("room_index", { ascending: true }),
+    supabase
+      .from("sc_rental_records")
+      .select("tenant_name, room_name")
+      .eq("tenant_id", tenantId)
+      .eq("month", targetMonthMY),
+    supabase
+      .from("sc_wht_certificates")
+      .select("legacy_opex_id, payee_id, wht_rate, condition_code, sc_wht_payees(name)")
+      .eq("tenant_id", tenantId)
+      .not("legacy_opex_id", "is", null),
+  ]);
+
+  const targetOpexNames = new Set(
+    (targetOpexRes.data ?? []).map((r) => String(r.name ?? "").trim().toLowerCase())
+  );
+  const targetRentalKeys = new Set(
+    (targetRentalsRes.data ?? []).map(
+      (r) => `${String(r.room_name ?? "").trim().toLowerCase()}|${String(r.tenant_name ?? "").trim().toLowerCase()}`
+    )
+  );
+  const whtByOpexId = new Map<
+    number,
+    { payeeId: string | null; payeeName: string | null; whtRate: number; whtCondition: "1" | "2" }
+  >();
+  for (const w of whtRes.data ?? []) {
+    if (!w.legacy_opex_id) continue;
+    const payeeRel = Array.isArray(w.sc_wht_payees) ? w.sc_wht_payees[0] : w.sc_wht_payees;
+    whtByOpexId.set(Number(w.legacy_opex_id), {
+      payeeId: w.payee_id ?? null,
+      payeeName: payeeRel?.name ?? null,
+      whtRate: Number(w.wht_rate || 0),
+      whtCondition: w.condition_code === "2" ? "2" : "1",
+    });
+  }
+
+  const skipCats = new Set(["payslip_detail", "rental_income", "payroll", "salary", "misc_expense"]);
+  const expenses: RecurringExpensePreviewItem[] = (prevOpexRes.data ?? [])
+    .filter((r) => {
+      const cat = String(r.category ?? "").trim().toLowerCase();
+      const key = String(r.key ?? "").trim().toLowerCase();
+      if (skipCats.has(cat)) return false;
+      if (key.startsWith("empd_") || key.startsWith("room_income_")) return false;
+      if (Number(r.amount || 0) <= 0) return false;
+      return true;
+    })
+    .map((r) => {
+      const title = String(r.name ?? "").trim();
+      const cat = String(r.category ?? "").trim();
+      const wht = whtByOpexId.get(Number(r.id));
+      const alreadyExists = targetOpexNames.has(title.toLowerCase());
+      const isLikelyRecurring =
+        Boolean(wht) ||
+        RECURRING_EXPENSE_RE.test(title) ||
+        RECURRING_EXPENSE_RE.test(cat);
+      return {
+        sourceId: Number(r.id),
+        title,
+        category: cat || "ค่าดำเนินการ",
+        amount: Number(r.amount || 0),
+        payMethod: String(r.pay_method ?? "โอน").trim() || "โอน",
+        whtRate: wht?.whtRate ?? 0,
+        whtCondition: wht?.whtCondition ?? "1",
+        payeeId: wht?.payeeId ?? null,
+        payeeName: wht?.payeeName ?? null,
+        isLikelyRecurring,
+        alreadyExists,
+      };
+    });
+
+  const rentals: RecurringRentalPreviewItem[] = (prevRentalsRes.data ?? [])
+    .filter((r) => Number(r.rent_amount || 0) > 0 && String(r.tenant_name ?? "").trim().length > 0)
+    .map((r) => {
+      const roomName = String(r.room_name ?? "").trim();
+      const tenantName = String(r.tenant_name ?? "").trim();
+      const key = `${roomName.toLowerCase()}|${tenantName.toLowerCase()}`;
+      return {
+        sourceId: Number(r.id),
+        roomName,
+        tenantName,
+        tenantTaxId: String(r.tenant_tax_id ?? ""),
+        rentAmount: Number(r.rent_amount || 0),
+        whtRate: Number(r.wht_rate || 0),
+        alreadyExists: targetRentalKeys.has(key),
+      };
+    });
+
+  return {
+    success: true,
+    data: { targetMonthMY, prevMonthMY, expenses, rentals },
+  };
+}
+
+export async function applyCopyPreviousMonthExpenses(payload: {
+  targetMonthMY: string;
+  paymentDate: string;
+  expenses: Array<{
+    title: string;
+    category: string;
+    amount: number;
+    payMethod: string;
+    whtRate: number;
+    whtCondition: "1" | "2";
+    payeeId: string | null;
+  }>;
+  rentals: Array<{
+    roomName: string;
+    tenantName: string;
+    tenantTaxId: string;
+    rentAmount: number;
+    whtRate: number;
+  }>;
+}): Promise<
+  | { success: true; createdExpenses: number; createdRentals: number }
+  | { success: false; error: string }
+> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "expenses");
+
+  if (!/^\d{2}\/\d{4}$/.test(payload.targetMonthMY)) {
+    return { success: false, error: "งวดบัญชีปลายทางไม่ถูกต้อง" };
+  }
+  const paymentDate = /^\d{4}-\d{2}-\d{2}$/.test(payload.paymentDate)
+    ? payload.paymentDate
+    : new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Bangkok",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+
+  let tenantId: string;
+  try {
+    tenantId = await requireTenantId(profile);
+  } catch {
+    return { success: false, error: "กรุณาเลือกสาขาของกิจการก่อน" };
+  }
+
+  const closedErr = await assertPeriodOpen(tenantId, payload.targetMonthMY);
+  if (closedErr) return { success: false, error: closedErr };
+
+  const supabase = createAdminClient();
+  const payeeIds = Array.from(
+    new Set(payload.expenses.map((e) => e.payeeId).filter((id): id is string => Boolean(id)))
+  );
+  const payeeById = new Map<
+    string,
+    { id: string; kind: "person" | "juristic"; name: string; tax_id: string; address: string }
+  >();
+  if (payeeIds.length > 0) {
+    const { data: payeeRows } = await supabase
+      .from("sc_wht_payees")
+      .select("id, kind, name, tax_id, address")
+      .eq("tenant_id", tenantId)
+      .in("id", payeeIds);
+    for (const p of payeeRows ?? []) {
+      payeeById.set(p.id, {
+        id: p.id,
+        kind: p.kind === "juristic" ? "juristic" : "person",
+        name: p.name,
+        tax_id: p.tax_id,
+        address: p.address ?? "",
+      });
+    }
+  }
+
+  let createdExpenses = 0;
+  for (const item of payload.expenses) {
+    const title = item.title.trim();
+    const amount = Math.round(Math.max(0, Number(item.amount) || 0) * 100) / 100;
+    if (!title || amount <= 0) continue;
+    const payee = item.payeeId ? payeeById.get(item.payeeId) : undefined;
+    const withhold = Boolean(payee && Number(item.whtRate) > 0);
+    const parsedExp = expenseCommandSchema.safeParse({
+      date: paymentDate,
+      title,
+      category_key: categoryKeyFor(item.category),
+      amount,
+      pay_method: item.payMethod.trim() || "โอน",
+      withhold,
+      vat_rate: 0,
+      wht_rate: withhold ? Number(item.whtRate) || 0 : 0,
+      ...(withhold && item.whtCondition === "2" ? { wht_condition: "2" as const } : {}),
+      payee_id: withhold && payee ? payee.id : "",
+      payee_kind: payee?.kind ?? "person",
+      payee_name: withhold && payee ? payee.name : "",
+      payee_tax_id: withhold && payee ? payee.tax_id : "",
+      payee_address: withhold && payee ? payee.address : "",
+    });
+    if (!parsedExp.success) {
+      return { success: false, error: `${title}: ${validationMessage(parsedExp.error)}` };
+    }
+    await financeRpc("rrs_create_expense", {
+      p_actor: profile.id,
+      p_tenant: tenantId,
+      p_request: crypto.randomUUID(),
+      p_data: parsedExp.data,
+    });
+    createdExpenses += 1;
+  }
+
+  let createdRentals = 0;
+  for (const r of payload.rentals) {
+    const rentAmount = Math.round(Math.max(0, Number(r.rentAmount) || 0) * 100) / 100;
+    if (!r.tenantName.trim() || rentAmount <= 0) continue;
+    const saved = await saveRentalIncome({
+      month: payload.targetMonthMY,
+      roomName: r.roomName,
+      tenantName: r.tenantName,
+      tenantTaxId: r.tenantTaxId,
+      amount: rentAmount,
+      whtRate: r.whtRate,
+    });
+    if (saved.success) createdRentals += 1;
+  }
+
+  await logAudit({
+    action: "CREATE",
+    entity: "expense",
+    entity_id: `copy-${payload.targetMonthMY}`,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    tenant_id: tenantId,
+    detail: {
+      kind: "copy_previous_month",
+      targetMonthMY: payload.targetMonthMY,
+      createdExpenses,
+      createdRentals,
+    },
+  });
+
+  revalidatePath("/expenses");
+  revalidatePath("/expenses/monthly-sheet");
+  revalidatePath("/tax-filing");
+  return { success: true, createdExpenses, createdRentals };
 }
 
