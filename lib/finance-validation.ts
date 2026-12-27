@@ -10,9 +10,10 @@ export const saleCommandSchema=z.object({
 export const posCommandSchema=z.object({
  branch_id:z.string().uuid('เลือกสาขา'),date,customer_name:text(200).min(1,'ระบุชื่อลูกค้า'),customer_phone:text(40).min(1,'ระบุเบอร์ลูกค้า'),
  shoe_brand:text(100),shoe_model:text(150),shoe_color:text(100),shoe_size:text(30),notes:text(2000),
- gross:money,discount:money,net:money,payment_method:z.enum(['cash','transfer','credit','unpaid']),
+ gross:money,discount:money,net:money,payment_method:z.enum(['cash','transfer','credit','mixed','unpaid']),
+ cash_amount:money.optional(),transfer_amount:money.optional(),paid_amount:money.optional(),cashier_name:text(80).optional(),
  services:z.array(z.object({id:z.string().uuid().nullable(),name:text(200).min(1),price:money}).strict()).min(1).max(100),
-}).strict().refine(v=>Math.abs(v.gross-v.discount-v.net)<0.005,'ยอดสุทธิต้องเท่ากับราคาหักส่วนลด').refine(v=>Math.abs(v.services.reduce((sum,line)=>sum+line.price,0)-v.gross)<0.005,'ยอดบริการต้องตรงกับยอดก่อนลด');
+}).strict().refine(v=>Math.abs(v.gross-v.discount-v.net)<0.005,'ยอดสุทธิต้องเท่ากับราคาหักส่วนลด').refine(v=>Math.abs(v.services.reduce((sum,line)=>sum+line.price,0)-v.gross)<0.005,'ยอดบริการต้องตรงกับยอดก่อนลด').refine(v=>v.payment_method!=='mixed'||((v.cash_amount??0)>0&&(v.transfer_amount??0)>0&&((v.cash_amount??0)+(v.transfer_amount??0))<=v.net+0.005),'ยอดจ่ายผสม (สด+โอน) ต้องมากกว่า 0 ทั้งคู่และไม่เกินยอดสุทธิ');
 export const paymentCommandSchema=z.object({sale_id:z.number().int().positive(),received_date:date,amount:money.refine(n=>n>0,'ยอดรับต้องมากกว่า 0'),pay_method:z.enum(['เงินสด','โอน','อื่นๆ']),notes:text(1000)}).strict();
 export const documentPayloadSchema=z.object({
  requestId:text(120).min(1,'ไม่พบคีย์รายการ กรุณาโหลดหน้าใหม่'),docType:z.enum(['QUOTATION','DO','INVOICE','BILLING_NOTE','TAX_INVOICE','RECEIPT','CREDIT_NOTE','DEBIT_NOTE']),

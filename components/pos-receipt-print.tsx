@@ -11,7 +11,7 @@ import { formatThaiFullDate } from "@/lib/order-urgency";
 import { thaiBahtText } from "@/lib/bahttext";
 import { settleInclusiveVat } from "@/lib/money";
 import type { ShopProfile } from "@/app/actions/shop-settings";
-import { Printer, Receipt, Tag, FileText, X } from "lucide-react";
+import { Globe, Printer, Receipt, Tag, FileText, X } from "lucide-react";
 
 export type PrintableOrderServiceLine = {
   name: string;
@@ -47,8 +47,29 @@ const PAYMENT_LABEL: Record<string, string> = {
   cash: "เงินสด (CA)",
   transfer: "โอนเงิน (TR)",
   credit: "บัตรเครดิต (CR)",
+  mixed: "สด+โอน (MX)",
   unpaid: "ชำระตอนรับสินค้า",
 };
+
+const PAYMENT_LABEL_EN: Record<string, string> = {
+  cash: "Cash (CA)",
+  transfer: "Bank Transfer (TR)",
+  credit: "Credit Card (CR)",
+  mixed: "Cash + Transfer (MX)",
+  unpaid: "Pay on Pickup",
+};
+
+function looksEnglishName(name: string): boolean {
+  const s = name.trim();
+  return s.length >= 2 && /^[A-Za-z0-9\s.,'()-]+$/.test(s) && /[A-Za-z]{2,}/.test(s);
+}
+
+function formatEnDate(iso: string | null | undefined): string {
+  if (!iso) return "-";
+  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 
 function fmtBaht(n: number) {
   return n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -66,6 +87,9 @@ export function PosReceiptPrintModal({
   onClose: () => void;
 }) {
   const [format, setFormat] = useState<PrintFormat>(initialFormat);
+  const [lang, setLang] = useState<"th" | "en">(() =>
+    looksEnglishName(order.customer_name) ? "en" : "th"
+  );
   const [copyType, setCopyType] = useState<"original" | "copy">("original");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerTaxId, setCustomerTaxId] = useState("");
@@ -100,9 +124,19 @@ export function PosReceiptPrintModal({
     .join(" · ");
   const isPaid = order.payment_method !== "unpaid";
   const isThermal = format === "slip58" || format === "tag58";
+  const isEn = lang === "en";
   const displayReceiptNo = order.receipt_no || order.order_no;
   const hasSeparateOrderRef = Boolean(order.receipt_no && order.receipt_no !== order.order_no);
-  const issueDateStr = formatThaiFullDate(order.paid_at || order.received_at);
+  const issueDateStr = isEn
+    ? formatEnDate(order.paid_at || order.received_at)
+    : formatThaiFullDate(order.paid_at || order.received_at);
+  const dueDateStr = order.due_date
+    ? isEn
+      ? formatEnDate(order.due_date)
+      : formatThaiFullDate(order.due_date)
+    : isEn
+      ? "TBD"
+      : "ยังไม่ระบุ";
   const vatBreakdown =
     shopProfile.vatRegistered && isPaid && order.net_amount > 0
       ? settleInclusiveVat(order.net_amount, "7")
@@ -153,6 +187,32 @@ export function PosReceiptPrintModal({
                   </button>
                 );
               })}
+
+              <div className="ml-1 inline-flex items-center rounded-lg border border-border bg-card p-0.5 text-[11px]">
+                <Globe className="mx-1.5 h-3.5 w-3.5 text-muted-foreground" />
+                <button
+                  type="button"
+                  onClick={() => setLang("th")}
+                  className={`h-7 rounded-md px-2 font-semibold ${
+                    lang === "th"
+                      ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  TH
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang("en")}
+                  className={`h-7 rounded-md px-2 font-semibold ${
+                    lang === "en"
+                      ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
 
               {format === "a4" && isPaid && (
                 <div className="ml-1 inline-flex rounded-lg border border-border bg-card p-0.5 text-[11px]">
@@ -246,40 +306,46 @@ export function PosReceiptPrintModal({
                     <div className="text-[9px]">TAX ID: {shopProfile.taxId}</div>
                   )}
                   <div className="mt-1 border-y border-dashed border-black py-1 text-[11px] font-bold">
-                    {isPaid ? "ใบเสร็จรับเงินอย่างย่อ" : "ใบรับงาน (ยังไม่ชำระเงิน)"}
+                    {isEn
+                      ? isPaid
+                        ? "RECEIPT (ABBREVIATED)"
+                        : "JOB TICKET (UNPAID)"
+                      : isPaid
+                        ? "ใบเสร็จรับเงินอย่างย่อ"
+                        : "ใบรับงาน (ยังไม่ชำระเงิน)"}
                   </div>
                 </div>
 
                 <div className="mt-2 space-y-0.5 text-[10px]">
                   <div className="flex justify-between">
-                    <span>{isPaid ? "เลขที่ใบเสร็จ:" : "เลขที่ใบงาน:"}</span>
+                    <span>{isEn ? (isPaid ? "Receipt No:" : "Job No:") : isPaid ? "เลขที่ใบเสร็จ:" : "เลขที่ใบงาน:"}</span>
                     <span className="font-mono font-bold">{displayReceiptNo}</span>
                   </div>
                   {hasSeparateOrderRef && (
                     <div className="flex justify-between">
-                      <span>อ้างอิงใบงาน:</span>
+                      <span>{isEn ? "Job Ref:" : "อ้างอิงใบงาน:"}</span>
                       <span className="font-mono">{order.order_no}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span>วันที่:</span>
+                    <span>{isEn ? "Date:" : "วันที่:"}</span>
                     <span>{issueDateStr}</span>
                   </div>
                   {order.due_date && (
                     <div className="flex justify-between font-bold">
-                      <span>กำหนดรับ:</span>
-                      <span>{formatThaiFullDate(order.due_date)}</span>
+                      <span>{isEn ? "Pickup Due:" : "กำหนดรับ:"}</span>
+                      <span>{dueDateStr}</span>
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <span>ลูกค้า:</span>
+                    <span>{isEn ? "Customer:" : "ลูกค้า:"}</span>
                     <span className="truncate pl-2 font-semibold">{order.customer_name}</span>
                   </div>
                 </div>
 
                 <div className="my-1.5 border-t border-dashed border-black pt-1.5 text-[10px]">
                   <div className="font-semibold">{itemDesc || "-"}</div>
-                  {order.shoe_size && <div>ไซซ์/ขนาด: {order.shoe_size}</div>}
+                  {order.shoe_size && <div>{isEn ? "Size:" : "ไซซ์/ขนาด:"} {order.shoe_size}</div>}
                 </div>
 
                 <div className="border-t border-dashed border-black pt-1.5 text-[10px]">
@@ -297,7 +363,7 @@ export function PosReceiptPrintModal({
                     ))
                   ) : (
                     <div className="flex justify-between py-0.5">
-                      <span>ค่าบริการดูแลรักษา</span>
+                      <span>{isEn ? "Shoe & Bag Care Service" : "ค่าบริการดูแลรักษา"}</span>
                       <span className="tabular-nums">{fmtBaht(order.gross_amount)}</span>
                     </div>
                   )}
@@ -307,11 +373,11 @@ export function PosReceiptPrintModal({
                   {order.discount_amount > 0 && (
                     <>
                       <div className="flex justify-between">
-                        <span>ยอดรวม</span>
+                        <span>{isEn ? "Subtotal" : "ยอดรวม"}</span>
                         <span className="tabular-nums">{fmtBaht(order.gross_amount)}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span>ส่วนลด</span>
+                        <span>{isEn ? "Discount" : "ส่วนลด"}</span>
                         <span className="tabular-nums">-{fmtBaht(order.discount_amount)}</span>
                       </div>
                     </>
@@ -319,7 +385,7 @@ export function PosReceiptPrintModal({
                   {vatBreakdown && (
                     <>
                       <div className="flex justify-between text-[9px]">
-                        <span>มูลค่าก่อน VAT</span>
+                        <span>{isEn ? "Before VAT" : "มูลค่าก่อน VAT"}</span>
                         <span className="tabular-nums">{fmtBaht(Number(vatBreakdown.subtotal))}</span>
                       </div>
                       <div className="flex justify-between text-[9px]">
@@ -329,32 +395,38 @@ export function PosReceiptPrintModal({
                     </>
                   )}
                   <div className="flex justify-between text-[13px] font-bold">
-                    <span>ยอดสุทธิ</span>
+                    <span>{isEn ? "TOTAL" : "ยอดสุทธิ"}</span>
                     <span className="tabular-nums">฿{fmtBaht(order.net_amount)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span>ช่องทาง:</span>
+                    <span>{isEn ? "Payment:" : "ช่องทาง:"}</span>
                     <span className="font-semibold">
-                      {PAYMENT_LABEL[order.payment_method] ?? order.payment_method}
+                      {(isEn ? PAYMENT_LABEL_EN : PAYMENT_LABEL)[order.payment_method] ?? order.payment_method}
                     </span>
                   </div>
                 </div>
 
                 {order.notes && (
                   <div className="mt-1.5 border-t border-dashed border-black pt-1 text-[10px]">
-                    <span className="font-semibold">หมายเหตุ:</span> {order.notes}
+                    <span className="font-semibold">{isEn ? "Note:" : "หมายเหตุ:"}</span> {order.notes}
                   </div>
                 )}
 
                 {qrUrl && (
                   <div className="mt-2 border-t border-dashed border-black pt-2 text-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={qrUrl} alt="QR ติดตามสถานะงาน" className="mx-auto h-24 w-24" />
-                    <div className="mt-1 text-[9px] font-semibold">สแกนติดตามสถานะงานและรูปก่อน-หลัง</div>
+                    <img src={qrUrl} alt="QR Status Tracking" className="mx-auto h-24 w-24" />
+                    <div className="mt-1 text-[9px] font-semibold">
+                      {isEn
+                        ? "Scan to track status & Before/After photos"
+                        : "สแกนติดตามสถานะงานและรูปก่อน-หลัง"}
+                    </div>
                   </div>
                 )}
 
-                <div className="mt-2 text-center text-[9px]">ขอบคุณที่ใช้บริการครับ</div>
+                <div className="mt-2 text-center text-[9px]">
+                  {isEn ? "Thank you for trusting our care!" : "ขอบคุณที่ใช้บริการครับ"}
+                </div>
               </div>
             )}
 

@@ -28,9 +28,15 @@ do $$ begin
    or has_table_privilege('authenticated','public.sc_cash_shifts','update')
    or has_table_privilege('authenticated','public.sc_cash_shifts','delete')
    or has_table_privilege('anon','public.sc_cash_shifts','select')
+   or has_table_privilege('authenticated','public.sc_cash_shift_outs','insert')
+   or has_table_privilege('authenticated','public.sc_cash_shift_outs','delete')
+   or has_table_privilege('authenticated','public.sc_cashier_pins','select')
+   or has_table_privilege('anon','public.sc_cashier_pins','select')
    or has_function_privilege('authenticated','public.rrs_settle_service_order(uuid,uuid,text,jsonb)','execute')
-   or has_function_privilege('anon','public.rrs_settle_service_order(uuid,uuid,text,jsonb)','execute') then
-   raise exception 'Receipt settle or cash shift boundary missing';
+   or has_function_privilege('anon','public.rrs_settle_service_order(uuid,uuid,text,jsonb)','execute')
+   or has_function_privilege('authenticated','public.rrs_switch_order_payment_method(uuid,uuid,text,jsonb)','execute')
+   or has_function_privilege('anon','public.rrs_switch_order_payment_method(uuid,uuid,text,jsonb)','execute') then
+   raise exception 'Receipt settle, switch, petty cash, or cashier pin boundary missing';
  end if;
  if not exists(select 1 from pg_trigger where tgrelid='public.profiles'::regclass and tgname='rrs_guard_profile') then raise exception 'Profile guard missing'; end if;
 end $$;

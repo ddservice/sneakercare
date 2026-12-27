@@ -33,6 +33,8 @@ export type AuditEntity =
   | "settings"
   | "service_order"
   | "cash_shift"
+  | "petty_cash_out"
+  | "cashier_pin"
   | "capital_movement"
   | "dropoff_partner"
   | "dropoff_payout";

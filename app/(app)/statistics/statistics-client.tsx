@@ -18,6 +18,9 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Wallet,
+  CalendarDays,
+  Clock,
+  Users,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -257,6 +260,126 @@ export function StatisticsClient({ initialData }: { initialData: AnalyticsDashbo
               })}
             </CardContent>
           </Card>
+
+          {/* ── Peak Day of Week + Peak Hour Heatmap & CRM Summary ── */}
+          <div className="grid gap-4 lg:grid-cols-12">
+            <Card className="border-slate-200 shadow-xs dark:border-slate-800 dark:bg-slate-900 lg:col-span-6">
+              <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
+                <CardTitle className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <CalendarDays className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+                  วันพีคประจำสัปดาห์ (ช่วยจัดวันหยุดพนักงาน)
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  รายได้เฉลี่ยต่อวันแยกตามวันในสัปดาห์ — ควรจัดวันหยุดลงวันที่ยอดต่ำสุด
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2.5 p-4">
+                {(() => {
+                  const maxDowAvg = Math.max(
+                    ...initialData.peakByDow.map((d) => (d.count > 0 ? d.revenue / d.count : 0)),
+                    1
+                  );
+                  return initialData.peakByDow.map((d) => {
+                    const avg = d.count > 0 ? d.revenue / d.count : 0;
+                    const pct = Math.round((avg / maxDowAvg) * 100);
+                    const isPeak = pct >= 85;
+                    return (
+                      <div key={d.key} className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between tabular-nums">
+                          <span className="font-semibold text-foreground">
+                            วัน{d.label}{" "}
+                            <span className="font-normal text-muted-foreground">({d.count} วัน)</span>
+                          </span>
+                          <span className="font-bold text-foreground">
+                            เฉลี่ย ฿{Math.round(avg).toLocaleString("th-TH")}/วัน
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                          <div
+                            className={`h-full rounded-full ${
+                              isPeak ? "bg-[#14532D] dark:bg-emerald-400" : "bg-teal-600/70 dark:bg-teal-500/70"
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-200 shadow-xs dark:border-slate-800 dark:bg-slate-900 lg:col-span-6">
+              <CardHeader className="border-b border-slate-100 pb-3 dark:border-slate-800">
+                <CardTitle className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <Clock className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+                  ช่วงเวลาพีค &amp; ภาพรวมลูกค้าประจำ (CRM)
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  ความหนาแน่นออเดอร์ POS รายชั่วโมง (09:00–21:00) และสัดส่วนลูกค้าประจำ
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 p-4">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div className="rounded-lg border border-border bg-muted/35 p-2.5 text-center">
+                    <div className="text-[10px] text-muted-foreground">ลูกค้าในระบบ</div>
+                    <div className="mt-0.5 text-base font-bold tabular-nums text-foreground">
+                      {initialData.crmSummary.totalCustomers.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border bg-muted/35 p-2.5 text-center">
+                    <div className="text-[10px] text-muted-foreground">ขาประจำ (2+)</div>
+                    <div className="mt-0.5 text-base font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
+                      {initialData.crmSummary.repeatCustomers.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border bg-muted/35 p-2.5 text-center">
+                    <div className="text-[10px] text-muted-foreground">VIP (5+ ครั้ง)</div>
+                    <div className="mt-0.5 text-base font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                      {initialData.crmSummary.vipCustomers.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-border bg-muted/35 p-2.5 text-center">
+                    <div className="text-[10px] text-muted-foreground">ต่างชาติ (EN)</div>
+                    <div className="mt-0.5 text-base font-bold tabular-nums text-sky-700 dark:text-sky-400">
+                      {initialData.crmSummary.foreignCustomers.toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+
+                {(() => {
+                  const totalHourly = initialData.peakByHour.reduce((s, h) => s + h.count, 0);
+                  const maxHour = Math.max(...initialData.peakByHour.map((h) => h.count), 1);
+                  if (totalHourly === 0) {
+                    return (
+                      <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                        <Users className="mx-auto mb-1.5 h-5 w-5 opacity-50" />
+                        กราฟช่วงเวลาพีครายชั่วโมงจะอัปเดตอัตโนมัติเมื่อเริ่มรับงานผ่านหน้า POS ใหม่
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="grid grid-cols-13 items-end gap-1 pt-2">
+                      {initialData.peakByHour.map((h) => {
+                        const pct = Math.max(8, Math.round((h.count / maxHour) * 100));
+                        return (
+                          <div key={h.key} className="flex flex-col items-center gap-1" title={`${h.label} · ${h.count} บิล · ฿${h.revenue.toLocaleString()}`}>
+                            <div className="flex h-20 w-full items-end">
+                              <div
+                                className="w-full rounded-t bg-[#14532D] dark:bg-emerald-500"
+                                style={{ height: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="text-[9px] tabular-nums text-muted-foreground">{h.key}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          </div>
 
           {/* ── Package Distribution (Replaced Size with Package) ── */}
           <Card className="border-slate-200 shadow-xs dark:border-slate-800 dark:bg-slate-900">

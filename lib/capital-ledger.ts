@@ -2,10 +2,12 @@ export type CapitalDirection = "in" | "out";
 
 export type CapitalCategory =
   | "capital_in"
+  | "director_loan_repay"
   | "other_in"
   | "reimburse_partner"
   | "intercompany_pay"
   | "operating_pay"
+  | "director_loan_out"
   | "other_out";
 
 export type CapitalMovementRow = {
@@ -17,6 +19,7 @@ export type CapitalMovementRow = {
   category: CapitalCategory;
   counterparty: string;
   for_partner: string | null;
+  via_account: string | null;
   amount: number;
   title: string;
   note: string;
@@ -35,11 +38,17 @@ export const CAPITAL_CATEGORIES: Record<
     direction: "in",
     description: "หุ้นส่วนโอนเงินค่าหุ้นหรือทุนหมุนเวียนเข้าบัญชีนิติบุคคล",
   },
+  director_loan_repay: {
+    label: "กรรมการโอนคืนเงินยืมบริษัท",
+    shortLabel: "คืนเงินยืม กก.",
+    direction: "in",
+    description: "กรรมการหรือหุ้นส่วนโอนเงินคืนยอดที่ยืมจากบัญชีบริษัท (หักยอดค้างยืมอัตโนมัติ)",
+  },
   other_in: {
     label: "เงินโอนเข้าอื่นๆ",
     shortLabel: "เงินเข้าอื่น",
     direction: "in",
-    description: "รายรับโอนเข้าบัญชีบริษัทนอกเหนือจากทุนตั้งต้น",
+    description: "รายรับโอนเข้าบัญชีบริษัทนอกเหนือจากทุนตั้งต้น (เช่น โอนคืนรายการฝากจ่าย)",
   },
   reimburse_partner: {
     label: "เบิกคืนเงินสำรองจ่ายให้หุ้นส่วน",
@@ -59,6 +68,12 @@ export const CAPITAL_CATEGORIES: Record<
     direction: "out",
     description: "เช่น ค่าเช่าสถานที่ ค่าน้ำ ค่าไฟ ค่าจ้าง ที่โอนออกจากบัญชีบริษัทโดยตรง",
   },
+  director_loan_out: {
+    label: "เงินให้กรรมการยืมชั่วคราว",
+    shortLabel: "กก. ยืมชั่วคราว",
+    direction: "out",
+    description: "กรรมการยืมเงินจากบัญชีบริษัทชั่วคราว (ควรคืนหรือหักกลบให้จบก่อนปิดงบ 31 ธ.ค.)",
+  },
   other_out: {
     label: "โอนออกอื่นๆ",
     shortLabel: "โอนออกอื่น",
@@ -67,11 +82,16 @@ export const CAPITAL_CATEGORIES: Record<
   },
 };
 
-export const IN_CATEGORIES: CapitalCategory[] = ["capital_in", "other_in"];
+export const IN_CATEGORIES: CapitalCategory[] = [
+  "capital_in",
+  "director_loan_repay",
+  "other_in",
+];
 export const OUT_CATEGORIES: CapitalCategory[] = [
   "reimburse_partner",
   "intercompany_pay",
   "operating_pay",
+  "director_loan_out",
   "other_out",
 ];
 
@@ -87,6 +107,12 @@ export type PartnerLedgerSummary = {
   reimbursedOut: number;
   /** สำรองจ่ายคงค้างที่บริษัทยังไม่ได้โอนคืน */
   unreimbursedBalance: number;
+  /** ยอดที่กรรมการยืมจากบริษัท (director_loan_out) */
+  loanTakenOut: number;
+  /** ยอดที่กรรมการโอนคืนแล้ว (director_loan_repay) */
+  loanRepaidIn: number;
+  /** ยอดเงินยืมกรรมการคงค้างคืนให้บริษัท */
+  outstandingLoan: number;
   /** ลงเงินสุทธิรวมทั้งหมด (สำรองจ่าย + โอนเข้า บช. บริษัท − เบิกคืนแล้ว) */
   netContributed: number;
 };
@@ -98,6 +124,7 @@ export type CapitalLedgerSummary = {
   totalInventorySpent: number;
   totalReimbursed: number;
   totalUnreimbursed: number;
+  totalOutstandingLoans: number;
   partners: PartnerLedgerSummary[];
 };
 
@@ -123,6 +150,8 @@ export function summarizeCapitalLedger(
       inventoryCount: number;
       capitalTransferredIn: number;
       reimbursedOut: number;
+      loanTakenOut: number;
+      loanRepaidIn: number;
     }
   >();
 
@@ -137,6 +166,8 @@ export function summarizeCapitalLedger(
       inventoryCount: 0,
       capitalTransferredIn: 0,
       reimbursedOut: 0,
+      loanTakenOut: 0,
+      loanRepaidIn: 0,
     };
     partnerMap.set(key, fresh);
     return fresh;
@@ -163,10 +194,22 @@ export function summarizeCapitalLedger(
           const row = getOrCreate(who);
           row.capitalTransferredIn = round2(row.capitalTransferredIn + amt);
         }
+      } else if (m.category === "director_loan_repay") {
+        const who = (m.for_partner || m.counterparty || "").trim();
+        if (who) {
+          const row = getOrCreate(who);
+          row.loanRepaidIn = round2(row.loanRepaidIn + amt);
+        }
       }
     } else {
       totalOut += amt;
-      if (m.category === "reimburse_partner") {
+      if (m.category === "director_loan_out") {
+        const who = (m.for_partner || m.counterparty || "").trim();
+        if (who) {
+          const row = getOrCreate(who);
+          row.loanTakenOut = round2(row.loanTakenOut + amt);
+        }
+      } else if (m.category === "reimburse_partner") {
         const who = (m.for_partner || m.counterparty || "").trim();
         if (who) {
           const row = getOrCreate(who);
@@ -183,10 +226,12 @@ export function summarizeCapitalLedger(
   const partners: PartnerLedgerSummary[] = Array.from(partnerMap.values())
     .map((p) => {
       const unreimbursedBalance = round2(Math.max(0, p.spentInInventory - p.reimbursedOut));
+      const outstandingLoan = round2(Math.max(0, p.loanTakenOut - p.loanRepaidIn));
       const netContributed = round2(p.spentInInventory + p.capitalTransferredIn - p.reimbursedOut);
       return {
         ...p,
         unreimbursedBalance,
+        outstandingLoan,
         netContributed,
       };
     })
@@ -194,6 +239,7 @@ export function summarizeCapitalLedger(
 
   const totalReimbursed = round2(partners.reduce((s, p) => s + p.reimbursedOut, 0));
   const totalUnreimbursed = round2(partners.reduce((s, p) => s + p.unreimbursedBalance, 0));
+  const totalOutstandingLoans = round2(partners.reduce((s, p) => s + p.outstandingLoan, 0));
 
   return {
     totalIn: round2(totalIn),
@@ -202,6 +248,7 @@ export function summarizeCapitalLedger(
     totalInventorySpent: round2(totalInventorySpent),
     totalReimbursed,
     totalUnreimbursed,
+    totalOutstandingLoans,
     partners,
   };
 }

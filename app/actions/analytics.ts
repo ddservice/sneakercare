@@ -49,6 +49,13 @@ export type InventoryItemSummary = {
   status: "NORMAL" | "LOW_STOCK" | "OUT_OF_STOCK";
 };
 
+export type PeakBucket = {
+  key: string;
+  label: string;
+  count: number;
+  revenue: number;
+};
+
 export type AnalyticsDashboardData = {
   selectedMonth: string;
   monthsList: Array<{ value: string; label: string; totalRevenue: number }>;
@@ -68,6 +75,15 @@ export type AnalyticsDashboardData = {
   };
   monthlyTrends: MonthlySummary[];
   dailyRecords: DailySaleRecord[];
+  peakByDow: PeakBucket[];
+  peakByHour: PeakBucket[];
+  crmSummary: {
+    totalCustomers: number;
+    repeatCustomers: number;
+    vipCustomers: number;
+    foreignCustomers: number;
+    b2bOrdersRevenue: number;
+  };
   inventory: {
     items: InventoryItemSummary[];
     totalItemsCount: number;
@@ -144,7 +160,29 @@ export async function fetchAnalyticsData(targetMonth: string = "all"): Promise<A
     itemsQuery = itemsQuery.eq("tenant_id", tenantId);
     stockQuery = stockQuery.eq("tenant_id", tenantId);
   }
-  const [itemsRes, stockRes] = await Promise.all([itemsQuery, stockQuery]);
+  const [itemsRes, stockRes, customersRes, ordersRes] = await Promise.all([
+    itemsQuery,
+    stockQuery,
+    tenantId
+      ? supabase
+          .from("customers")
+          .select("id, legacy_visits, preferred_lang")
+          .eq("tenant_id", tenantId)
+          .limit(3000)
+      : supabase.from("customers").select("id, legacy_visits, preferred_lang").limit(3000),
+    tenantId
+      ? supabase
+          .from("service_orders")
+          .select("received_at, net_amount, status, dropoff_partner_id")
+          .eq("tenant_id", tenantId)
+          .neq("status", "cancelled")
+          .limit(3000)
+      : supabase
+          .from("service_orders")
+          .select("received_at, net_amount, status, dropoff_partner_id")
+          .neq("status", "cancelled")
+          .limit(3000),
+  ]);
 
   const stockMap: Record<string, { currentQty: number; minStock: number; unitCost: number }> = {};
   (stockRes.data || []).forEach((st) => {
@@ -283,6 +321,71 @@ export async function fetchAnalyticsData(targetMonth: string = "all"): Promise<A
   const dailyAvgRevenue = totalDays > 0 ? totalRevenue / totalDays : 0;
   const avgPerShoe = totalShoes > 0 ? totalRevenue / totalShoes : 0;
 
+  // Peak Day of Week from dailyRecords (14-mo history ready immediately)
+  const DOW_LABELS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสฯ", "ศุกร์", "เสาร์"];
+  const dowAcc = Array.from({ length: 7 }, (_, i) => ({
+    key: String(i),
+    label: DOW_LABELS[i],
+    count: 0,
+    revenue: 0,
+  }));
+  for (const r of filteredRecords) {
+    const d = new Date(`${r.date}T00:00:00Z`);
+    if (!Number.isNaN(d.getTime())) {
+      const idx = d.getUTCDay();
+      dowAcc[idx].count += 1;
+      dowAcc[idx].revenue += r.totalRevenue;
+    }
+  }
+  const peakByDow: PeakBucket[] = [1, 2, 3, 4, 5, 6, 0].map((i) => ({
+    key: dowAcc[i].key,
+    label: dowAcc[i].label,
+    count: dowAcc[i].count,
+    revenue: Math.round(dowAcc[i].revenue * 100) / 100,
+  }));
+
+  // Peak Hour from service_orders (Asia/Bangkok)
+  const hourMap = new Map<number, { count: number; revenue: number }>();
+  let b2bOrdersRevenue = 0;
+  for (const ord of ordersRes.data ?? []) {
+    const net = Number(ord.net_amount ?? 0);
+    if (ord.dropoff_partner_id) b2bOrdersRevenue += net;
+    if (!ord.received_at) continue;
+    const dt = new Date(ord.received_at);
+    if (Number.isNaN(dt.getTime())) continue;
+    const bkkHour = (dt.getUTCHours() + 7) % 24;
+    const cur = hourMap.get(bkkHour) ?? { count: 0, revenue: 0 };
+    cur.count += 1;
+    cur.revenue += net;
+    hourMap.set(bkkHour, cur);
+  }
+  const peakByHour: PeakBucket[] = Array.from({ length: 13 }, (_, idx) => {
+    const h = 9 + idx; // 09:00 - 21:00
+    const cur = hourMap.get(h) ?? { count: 0, revenue: 0 };
+    return {
+      key: String(h).padStart(2, "0"),
+      label: `${String(h).padStart(2, "0")}:00`,
+      count: cur.count,
+      revenue: Math.round(cur.revenue * 100) / 100,
+    };
+  });
+
+  // CRM Summary
+  let repeatCustomers = 0;
+  let vipCustomers = 0;
+  let foreignCustomers = 0;
+  const custList = (customersRes.data ?? []) as Array<{
+    id: string;
+    legacy_visits?: number | null;
+    preferred_lang?: string | null;
+  }>;
+  for (const c of custList) {
+    const v = Number(c.legacy_visits ?? 0);
+    if (v >= 2) repeatCustomers += 1;
+    if (v >= 5) vipCustomers += 1;
+    if (c.preferred_lang === "en") foreignCustomers += 1;
+  }
+
   return {
     selectedMonth: targetMonth,
     monthsList,
@@ -302,6 +405,15 @@ export async function fetchAnalyticsData(targetMonth: string = "all"): Promise<A
     },
     monthlyTrends,
     dailyRecords: filteredRecords,
+    peakByDow,
+    peakByHour,
+    crmSummary: {
+      totalCustomers: custList.length,
+      repeatCustomers,
+      vipCustomers,
+      foreignCustomers,
+      b2bOrdersRevenue: Math.round(b2bOrdersRevenue * 100) / 100,
+    },
     inventory: {
       items: inventoryItems,
       totalItemsCount: inventoryItems.length,

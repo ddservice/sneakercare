@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireModuleView, requireModuleWrite, requireProfile } from "@/lib/auth";
 import { assertWritableBranch, getSelectedBranchId } from "@/lib/branch";
@@ -568,5 +569,58 @@ export async function deletePartnerPayout(
   revalidatePath("/pos/partners");
   revalidatePath("/expenses");
   revalidatePath("/expenses/monthly-sheet");
+  return { success: true };
+}
+
+export async function recordExpressCommissionExpense(input: {
+  periodYm: string;
+  totalQty: number;
+  totalCommission: number;
+  payMethod?: string;
+}): Promise<{ success: true } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireAdmin(profile);
+  requireModuleWrite(profile, "expenses");
+  if (!/^\d{4}-\d{2}$/.test(input.periodYm)) {
+    return { success: false, error: "งวดเดือนไม่ถูกต้อง" };
+  }
+  const amount = Math.round(Number(input.totalCommission) * 100) / 100;
+  const qty = Math.max(0, Math.floor(Number(input.totalQty) || 0));
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { success: false, error: "ไม่มียอดค่าคอมซักด่วนสำหรับงวดนี้" };
+  }
+  const tenantId = await requireTenantId(profile);
+  const [y, m] = input.periodYm.split("-").map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  const expenseDate = `${input.periodYm}-${String(lastDay).padStart(2, "0")}`;
+
+  try {
+    await financeRpc("rrs_create_expense", {
+      p_actor: profile.id,
+      p_tenant: tenantId,
+      p_request: randomUUID(),
+      p_data: {
+        date: expenseDate,
+        title: `ค่าคอมซักด่วนพนักงาน (${qty} คู่ · งวด ${input.periodYm})`,
+        category_key: "payroll_commission",
+        amount,
+        pay_method: (input.payMethod || "บัญชีร้าน").trim().slice(0, 80),
+        withhold: false,
+        vat_rate: 0,
+        wht_rate: 0,
+        payee_id: "",
+        payee_kind: "person",
+        payee_name: "",
+        payee_tax_id: "",
+        payee_address: "",
+      },
+    });
+  } catch (err) {
+    return { success: false, error: errorMessage(err, "ส่งยอดค่าคอมซักด่วนลงรายจ่ายไม่สำเร็จ") };
+  }
+
+  revalidatePath("/expenses");
+  revalidatePath("/expenses/monthly-sheet");
+  revalidatePath("/dashboard");
   return { success: true };
 }

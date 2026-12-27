@@ -7,6 +7,7 @@ import { tenantFilter } from "@/lib/tenant";
 import { fetchShopServices } from "@/app/actions/services";
 import { fetchShopProfile } from "@/app/actions/shop-settings";
 import { fetchDropoffPartners } from "@/app/actions/partners";
+import { fetchCashierPins, getActiveCashierName } from "@/app/actions/cashier-pins";
 import { PosClient, type CustomerQuickOption } from "./pos-client";
 
 export const dynamic = "force-dynamic";
@@ -30,29 +31,45 @@ export default async function PosPage() {
 
   let customersQuery = supabase
     .from("customers")
-    .select("id, name, phone")
+    .select("*")
     .order("updated_at", { ascending: false })
-    .limit(300);
+    .limit(2000);
   if (tenantId) {
     customersQuery = customersQuery.eq("tenant_id", tenantId);
   }
 
-  const [{ count: activeQueueCount }, { data: rawCustomers }, catalog, shopProfile, dropoffPartners] =
-    await Promise.all([
-      activeQueueQuery,
-      customersQuery,
-      fetchShopServices(),
-      fetchShopProfile(),
-      fetchDropoffPartners(false),
-    ]);
+  const [
+    { count: activeQueueCount },
+    { data: rawCustomers },
+    catalog,
+    shopProfile,
+    dropoffPartners,
+    cashierPins,
+    activeCashierName,
+  ] = await Promise.all([
+    activeQueueQuery,
+    customersQuery,
+    fetchShopServices(),
+    fetchShopProfile(),
+    fetchDropoffPartners(false),
+    fetchCashierPins(selectedBranchId),
+    getActiveCashierName(),
+  ]);
 
   const customers: CustomerQuickOption[] = (rawCustomers ?? [])
     .filter((c) => Boolean(c.name && c.phone))
-    .map((c) => ({
-      id: c.id,
-      name: text(c.name).trim(),
-      phone: text(c.phone).trim(),
-    }));
+    .map((c) => {
+      const ext = c as Record<string, unknown>;
+      return {
+        id: c.id,
+        name: text(c.name).trim(),
+        phone: text(c.phone).trim(),
+        visits: Math.max(0, Math.floor(Number(ext.legacy_visits ?? 0))),
+        totalSpent: Math.max(0, Number(ext.legacy_spent ?? 0)),
+        customerTag: ext.customer_tag ? String(ext.customer_tag) : null,
+        preferredLang: ext.preferred_lang === "en" ? "en" : "th",
+      };
+    });
 
   const isFirstTenant = tenantId === "00000000-0000-0000-0000-000000000001";
 
@@ -65,6 +82,11 @@ export default async function PosPage() {
       activeQueueCount={activeQueueCount ?? 0}
       canManageServices={canWrite(profile.role, "pos", profile.module_permissions)}
       allowLegacyCatalog={isFirstTenant}
+      branchId={selectedBranchId}
+      cashierPins={cashierPins}
+      initialActiveCashier={activeCashierName}
+      fallbackUserName={profile.display_name || profile.username || "Admin"}
+      isAdmin={profile.role === "admin" || profile.role === "super_admin"}
     />
   );
 }

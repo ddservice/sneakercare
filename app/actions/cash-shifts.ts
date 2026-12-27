@@ -9,8 +9,13 @@ import { computeShiftSystemSales } from "@/lib/cash-shift-totals";
 import { escapeTelegramHtml, sendBranchTelegramMessage } from "@/lib/telegram-notify";
 import { logAudit } from "@/lib/audit";
 import { formatMoney, moneyString, parseMoney } from "@/lib/money";
+import { storeSlipFile } from "@/lib/slip-upload";
+import { financeRpc } from "@/lib/finance-rpc";
+import { errorMessage } from "@/lib/errors";
+import { randomUUID } from "node:crypto";
 
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type CashShiftRow = {
   id: string;
@@ -28,6 +33,227 @@ export type CashShiftRow = {
   created_at: string;
 };
 
+export type PettyCashOutRow = {
+  id: string;
+  branch_id: string;
+  shift_id: string | null;
+  out_date: string;
+  category_key: string;
+  title: string;
+  amount: number;
+  slip_url: string | null;
+  expense_entry_id: number | null;
+  opex_id: number | null;
+  created_by_name: string;
+  created_at: string;
+};
+
+export async function uploadPettyCashSlip(
+  formData: FormData
+): Promise<{ success: true; url: string } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "pos");
+  const tenantId = await requireTenantId(profile);
+  return storeSlipFile(tenantId, "petty-cash", formData.get("file"));
+}
+
+export async function createPettyCashOut(input: {
+  branchId: string;
+  outDate: string;
+  categoryKey: string;
+  title: string;
+  amount: number;
+  slipUrl?: string | null;
+  syncToExpenses?: boolean;
+  cashierName?: string | null;
+}): Promise<{ success: true; row: PettyCashOutRow } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "pos");
+  const branchErr = await assertWritableBranch(profile, input.branchId);
+  if (branchErr) return { success: false, error: branchErr };
+
+  const outDate = String(input.outDate ?? "").trim();
+  if (!YMD_RE.test(outDate)) return { success: false, error: "วันที่จ่ายเงินสดไม่ถูกต้อง" };
+  const categoryKey = String(input.categoryKey ?? "").trim().slice(0, 80) || "admin_general";
+  const title = String(input.title ?? "").trim().slice(0, 300);
+  if (!title) return { success: false, error: "กรุณาระบุรายละเอียดการจ่ายเงินสด" };
+  const amount = Math.round(Number(input.amount) * 100) / 100;
+  if (!Number.isFinite(amount) || amount <= 0 || amount >= 10_000_000) {
+    return { success: false, error: "จำนวนเงินต้องมากกว่า 0 และน้อยกว่า 10,000,000 บาท" };
+  }
+  const slipRaw = String(input.slipUrl ?? "").trim();
+  if (slipRaw && (slipRaw.length > 500 || !/^https:\/\/\S+$/.test(slipRaw))) {
+    return { success: false, error: "ลิงก์รูปบิล/สลิปไม่ถูกต้อง" };
+  }
+
+  const tenantId = await requireTenantId(profile);
+  const admin = createAdminClient();
+  const actorName = (input.cashierName ?? "").trim().slice(0, 80) || profile.display_name || profile.username || "";
+
+  let expenseEntryId: number | null = null;
+  let opexId: number | null = null;
+  if (input.syncToExpenses !== false) {
+    try {
+      const expRes = await financeRpc("rrs_create_expense", {
+        p_actor: profile.id,
+        p_tenant: tenantId,
+        p_request: randomUUID(),
+        p_data: {
+          date: outDate,
+          title: `[เงินสดหน้าร้าน] ${title}`,
+          category_key: categoryKey,
+          amount,
+          pay_method: "เงินสดหน้าร้าน",
+          withhold: false,
+          vat_rate: 0,
+          wht_rate: 0,
+          payee_id: "",
+          payee_kind: "person",
+          payee_name: "",
+          payee_tax_id: "",
+          payee_address: "",
+        },
+      });
+      const rawEntry = Number(expRes?.entry_id);
+      const rawOpex = Number(expRes?.id);
+      if (Number.isFinite(rawOpex) && rawOpex > 0) opexId = rawOpex;
+      if (Number.isFinite(rawEntry) && rawEntry > 0) {
+        expenseEntryId = rawEntry;
+        if (slipRaw) {
+          await admin
+            .from("sc_expense_entries")
+            .update({ receipt_url: slipRaw })
+            .eq("id", expenseEntryId)
+            .eq("tenant_id", tenantId);
+        }
+      }
+    } catch (err) {
+      return {
+        success: false,
+        error: errorMessage(err, "ไม่สามารถเชื่อมบันทึกลงหน้ารายจ่ายได้ (ตรวจสถานะปิดงวด)"),
+      };
+    }
+  }
+
+  const { data, error } = await admin
+    .from("sc_cash_shift_outs")
+    .insert({
+      tenant_id: tenantId,
+      branch_id: input.branchId,
+      out_date: outDate,
+      category_key: categoryKey,
+      title,
+      amount,
+      slip_url: slipRaw || null,
+      expense_entry_id: expenseEntryId,
+      opex_id: opexId,
+      created_by: profile.id,
+      created_by_name: actorName,
+    })
+    .select(
+      "id, branch_id, shift_id, out_date, category_key, title, amount, slip_url, expense_entry_id, opex_id, created_by_name, created_at"
+    )
+    .single();
+
+  if (error || !data) {
+    return { success: false, error: "บันทึกรายการจ่ายเงินสดไม่สำเร็จ กรุณาลองใหม่" };
+  }
+
+  await logAudit({
+    action: "CREATE",
+    entity: "petty_cash_out",
+    entity_id: data.id,
+    actor_id: profile.id,
+    actor_name: actorName,
+    tenant_id: tenantId,
+    detail: { branch_id: input.branchId, out_date: outDate, title, amount, expense_entry_id: expenseEntryId, opex_id: opexId },
+  });
+
+  revalidatePath("/pos/shift-close");
+  revalidatePath("/expenses");
+  revalidatePath("/expenses/monthly-sheet");
+  revalidatePath("/dashboard");
+
+  return {
+    success: true,
+    row: {
+      id: data.id,
+      branch_id: data.branch_id,
+      shift_id: data.shift_id ?? null,
+      out_date: data.out_date,
+      category_key: data.category_key,
+      title: data.title,
+      amount: Number(data.amount ?? 0),
+      slip_url: data.slip_url ?? null,
+      expense_entry_id: data.expense_entry_id ?? null,
+      opex_id: data.opex_id ?? null,
+      created_by_name: data.created_by_name ?? "",
+      created_at: data.created_at,
+    },
+  };
+}
+
+export async function deletePettyCashOut(
+  id: string,
+  branchId: string
+): Promise<{ success: true } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "pos");
+  if (!UUID_RE.test(id)) return { success: false, error: "รหัสรายการไม่ถูกต้อง" };
+  const branchErr = await assertWritableBranch(profile, branchId);
+  if (branchErr) return { success: false, error: branchErr };
+
+  const tenantId = await requireTenantId(profile);
+  const admin = createAdminClient();
+  const { data: existing } = await admin
+    .from("sc_cash_shift_outs")
+    .select("id, title, amount, expense_entry_id, opex_id")
+    .eq("id", id)
+    .eq("tenant_id", tenantId)
+    .eq("branch_id", branchId)
+    .maybeSingle();
+
+  if (!existing) return { success: false, error: "ไม่พบรายการจ่ายเงินสดที่ต้องการลบ" };
+
+  if (existing.opex_id) {
+    try {
+      await financeRpc("rrs_delete_expense", {
+        p_actor: profile.id,
+        p_tenant: tenantId,
+        p_request: randomUUID(),
+        p_data: { id: existing.opex_id },
+      });
+    } catch {
+      return { success: false, error: "ไม่สามารถลบรายจ่ายที่เชื่อมอยู่ได้ (อาจปิดงวดแล้ว)" };
+    }
+  }
+
+  const { error } = await admin
+    .from("sc_cash_shift_outs")
+    .delete()
+    .eq("id", id)
+    .eq("tenant_id", tenantId)
+    .eq("branch_id", branchId);
+
+  if (error) return { success: false, error: "ลบรายการไม่สำเร็จ" };
+
+  await logAudit({
+    action: "DELETE",
+    entity: "petty_cash_out",
+    entity_id: id,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    tenant_id: tenantId,
+    detail: existing,
+  });
+
+  revalidatePath("/pos/shift-close");
+  revalidatePath("/expenses");
+  revalidatePath("/expenses/monthly-sheet");
+  revalidatePath("/dashboard");
+  return { success: true };
+}
+
 export async function createCashShiftClose(input: {
   branchId: string;
   shiftDate: string;
@@ -39,6 +265,7 @@ export async function createCashShiftClose(input: {
   cashOut: number;
   actualCash: number;
   note?: string;
+  cashierName?: string | null;
 }): Promise<{ success: true; shift: CashShiftRow } | { success: false; error: string }> {
   const profile = await requireProfile();
   requireModuleWrite(profile, "pos");
@@ -60,11 +287,8 @@ export async function createCashShiftClose(input: {
   }
 
   const tenantId = await requireTenantId(profile);
-
-  // คำนวณยอดขายสด/โอนจากฐานข้อมูลฝั่งเซิร์ฟเวอร์โดยตรง (ไม่เชื่อค่าที่เบราว์เซอร์ส่งมา)
   const serverSales = await computeShiftSystemSales(tenantId, input.shiftDate);
 
-  // คำนวณยอดเงินสดคาดหวังและส่วนต่างด้วยจำนวนเต็มสตางค์ (ห้ามใช้ float ตรงๆ)
   const openingSatang = parseMoney(moneyString(input.openingFloat));
   const sysCashSatang = serverSales.cashSatang;
   const sysTransferSatang = serverSales.transferSatang;
@@ -82,6 +306,8 @@ export async function createCashShiftClose(input: {
   const cashOut = Number(formatMoney(cashOutSatang));
   const actualCash = Number(formatMoney(actualSatang));
   const cleanNote = (input.note ?? "").trim().slice(0, 400) || null;
+  const closedByName =
+    (input.cashierName ?? "").trim().slice(0, 80) || profile.display_name || profile.username;
 
   const admin = createAdminClient();
   const { data, error } = await admin
@@ -99,7 +325,7 @@ export async function createCashShiftClose(input: {
       variance,
       note: cleanNote,
       closed_by: profile.id,
-      closed_by_name: profile.display_name || profile.username,
+      closed_by_name: closedByName,
     })
     .select(
       "id, branch_id, shift_date, opening_float, system_cash_sales, system_transfer_sales, cash_out, expected_cash, actual_cash, variance, note, closed_by_name, created_at"
@@ -110,12 +336,21 @@ export async function createCashShiftClose(input: {
     return { success: false, error: "บันทึกสรุปปิดกะไม่สำเร็จ กรุณาลองใหม่" };
   }
 
+  // ผูกรายการจ่ายเงินสดย่อยของวันนี้เข้ากับกะที่เพิ่งปิด
+  await admin
+    .from("sc_cash_shift_outs")
+    .update({ shift_id: data.id })
+    .eq("tenant_id", tenantId)
+    .eq("branch_id", input.branchId)
+    .eq("out_date", input.shiftDate)
+    .is("shift_id", null);
+
   await logAudit({
     action: "CREATE",
     entity: "cash_shift",
     entity_id: data.id,
     actor_id: profile.id,
-    actor_name: profile.display_name,
+    actor_name: closedByName,
     tenant_id: tenantId,
     detail: {
       branch_id: input.branchId,
@@ -128,14 +363,13 @@ export async function createCashShiftClose(input: {
     },
   });
 
-  // แจ้งเตือนกลุ่ม Telegram ของสาขา (ไม่ขัดขวางการปิดกะหากส่งไม่สำเร็จ)
   const { data: branchInfo } = await admin
     .from("inv_branches")
     .select("name")
     .eq("id", input.branchId)
     .maybeSingle();
   const branchLabel = escapeTelegramHtml(branchInfo?.name || "สาขา");
-  const actorLabel = escapeTelegramHtml(profile.display_name || profile.username || "-");
+  const actorLabel = escapeTelegramHtml(closedByName || "-");
   const fmt = (n: number) => n.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const statusIcon = varianceSatang === BigInt(0) ? "✅ ตรงยอด" : varianceSatang < BigInt(0) ? "⚠️ เงินสดขาด" : "ℹ️ เงินสดเกิน";
   const varianceLine =
@@ -148,14 +382,15 @@ export async function createCashShiftClose(input: {
     `วันที่: ${escapeTelegramHtml(input.shiftDate)}`,
     `ยอดขายเงินสด (ระบบ): ฿${fmt(systemCashSales)}`,
     `ยอดขายโอนเงิน (ระบบ): ฿${fmt(systemTransferSales)}`,
-    `เงินทอนตั้งต้น: ฿${fmt(openingFloat)} · จ่ายออก: ฿${fmt(cashOut)}`,
-    `คาดหวังในลิ้นชัก: ฿${fmt(expectedCash)}`,
-    `นับได้จริง: <b>฿${fmt(actualCash)}</b>`,
+    `เงินสดจ่ายออกระหว่างวัน: ฿${fmt(cashOut)}`,
+    `เงินสดคาดหวังในลิ้นชัก: ฿${fmt(expectedCash)}`,
+    `เงินสดนับได้จริง: ฿${fmt(actualCash)}`,
     varianceLine,
-    `ผู้ปิดกะ: ${actorLabel}`,
+    `ปิดกะโดย: ${actorLabel}`,
   ];
   if (cleanNote) lines.push(`หมายเหตุ: ${escapeTelegramHtml(cleanNote)}`);
-  await sendBranchTelegramMessage(tenantId, input.branchId, lines.join("\n"));
+
+  void sendBranchTelegramMessage(tenantId, input.branchId, lines.join("\n"));
 
   revalidatePath("/pos/shift-close");
   return {
@@ -164,15 +399,15 @@ export async function createCashShiftClose(input: {
       id: data.id,
       branch_id: data.branch_id,
       shift_date: data.shift_date,
-      opening_float: Number(data.opening_float),
-      system_cash_sales: Number(data.system_cash_sales),
-      system_transfer_sales: Number(data.system_transfer_sales),
-      cash_out: Number(data.cash_out),
-      expected_cash: Number(data.expected_cash),
-      actual_cash: Number(data.actual_cash),
-      variance: Number(data.variance),
-      note: data.note,
-      closed_by_name: data.closed_by_name,
+      opening_float: Number(data.opening_float ?? 0),
+      system_cash_sales: Number(data.system_cash_sales ?? 0),
+      system_transfer_sales: Number(data.system_transfer_sales ?? 0),
+      cash_out: Number(data.cash_out ?? 0),
+      expected_cash: Number(data.expected_cash ?? 0),
+      actual_cash: Number(data.actual_cash ?? 0),
+      variance: Number(data.variance ?? 0),
+      note: data.note ?? null,
+      closed_by_name: data.closed_by_name ?? null,
       created_at: data.created_at,
     },
   };

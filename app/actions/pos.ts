@@ -23,6 +23,11 @@ export type PosActionState = {
   publicToken?: string;
   dueDate?: string | null;
   postedToBooks?: boolean;
+  paymentStatus?: "paid" | "partial" | "unpaid";
+  amountPaid?: number;
+  cashAmount?: number;
+  transferAmount?: number;
+  cashierName?: string | null;
 } | undefined;
 
 const ORDER_PHOTOS_BUCKET = "shop-assets";
@@ -74,11 +79,20 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
     const dueDate = rawDueDate && YMD_RE.test(rawDueDate) ? rawDueDate : null;
     const rawDropoffPartnerId = field("dropoff_partner_id");
     const dropoffPartnerId = /^[0-9a-f-]{36}$/i.test(rawDropoffPartnerId) ? rawDropoffPartnerId : null;
+    const rawCashAmt = field("cash_amount");
+    const rawTransferAmt = field("transfer_amount");
+    const rawPaidAmt = field("paid_amount");
+    const rawCashierName = field("cashier_name");
 
     const parsed = posCommandSchema.safeParse({
       branch_id: branchId, date: field("received_date"), customer_name: field("customer_name"), customer_phone: field("customer_phone"),
       shoe_brand: field("shoe_brand"), shoe_model: field("shoe_model"), shoe_color: field("shoe_color"), shoe_size: field("shoe_size"), notes: field("notes"),
-      gross: Number(field("gross_amount")), discount: Number(field("discount_amount")), net: Number(field("net_amount")), payment_method: field("payment_method"), services,
+      gross: Number(field("gross_amount")), discount: Number(field("discount_amount")), net: Number(field("net_amount")), payment_method: field("payment_method"),
+      ...(rawCashAmt ? { cash_amount: Number(rawCashAmt) } : {}),
+      ...(rawTransferAmt ? { transfer_amount: Number(rawTransferAmt) } : {}),
+      ...(rawPaidAmt ? { paid_amount: Number(rawPaidAmt) } : {}),
+      ...(rawCashierName ? { cashier_name: rawCashierName } : {}),
+      services,
     });
     if (!parsed.success) return { error: validationMessage(parsed.error) };
     // Automatic issue remains blocked until its existing feature gate is approved.
@@ -159,21 +173,35 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
       publicToken,
       dueDate,
       postedToBooks: result.posted_to_books === true,
+      paymentStatus: (result.payment_status as "paid" | "partial" | "unpaid" | undefined) ?? (result.posted_to_books === true ? "paid" : "unpaid"),
+      amountPaid: Number(result.amount_paid ?? 0),
+      cashAmount: Number(result.cash_amount ?? 0),
+      transferAmount: Number(result.transfer_amount ?? 0),
+      cashierName: result.cashier_name ? String(result.cashier_name) : null,
     };
   } catch (err) { return { error: errorMessage(err, "รับงานไม่สำเร็จ กรุณาลองซ้ำด้วยรายการเดิม") }; }
 }
 
 /**
- * รับชำระเงินสำหรับใบรับงานที่ค้างจ่าย (จ่ายตอนรับ) แบบ Atomic:
- * ออกเลขใบเสร็จ TR- / CA- / CR- และลงยอดขาย sc_sales ในธุรกรรมเดียวกัน
+ * รับชำระเงินสำหรับใบรับงานที่ค้างจ่าย (unpaid) หรือจ่ายมัดจำไว้บางส่วน (partial) แบบ Atomic:
+ * ออกเลขใบเสร็จ TR- / CA- / CR- / MX- และลง/อัปเดต sc_sales ในธุรกรรมเดียวกัน
  */
 export async function settleServiceOrder(input: {
   orderId: string;
-  paymentMethod: "cash" | "transfer" | "credit";
+  paymentMethod: "cash" | "transfer" | "credit" | "mixed";
   paidDate: string;
   requestId: string;
+  cashAmount?: number;
+  transferAmount?: number;
+  cashierName?: string | null;
 }): Promise<
-  | { success: true; receiptNo: string; paymentMethod: "cash" | "transfer" | "credit" }
+  | {
+      success: true;
+      receiptNo: string;
+      paymentMethod: "cash" | "transfer" | "credit" | "mixed";
+      cashAmount: number;
+      transferAmount: number;
+    }
   | { success: false; error: string }
 > {
   const profile = await requireProfile();
@@ -198,10 +226,22 @@ export async function settleServiceOrder(input: {
         order_id: input.orderId,
         payment_method: input.paymentMethod,
         paid_date: input.paidDate,
+        ...(input.paymentMethod === "mixed"
+          ? {
+              cash_amount: Number(input.cashAmount ?? 0),
+              transfer_amount: Number(input.transferAmount ?? 0),
+            }
+          : {}),
+        ...(input.cashierName ? { cashier_name: input.cashierName.trim().slice(0, 80) } : {}),
       },
     });
 
     const receiptNo = String(result.receipt_no ?? "");
+    const finalMethod = String(result.payment_method ?? input.paymentMethod) as
+      | "cash"
+      | "transfer"
+      | "credit"
+      | "mixed";
     try {
       const admin = createAdminClient();
       const { data: ord } = await admin
@@ -220,12 +260,12 @@ export async function settleServiceOrder(input: {
       entity: "service_order",
       entity_id: input.orderId,
       actor_id: profile.id,
-      actor_name: profile.display_name,
+      actor_name: input.cashierName?.trim() || profile.display_name,
       tenant_id: tenantId,
       detail: {
         action: "settle_payment",
         receipt_no: receiptNo,
-        payment_method: input.paymentMethod,
+        payment_method: finalMethod,
         paid_date: input.paidDate,
         replay: result.replay === true,
       },
@@ -234,10 +274,111 @@ export async function settleServiceOrder(input: {
     revalidatePath("/pos");
     revalidatePath("/pos/queue");
     revalidatePath("/pos/shift-close");
+    revalidatePath("/expenses/monthly-sheet");
     revalidatePath("/dashboard");
-    return { success: true, receiptNo, paymentMethod: input.paymentMethod };
+    return {
+      success: true,
+      receiptNo,
+      paymentMethod: finalMethod,
+      cashAmount: Number(result.cash_amount ?? 0),
+      transferAmount: Number(result.transfer_amount ?? 0),
+    };
   } catch (err) {
     return { success: false, error: errorMessage(err, "รับชำระเงินไม่สำเร็จ กรุณาลองใหม่") };
+  }
+}
+
+/**
+ * สลับวิธีชำระเงินของบิลที่จ่ายแล้วแบบ Atomic (Void เลขใบเสร็จเก่า -> ออกเลขใหม่ + อัปเดต sc_sales ไม่เกิดบิลซ้ำ)
+ */
+export async function switchOrderPaymentMethod(input: {
+  orderId: string;
+  paymentMethod: "cash" | "transfer" | "credit" | "mixed";
+  cashAmount?: number;
+  transferAmount?: number;
+  reason?: string;
+  cashierName?: string | null;
+  requestId: string;
+}): Promise<
+  | {
+      success: true;
+      oldReceiptNo: string | null;
+      receiptNo: string;
+      paymentMethod: "cash" | "transfer" | "credit" | "mixed";
+      cashAmount: number;
+      transferAmount: number;
+      receiptHistory: Array<Record<string, unknown>>;
+    }
+  | { success: false; error: string }
+> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "pos");
+  try {
+    const tenantId = await requireTenantId(profile);
+    if (!/^[0-9a-f-]{36}$/i.test(input.orderId)) {
+      return { success: false, error: "ไม่พบรหัสใบรับงาน" };
+    }
+    if (!/^[0-9a-f-]{36}$/i.test(input.requestId)) {
+      return { success: false, error: "ไม่พบคีย์รายการ กรุณาลองใหม่" };
+    }
+
+    const result = await financeRpc("rrs_switch_order_payment_method", {
+      p_actor: profile.id,
+      p_tenant: tenantId,
+      p_request: input.requestId,
+      p_data: {
+        order_id: input.orderId,
+        payment_method: input.paymentMethod,
+        ...(input.paymentMethod === "mixed"
+          ? {
+              cash_amount: Number(input.cashAmount ?? 0),
+              transfer_amount: Number(input.transferAmount ?? 0),
+            }
+          : {}),
+        reason: (input.reason ?? "").trim().slice(0, 300),
+        ...(input.cashierName ? { cashier_name: input.cashierName.trim().slice(0, 80) } : {}),
+      },
+    });
+
+    await logAudit({
+      action: "UPDATE",
+      entity: "service_order",
+      entity_id: input.orderId,
+      actor_id: profile.id,
+      actor_name: input.cashierName?.trim() || profile.display_name,
+      tenant_id: tenantId,
+      detail: {
+        action: "switch_payment_method",
+        old_receipt_no: result.old_receipt_no ?? null,
+        receipt_no: result.receipt_no ?? null,
+        payment_method: result.payment_method ?? input.paymentMethod,
+        reason: (input.reason ?? "").trim(),
+        replay: result.replay === true,
+      },
+    });
+
+    revalidatePath("/pos");
+    revalidatePath("/pos/queue");
+    revalidatePath("/pos/shift-close");
+    revalidatePath("/expenses/monthly-sheet");
+    revalidatePath("/dashboard");
+    return {
+      success: true,
+      oldReceiptNo: result.old_receipt_no ? String(result.old_receipt_no) : null,
+      receiptNo: String(result.receipt_no ?? ""),
+      paymentMethod: String(result.payment_method ?? input.paymentMethod) as
+        | "cash"
+        | "transfer"
+        | "credit"
+        | "mixed",
+      cashAmount: Number(result.cash_amount ?? 0),
+      transferAmount: Number(result.transfer_amount ?? 0),
+      receiptHistory: Array.isArray(result.receipt_history)
+        ? (result.receipt_history as Array<Record<string, unknown>>)
+        : [],
+    };
+  } catch (err) {
+    return { success: false, error: errorMessage(err, "สลับวิธีชำระเงินไม่สำเร็จ กรุณาลองใหม่") };
   }
 }
 

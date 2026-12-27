@@ -17,6 +17,8 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
 import { PosNav } from "@/components/pos-nav";
+import { CashierPinBar } from "@/components/cashier-pin-bar";
+import type { CashierPinOption } from "@/app/actions/cashier-pins";
 import { ServiceCatalogManager } from "@/components/service-catalog-manager";
 import { ServiceTileAvatar } from "@/components/service-tile-avatar";
 import { getServiceColorStyle, sortServicesForPos } from "@/lib/service-tiles";
@@ -39,6 +41,7 @@ import {
   type ItemTypeKey,
 } from "@/lib/service-categories";
 import {
+  ArrowLeftRight,
   Banknote,
   Calendar,
   Camera,
@@ -72,6 +75,10 @@ export type CustomerQuickOption = {
   id: string;
   name: string;
   phone: string;
+  visits?: number;
+  totalSpent?: number;
+  customerTag?: string | null;
+  preferredLang?: "th" | "en";
 };
 
 type CartService = {
@@ -81,7 +88,7 @@ type CartService = {
   qty: number;
 };
 
-type PaymentMethod = "cash" | "transfer" | "credit" | "unpaid";
+type PaymentMethod = "cash" | "transfer" | "credit" | "mixed" | "unpaid";
 
 type CompletedOrderSnapshot = PrintablePosOrder & {
   before_photos: string[];
@@ -128,6 +135,11 @@ export function PosClient({
   activeQueueCount,
   canManageServices,
   allowLegacyCatalog = false,
+  branchId = null,
+  cashierPins = [],
+  initialActiveCashier = null,
+  fallbackUserName = "Admin",
+  isAdmin = false,
 }: {
   services: ShopService[];
   customers: CustomerQuickOption[];
@@ -136,9 +148,15 @@ export function PosClient({
   activeQueueCount: number;
   canManageServices: boolean;
   allowLegacyCatalog?: boolean;
+  branchId?: string | null;
+  cashierPins?: CashierPinOption[];
+  initialActiveCashier?: string | null;
+  fallbackUserName?: string;
+  isAdmin?: boolean;
 }) {
   const orderRequestId = useRef(newRequestId());
   const checkoutRef = useRef<HTMLDivElement>(null);
+  const [activeCashier, setActiveCashier] = useState<string | null>(initialActiveCashier);
 
   const catalog = useMemo(() => {
     const source = services.length > 0 ? services : allowLegacyCatalog ? LEGACY_T1_SERVICES : [];
@@ -182,6 +200,11 @@ export function PosClient({
   const [dueDateManual, setDueDateManual] = useState(false);
   const [discount, setDiscount] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cash");
+  const [mixedCash, setMixedCash] = useState<string>("");
+  const [mixedTransfer, setMixedTransfer] = useState<string>("");
+  const [isPartialDeposit, setIsPartialDeposit] = useState(false);
+  const [depositAmount, setDepositAmount] = useState<string>("");
+  const [cashTendered, setCashTendered] = useState<string>("");
   const [isPending, startTransition] = useTransition();
 
   // Post-Checkout Modals
@@ -217,6 +240,13 @@ export function PosClient({
     }
     return catalog.filter((s) => s.category === serviceCatFilter);
   }, [catalog, serviceCatFilter, itemCfg.serviceCategories]);
+
+  // Matched returning customer (exact phone) for VIP / Repeat badge on POS
+  const matchedCustomer = useMemo(() => {
+    const digits = customerPhone.replace(/[^0-9]/g, "");
+    if (digits.length < 7) return null;
+    return customers.find((c) => c.phone.replace(/[^0-9]/g, "") === digits) ?? null;
+  }, [customers, customerPhone]);
 
   // Customer quick suggestions
   const customerMatches = useMemo(() => {
@@ -329,6 +359,11 @@ export function PosClient({
     setDropoffPartnerId("");
     setDiscount("");
     setPaymentMethod("cash");
+    setMixedCash("");
+    setMixedTransfer("");
+    setIsPartialDeposit(false);
+    setDepositAmount("");
+    setCashTendered("");
     setDueDateManual(false);
     setDueDate(addDaysYmd(receivedDate, DEFAULT_TURNAROUND_DAYS[itemType]));
   }
@@ -360,7 +395,27 @@ export function PosClient({
       fd.set("discount_amount", String(discountNum));
       fd.set("net_amount", String(netAmount));
       fd.set("payment_method", paymentMethod);
+      if (paymentMethod === "mixed") {
+        const mc = Math.max(0, Number(mixedCash) || 0);
+        const mt = Math.max(0, Number(mixedTransfer) || 0);
+        if (mc <= 0 || mt <= 0 || mc + mt > netAmount + 0.005) {
+          toast.error("กรุณากรอกยอดเงินสดและยอดโอนให้มากกว่า 0 ทั้งคู่ และรวมไม่เกินยอดสุทธิ");
+          return;
+        }
+        fd.set("cash_amount", String(mc));
+        fd.set("transfer_amount", String(mt));
+      } else if (isPartialDeposit && paymentMethod !== "unpaid") {
+        const dep = Math.max(0, Number(depositAmount) || 0);
+        if (dep <= 0 || dep >= netAmount) {
+          toast.error("ยอดมัดจำต้องมากกว่า 0 และน้อยกว่ายอดสุทธิ");
+          return;
+        }
+        fd.set("paid_amount", String(dep));
+      }
       fd.set("notes", notes.trim());
+      if (activeCashier) {
+        fd.set("cashier_name", activeCashier);
+      }
       if (dropoffPartnerId) {
         fd.set("dropoff_partner_id", dropoffPartnerId);
       }
@@ -449,6 +504,15 @@ export function PosClient({
         }
       />
       <PosNav activeQueueCount={queueCount} showDailyEntry={allowLegacyCatalog} />
+
+      <CashierPinBar
+        branchId={branchId}
+        cashiers={cashierPins}
+        activeCashier={activeCashier}
+        fallbackUserName={fallbackUserName}
+        isAdmin={isAdmin}
+        onCashierChange={setActiveCashier}
+      />
 
       <div className="grid gap-5 lg:grid-cols-12">
         {/* ══ LEFT PANE (7 COLS): TAP-TO-ADD POS SERVICE CATALOG ══ */}
@@ -767,13 +831,46 @@ export function PosClient({
                             }}
                             className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-muted"
                           >
-                            <span className="font-semibold text-foreground">{c.name}</span>
+                            <span className="flex items-center gap-1.5 font-semibold text-foreground">
+                              {c.name}
+                              {(c.visits ?? 0) >= 5 && (
+                                <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                                  VIP
+                                </span>
+                              )}
+                            </span>
                             <span className="font-mono text-muted-foreground">{c.phone}</span>
                           </button>
                         ))}
                       </div>
                     )}
                   </div>
+                  {matchedCustomer && (matchedCustomer.visits ?? 0) > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#D5E6DA] bg-[#EEF5F0]/80 px-3 py-2 text-xs dark:border-emerald-800/60 dark:bg-emerald-950/35">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(matchedCustomer.visits ?? 0) >= 5 ? (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                            <Crown className="h-2.5 w-2.5" /> ลูกค้า VIP
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[#14532D] px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-emerald-500 dark:text-[#0C1610]">
+                            ลูกค้าประจำ
+                          </span>
+                        )}
+                        {matchedCustomer.preferredLang === "en" && (
+                          <span className="rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            EN
+                          </span>
+                        )}
+                        <span className="font-medium text-foreground">
+                          เคยใช้บริการ {matchedCustomer.visits} ครั้ง
+                        </span>
+                      </div>
+                      <span className="font-bold tabular-nums text-[#14532D] dark:text-emerald-300">
+                        สะสม ฿{(matchedCustomer.totalSpent ?? 0).toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Drop-off Partner (Optional 1-Tap Source) */}
@@ -1020,11 +1117,12 @@ export function PosClient({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
                     {(
                       [
                         { id: "cash", label: "เงินสด (CA)", icon: Banknote },
                         { id: "transfer", label: "โอนเงิน (TR)", icon: Smartphone },
+                        { id: "mixed", label: "สด+โอน (MX)", icon: ArrowLeftRight },
                         { id: "credit", label: "บัตรเครดิต (CR)", icon: CreditCard },
                         { id: "unpaid", label: "จ่ายตอนรับ", icon: Hourglass },
                       ] as const
@@ -1035,7 +1133,18 @@ export function PosClient({
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => setPaymentMethod(m.id)}
+                          onClick={() => {
+                            setPaymentMethod(m.id);
+                            if (m.id === "mixed" && netAmount > 0 && !mixedCash && !mixedTransfer) {
+                              const half = Math.floor(netAmount / 2);
+                              setMixedCash(String(half));
+                              setMixedTransfer(String(netAmount - half));
+                            }
+                            if (m.id === "unpaid") {
+                              setIsPartialDeposit(false);
+                              setDepositAmount("");
+                            }
+                          }}
                           className={`flex h-11 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors ${
                             active
                               ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
@@ -1048,7 +1157,128 @@ export function PosClient({
                       );
                     })}
                   </div>
-                  {paymentMethod === "transfer" && netAmount > 0 && (
+
+                  {/* Quick Cash Tendered & Change Calculator */}
+                  {paymentMethod === "cash" && netAmount > 0 && (
+                    <div className="space-y-2 rounded-xl border border-border bg-card p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="text-[11px] font-medium text-muted-foreground">รับเงินสด (ปุ่มลัด)</span>
+                        <div className="flex flex-wrap gap-1">
+                          {[netAmount, 500, 1000]
+                            .filter((v, idx, arr) => v >= netAmount && arr.indexOf(v) === idx)
+                            .map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setCashTendered(String(preset))}
+                                className="h-7 rounded-md border border-border bg-muted/50 px-2 text-[11px] font-semibold tabular-nums hover:bg-muted"
+                              >
+                                {preset === netAmount ? "พอดี" : `฿${preset.toLocaleString()}`}
+                              </button>
+                            ))}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min="0"
+                          step="1"
+                          value={cashTendered}
+                          onChange={(e) => setCashTendered(e.target.value)}
+                          placeholder="รับมา (บาท)"
+                          className="h-8 bg-background text-xs tabular-nums"
+                        />
+                        <div className="flex items-center justify-between rounded-md border border-border bg-muted/40 px-2.5 font-semibold tabular-nums">
+                          <span className="text-[11px] text-muted-foreground">ทอน</span>
+                          <span className="text-[#14532D] dark:text-emerald-400">
+                            ฿{Math.max(0, (Number(cashTendered) || 0) - (isPartialDeposit ? Number(depositAmount) || 0 : netAmount)).toLocaleString("th-TH")}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mixed Cash + Transfer Split Inputs */}
+                  {paymentMethod === "mixed" && netAmount > 0 && (
+                    <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#14532D]/30 bg-card p-2.5 text-xs">
+                      <div className="space-y-1">
+                        <Label htmlFor="pos_mixed_cash" className="text-[11px] text-muted-foreground">
+                          ส่วนเงินสด (บาท)
+                        </Label>
+                        <Input
+                          id="pos_mixed_cash"
+                          type="number"
+                          inputMode="decimal"
+                          min="1"
+                          value={mixedCash}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setMixedCash(val);
+                            const n = Number(val);
+                            if (Number.isFinite(n) && n >= 0 && n <= netAmount) {
+                              setMixedTransfer(String(Math.round((netAmount - n) * 100) / 100));
+                            }
+                          }}
+                          className="h-9 bg-background text-xs font-semibold tabular-nums"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="pos_mixed_transfer" className="text-[11px] text-muted-foreground">
+                          ส่วนโอนเงิน (บาท)
+                        </Label>
+                        <Input
+                          id="pos_mixed_transfer"
+                          type="number"
+                          inputMode="decimal"
+                          min="1"
+                          value={mixedTransfer}
+                          onChange={(e) => setMixedTransfer(e.target.value)}
+                          className="h-9 bg-background text-xs font-semibold tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Optional Partial Deposit Toggle */}
+                  {paymentMethod !== "unpaid" && paymentMethod !== "mixed" && netAmount > 0 && (
+                    <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs">
+                      <label className="flex cursor-pointer items-center justify-between gap-2">
+                        <span className="font-medium text-foreground">รับมัดจำบางส่วนก่อน (ค้างจ่ายส่วนที่เหลือตอนรับ)</span>
+                        <input
+                          type="checkbox"
+                          checked={isPartialDeposit}
+                          onChange={(e) => {
+                            setIsPartialDeposit(e.target.checked);
+                            if (!e.target.checked) setDepositAmount("");
+                          }}
+                          className="h-4 w-4 accent-[#14532D]"
+                        />
+                      </label>
+                      {isPartialDeposit && (
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                          <Input
+                            type="number"
+                            inputMode="decimal"
+                            min="1"
+                            max={Math.max(1, netAmount - 1)}
+                            value={depositAmount}
+                            onChange={(e) => setDepositAmount(e.target.value)}
+                            placeholder="ยอดมัดจำวันนี้"
+                            className="h-8 bg-background text-xs font-semibold tabular-nums"
+                          />
+                          <div className="flex items-center justify-between rounded-md bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+                            <span>คงเหลือ</span>
+                            <span className="tabular-nums">
+                              ฿{Math.max(0, netAmount - (Number(depositAmount) || 0)).toLocaleString("th-TH")}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {(paymentMethod === "transfer" || paymentMethod === "mixed") && netAmount > 0 && (
                     <Button
                       type="button"
                       variant="outline"
@@ -1056,7 +1286,13 @@ export function PosClient({
                       className="mt-1 h-10 w-full gap-1.5 rounded-xl border-[#14532D]/30 bg-[#F7FAF8] text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
                     >
                       <QrCode className="h-4 w-4" />
-                      แสดง QR PromptPay ล็อกยอด ฿{netAmount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      แสดง QR PromptPay ล็อกยอด ฿
+                      {(paymentMethod === "mixed"
+                        ? Number(mixedTransfer) || 0
+                        : isPartialDeposit
+                          ? Number(depositAmount) || 0
+                          : netAmount
+                      ).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                     </Button>
                   )}
                 </div>

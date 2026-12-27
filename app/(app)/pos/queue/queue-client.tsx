@@ -4,7 +4,12 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { newRequestId } from "@/lib/idempotency";
-import { settleServiceOrder, updateOrderDueDate, updateOrderStatus } from "@/app/actions/pos";
+import {
+  settleServiceOrder,
+  switchOrderPaymentMethod,
+  updateOrderDueDate,
+  updateOrderStatus,
+} from "@/app/actions/pos";
 import type { ShopProfile } from "@/app/actions/shop-settings";
 import { PageHeader } from "@/components/page-header";
 import { PosNav } from "@/components/pos-nav";
@@ -30,6 +35,7 @@ import { parseItemModel } from "@/lib/service-categories";
 import { errorMessage } from "@/lib/errors";
 import { toast } from "sonner";
 import {
+  ArrowLeftRight,
   Banknote,
   Calendar,
   Camera,
@@ -64,10 +70,16 @@ export type QueueOrderItem = {
   shoe_color: string | null;
   shoe_size: string | null;
   status: "received" | "in_progress" | "ready" | "delivered" | "cancelled";
-  payment_method: "cash" | "transfer" | "credit" | "unpaid";
+  payment_method: "cash" | "transfer" | "credit" | "mixed" | "unpaid";
+  payment_status: "paid" | "partial" | "unpaid";
   gross_amount: number;
   discount_amount: number;
   net_amount: number;
+  amount_paid: number;
+  cash_amount: number;
+  transfer_amount: number;
+  cashier_name: string | null;
+  receipt_history: Array<Record<string, unknown>>;
   received_at: string;
   due_date: string | null;
   notes: string | null;
@@ -96,6 +108,7 @@ const PAYMENT_LABEL: Record<QueueOrderItem["payment_method"], string> = {
   cash: "เงินสด (CA)",
   transfer: "โอนเงิน (TR)",
   credit: "บัตรเครดิต (CR)",
+  mixed: "สด+โอน (MX)",
   unpaid: "จ่ายตอนรับ",
 };
 
@@ -133,10 +146,18 @@ export function QueueClient({
   const [dueEditOrder, setDueEditOrder] = useState<QueueOrderItem | null>(null);
   const [dueEditValue, setDueEditValue] = useState<string>("");
   const [settleOrder, setSettleOrder] = useState<QueueOrderItem | null>(null);
-  const [settleMethod, setSettleMethod] = useState<"cash" | "transfer" | "credit">("transfer");
+  const [settleMethod, setSettleMethod] = useState<"cash" | "transfer" | "credit" | "mixed">("transfer");
+  const [settleMixedCash, setSettleMixedCash] = useState<string>("");
+  const [settleMixedTransfer, setSettleMixedTransfer] = useState<string>("");
   const [settleQrOpen, setSettleQrOpen] = useState(false);
   const [settleDate, setSettleDate] = useState<string>(todayYmd);
   const settleRequestId = useRef(newRequestId());
+  const [switchOrder, setSwitchOrder] = useState<QueueOrderItem | null>(null);
+  const [switchMethod, setSwitchMethod] = useState<"cash" | "transfer" | "credit" | "mixed">("transfer");
+  const [switchMixedCash, setSwitchMixedCash] = useState<string>("");
+  const [switchMixedTransfer, setSwitchMixedTransfer] = useState<string>("");
+  const [switchReason, setSwitchReason] = useState<string>("");
+  const switchRequestId = useRef(newRequestId());
   const [shareOrder, setShareOrder] = useState<QueueOrderItem | null>(null);
   const [shareQr, setShareQr] = useState<{ token: string; url: string } | null>(null);
   const [copiedMode, setCopiedMode] = useState<"link" | "msg" | null>(null);
@@ -262,12 +283,24 @@ export function QueueClient({
   function handleConfirmSettle(andPrint: boolean) {
     if (!settleOrder) return;
     const target = settleOrder;
+    const remaining = Math.max(0, target.net_amount - (target.payment_status === "partial" ? target.amount_paid : 0));
+    if (settleMethod === "mixed") {
+      const c = Number(settleMixedCash) || 0;
+      const t = Number(settleMixedTransfer) || 0;
+      if (c <= 0 || t <= 0 || Math.abs(c + t - remaining) > 0.01) {
+        toast.error("ยอดเงินสด + โอนต้องมากกว่า 0 ทั้งคู่ และรวมเท่ากับยอดค้างชำระ");
+        return;
+      }
+    }
     startTransition(async () => {
       const res = await settleServiceOrder({
         orderId: target.id,
         paymentMethod: settleMethod,
         paidDate: settleDate,
         requestId: settleRequestId.current,
+        ...(settleMethod === "mixed"
+          ? { cashAmount: Number(settleMixedCash), transferAmount: Number(settleMixedTransfer) }
+          : {}),
       });
       if (!res.success) {
         toast.error(res.error);
@@ -277,6 +310,10 @@ export function QueueClient({
       const updatedOrder: QueueOrderItem = {
         ...target,
         payment_method: res.paymentMethod,
+        payment_status: "paid",
+        amount_paid: target.net_amount,
+        cash_amount: res.cashAmount,
+        transfer_amount: res.transferAmount,
         receipt_no: res.receiptNo,
         paid_at: new Date().toISOString(),
       };
@@ -286,6 +323,48 @@ export function QueueClient({
       if (andPrint) {
         setPrintModal({ order: updatedOrder, format: "slip58" });
       }
+    });
+  }
+
+  function handleConfirmSwitch() {
+    if (!switchOrder) return;
+    const target = switchOrder;
+    if (switchMethod === "mixed") {
+      const c = Number(switchMixedCash) || 0;
+      const t = Number(switchMixedTransfer) || 0;
+      if (c <= 0 || t <= 0 || Math.abs(c + t - target.net_amount) > 0.01) {
+        toast.error("ยอดเงินสด + โอนต้องมากกว่า 0 ทั้งคู่ และรวมเท่ากับยอดสุทธิ");
+        return;
+      }
+    }
+    startTransition(async () => {
+      const res = await switchOrderPaymentMethod({
+        orderId: target.id,
+        paymentMethod: switchMethod,
+        ...(switchMethod === "mixed"
+          ? { cashAmount: Number(switchMixedCash), transferAmount: Number(switchMixedTransfer) }
+          : {}),
+        reason: switchReason,
+        requestId: switchRequestId.current,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      switchRequestId.current = newRequestId();
+      const updatedOrder: QueueOrderItem = {
+        ...target,
+        payment_method: res.paymentMethod,
+        receipt_no: res.receiptNo,
+        cash_amount: res.cashAmount,
+        transfer_amount: res.transferAmount,
+        receipt_history: res.receiptHistory,
+      };
+      setOrders((prev) => prev.map((o) => (o.id === target.id ? updatedOrder : o)));
+      setSwitchOrder(null);
+      toast.success(
+        `สลับวิธีชำระเรียบร้อย: ยกเลิก ${res.oldReceiptNo || target.order_no} → ออกเลขใหม่ ${res.receiptNo}`
+      );
     });
   }
 
@@ -504,13 +583,23 @@ export function QueueClient({
                       </div>
                       <div
                         className={`text-[11px] font-medium ${
-                          order.payment_method === "unpaid"
+                          order.payment_status !== "paid"
                             ? "text-amber-700 dark:text-amber-400"
                             : "text-muted-foreground"
                         }`}
                       >
-                        {PAYMENT_LABEL[order.payment_method]}
+                        {order.payment_status === "partial"
+                          ? `มัดจำแล้ว ฿${order.amount_paid.toLocaleString("th-TH")} (ค้าง ฿${Math.max(0, order.net_amount - order.amount_paid).toLocaleString("th-TH")})`
+                          : PAYMENT_LABEL[order.payment_method]}
                       </div>
+                      {order.payment_method === "mixed" && (
+                        <div className="text-[10px] tabular-nums text-muted-foreground">
+                          สด ฿{order.cash_amount.toLocaleString()} · โอน ฿{order.transfer_amount.toLocaleString()}
+                        </div>
+                      )}
+                      {order.cashier_name && (
+                        <div className="text-[10px] text-muted-foreground">โดย {order.cashier_name}</div>
+                      )}
                     </div>
                   </div>
 
@@ -585,20 +674,44 @@ export function QueueClient({
                   {/* Action Bar (44px touch targets) */}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {canEdit && order.payment_method === "unpaid" && order.status !== "cancelled" && (
+                      {canEdit &&
+                        (order.payment_status === "unpaid" || order.payment_status === "partial") &&
+                        order.status !== "cancelled" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isPending}
+                            onClick={() => {
+                              settleRequestId.current = newRequestId();
+                              setSettleMethod("transfer");
+                              setSettleMixedCash("");
+                              setSettleMixedTransfer("");
+                              setSettleDate(todayYmd);
+                              setSettleOrder(order);
+                            }}
+                            className="h-10 gap-1.5 border-[#14532D]/40 bg-[#EEF5F0] px-3 text-xs font-semibold text-[#14532D] hover:bg-[#DFECE3] dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          >
+                            <Wallet className="h-3.5 w-3.5" />
+                            {order.payment_status === "partial" ? "รับชำระยอดคงเหลือ" : "รับชำระเงิน"}
+                          </Button>
+                        )}
+                      {canEdit && order.payment_status === "paid" && order.status !== "cancelled" && (
                         <Button
                           type="button"
                           variant="outline"
                           disabled={isPending}
                           onClick={() => {
-                            settleRequestId.current = newRequestId();
-                            setSettleMethod("transfer");
-                            setSettleDate(todayYmd);
-                            setSettleOrder(order);
+                            switchRequestId.current = newRequestId();
+                            setSwitchMethod(order.payment_method === "cash" ? "transfer" : "cash");
+                            setSwitchMixedCash("");
+                            setSwitchMixedTransfer("");
+                            setSwitchReason("");
+                            setSwitchOrder(order);
                           }}
-                          className="h-10 gap-1.5 border-[#14532D]/40 bg-[#EEF5F0] px-3 text-xs font-semibold text-[#14532D] hover:bg-[#DFECE3] dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          title="สลับวิธีชำระเงิน (Void เลขใบเสร็จเก่า + ออกเลขใหม่อัตโนมัติ ไม่เกิดบิลซ้ำ)"
+                          className="h-10 gap-1 px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground"
                         >
-                          <Wallet className="h-3.5 w-3.5" /> รับชำระเงิน
+                          <ArrowLeftRight className="h-3.5 w-3.5" /> แก้วิธีจ่าย
                         </Button>
                       )}
                       {canEdit && order.status === "received" && (
@@ -747,30 +860,50 @@ export function QueueClient({
             </div>
             <div className="space-y-4 p-5">
               <div className="rounded-xl border border-[#D5E6DA] bg-[#EEF5F0]/70 p-3.5 text-center dark:border-emerald-900 dark:bg-emerald-950/30">
-                <div className="text-xs text-muted-foreground">ยอดสุทธิที่ต้องรับชำระ</div>
+                <div className="text-xs text-muted-foreground">
+                  {settleOrder.payment_status === "partial"
+                    ? `ยอดคงเหลือที่ต้องรับชำระ (มัดจำแล้ว ฿${settleOrder.amount_paid.toLocaleString("th-TH")})`
+                    : "ยอดสุทธิที่ต้องรับชำระ"}
+                </div>
                 <div className="mt-0.5 text-2xl font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
-                  ฿{settleOrder.net_amount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                  ฿
+                  {Math.max(
+                    0,
+                    settleOrder.net_amount - (settleOrder.payment_status === "partial" ? settleOrder.amount_paid : 0)
+                  ).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                 </div>
               </div>
 
               <div className="space-y-2">
                 <p className="text-xs font-semibold text-foreground">เลือกช่องทางรับเงิน (กำหนดหัวบิลอัตโนมัติ)</p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {(
                     [
-                      { id: "transfer", label: "โอนเงิน", code: "หัวบิล TR", icon: Smartphone },
-                      { id: "cash", label: "เงินสด", code: "หัวบิล CA", icon: Banknote },
-                      { id: "credit", label: "บัตรเครดิต", code: "หัวบิล CR", icon: CreditCard },
+                      { id: "transfer", label: "โอนเงิน", code: "TR", icon: Smartphone },
+                      { id: "cash", label: "เงินสด", code: "CA", icon: Banknote },
+                      { id: "mixed", label: "สด+โอน", code: "MX", icon: ArrowLeftRight },
+                      { id: "credit", label: "บัตรเครดิต", code: "CR", icon: CreditCard },
                     ] as const
                   ).map((m) => {
                     const Icon = m.icon;
                     const active = settleMethod === m.id;
+                    const rem = Math.max(
+                      0,
+                      settleOrder.net_amount - (settleOrder.payment_status === "partial" ? settleOrder.amount_paid : 0)
+                    );
                     return (
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => setSettleMethod(m.id)}
-                        className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-3 text-center transition-colors ${
+                        onClick={() => {
+                          setSettleMethod(m.id);
+                          if (m.id === "mixed" && !settleMixedCash && !settleMixedTransfer) {
+                            const half = Math.floor(rem / 2);
+                            setSettleMixedCash(String(half));
+                            setSettleMixedTransfer(String(rem - half));
+                          }
+                        }}
+                        className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2.5 text-center transition-colors ${
                           active
                             ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
                             : "border-border bg-background text-foreground hover:bg-muted"
@@ -783,6 +916,40 @@ export function QueueClient({
                     );
                   })}
                 </div>
+                {settleMethod === "mixed" && (
+                  <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/30 p-2.5 text-xs">
+                    <div>
+                      <label className="text-[11px] text-muted-foreground">ส่วนเงินสด (บาท)</label>
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        value={settleMixedCash}
+                        onChange={(e) => {
+                          setSettleMixedCash(e.target.value);
+                          const rem = Math.max(
+                            0,
+                            settleOrder.net_amount - (settleOrder.payment_status === "partial" ? settleOrder.amount_paid : 0)
+                          );
+                          const c = Number(e.target.value);
+                          if (Number.isFinite(c) && c >= 0 && c <= rem) {
+                            setSettleMixedTransfer(String(Math.round((rem - c) * 100) / 100));
+                          }
+                        }}
+                        className="mt-1 h-9 bg-background text-xs font-semibold tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-muted-foreground">ส่วนโอนเงิน (บาท)</label>
+                      <Input
+                        type="number"
+                        inputMode="decimal"
+                        value={settleMixedTransfer}
+                        onChange={(e) => setSettleMixedTransfer(e.target.value)}
+                        className="mt-1 h-9 bg-background text-xs font-semibold tabular-nums"
+                      />
+                    </div>
+                  </div>
+                )}
                 {settleMethod === "transfer" && settleOrder.net_amount > 0 && (
                   <Button
                     type="button"
@@ -827,6 +994,142 @@ export function QueueClient({
                   className="h-10 w-full text-xs font-medium"
                 >
                   ยืนยันรับเงินอย่างเดียว (ไม่พิมพ์)
+                </Button>
+              </div>
+            </div>
+          </div>
+        </ModalBackdrop>
+      )}
+
+      {/* ── Atomic Switch Payment Method Modal (Voids Old Receipt & Issues New TR/CA/MX) ── */}
+      {switchOrder && (
+        <ModalBackdrop onClose={() => setSwitchOrder(null)}>
+          <div className="my-auto w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+            <div className="flex items-center justify-between border-b border-border px-5 py-4">
+              <div>
+                <h3 className="text-base font-semibold text-foreground">สลับวิธีชำระเงิน (ไม่เกิดบิลซ้ำ)</h3>
+                <p className="text-xs text-muted-foreground">
+                  ใบเสร็จเดิม {switchOrder.receipt_no || switchOrder.order_no} · {switchOrder.customer_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSwitchOrder(null)}
+                aria-label="ปิด"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5 text-xs">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-amber-950 dark:border-amber-900 dark:bg-amber-950/35 dark:text-amber-200">
+                ระบบจะบันทึกยกเลิก (Void) ใบเสร็จเดิม <strong>{switchOrder.receipt_no || switchOrder.order_no}</strong> เก็บในประวัติ ออกเลขใหม่ให้ตรงวิธีชำระจริง และปรับยอดโอน/สดในบัญชีให้อัตโนมัติ (ยอดขายรวมไม่เบิ้ล)
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(
+                  [
+                    { id: "transfer", label: "โอนเงิน", code: "TR", icon: Smartphone },
+                    { id: "cash", label: "เงินสด", code: "CA", icon: Banknote },
+                    { id: "mixed", label: "สด+โอน", code: "MX", icon: ArrowLeftRight },
+                    { id: "credit", label: "บัตรเครดิต", code: "CR", icon: CreditCard },
+                  ] as const
+                ).map((m) => {
+                  const Icon = m.icon;
+                  const active = switchMethod === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setSwitchMethod(m.id);
+                        if (m.id === "mixed" && !switchMixedCash && !switchMixedTransfer) {
+                          const half = Math.floor(switchOrder.net_amount / 2);
+                          setSwitchMixedCash(String(half));
+                          setSwitchMixedTransfer(String(switchOrder.net_amount - half));
+                        }
+                      }}
+                      className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border px-2 py-2.5 text-center transition-colors ${
+                        active
+                          ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                          : "border-border bg-background text-foreground hover:bg-muted"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span className="text-xs font-semibold">{m.label}</span>
+                      <span className="text-[10px] opacity-80">{m.code}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {switchMethod === "mixed" && (
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/30 p-2.5">
+                  <div>
+                    <label className="text-[11px] text-muted-foreground">ส่วนเงินสด (บาท)</label>
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      value={switchMixedCash}
+                      onChange={(e) => {
+                        setSwitchMixedCash(e.target.value);
+                        const c = Number(e.target.value);
+                        if (Number.isFinite(c) && c >= 0 && c <= switchOrder.net_amount) {
+                          setSwitchMixedTransfer(String(Math.round((switchOrder.net_amount - c) * 100) / 100));
+                        }
+                      }}
+                      className="mt-1 h-9 bg-background text-xs font-semibold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] text-muted-foreground">ส่วนโอนเงิน (บาท)</label>
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      value={switchMixedTransfer}
+                      onChange={(e) => setSwitchMixedTransfer(e.target.value)}
+                      className="mt-1 h-9 bg-background text-xs font-semibold tabular-nums"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label htmlFor="switch_reason" className="text-xs font-medium text-foreground">
+                  เหตุผลการแก้ไข (เก็บในประวัติตรวจสอบ)
+                </label>
+                <Input
+                  id="switch_reason"
+                  value={switchReason}
+                  onChange={(e) => setSwitchReason(e.target.value)}
+                  placeholder="เช่น ลูกค้าเปลี่ยนใจจากจ่ายสดเป็นสแกนโอน"
+                  className="h-9 bg-background text-xs"
+                />
+              </div>
+
+              {switchOrder.receipt_history.length > 0 && (
+                <div className="rounded-lg border border-border bg-muted/30 p-2.5 text-[11px] text-muted-foreground">
+                  <div className="font-semibold text-foreground">ประวัติใบเสร็จเดิมของออเดอร์นี้:</div>
+                  {switchOrder.receipt_history.map((h, i) => (
+                    <div key={i} className="mt-0.5 tabular-nums">
+                      • {String(h.receipt_no ?? "-")} ({String(h.payment_method ?? "-")})
+                      {h.reason ? ` — ${String(h.reason)}` : ""}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 border-t border-border pt-3">
+                <Button type="button" variant="outline" onClick={() => setSwitchOrder(null)} className="h-9 text-xs">
+                  ยกเลิก
+                </Button>
+                <Button
+                  type="button"
+                  disabled={isPending}
+                  onClick={handleConfirmSwitch}
+                  className="h-9 bg-[#14532D] px-4 text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+                >
+                  {isPending ? "กำลังอัปเดต..." : "ยืนยันสลับวิธีชำระและออกเลขใหม่"}
                 </Button>
               </div>
             </div>

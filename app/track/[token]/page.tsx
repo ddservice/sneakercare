@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
@@ -26,11 +27,18 @@ export const metadata: Metadata = {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const STEPS = [
+const STEPS_TH = [
   { key: "received", label: "รับงานแล้ว", desc: "ตรวจรับและบันทึกเข้าระบบ" },
   { key: "in_progress", label: "กำลังดำเนินการ", desc: "ทำความสะอาด / สปา / ซ่อมแซม" },
   { key: "ready", label: "พร้อมส่งมอบ", desc: "งานเสร็จสมบูรณ์ รอรับสินค้า" },
   { key: "delivered", label: "ส่งมอบแล้ว", desc: "ลูกค้ารับสินค้าเรียบร้อย" },
+] as const;
+
+const STEPS_EN = [
+  { key: "received", label: "Received", desc: "Checked in & logged" },
+  { key: "in_progress", label: "In Progress", desc: "Cleaning / Spa / Restoration" },
+  { key: "ready", label: "Ready for Pickup", desc: "Finished & ready to collect" },
+  { key: "delivered", label: "Picked Up", desc: "Completed & delivered" },
 ] as const;
 
 const STEP_INDEX: Record<string, number> = {
@@ -45,11 +53,11 @@ function parsePhotos(raw: unknown): string[] {
   return raw.filter((v): v is string => typeof v === "string" && v.startsWith("http"));
 }
 
-function formatThaiDate(iso: string | null | undefined): string {
+function formatDisplayDate(iso: string | null | undefined, isEn: boolean): string {
   if (!iso) return "-";
-  const d = new Date(iso);
+  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
   if (Number.isNaN(d.getTime())) return "-";
-  return d.toLocaleDateString("th-TH", {
+  return d.toLocaleDateString(isEn ? "en-GB" : "th-TH", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -62,10 +70,14 @@ function formatBaht(amount: number): string {
 
 export default async function PublicOrderTrackPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams: Promise<{ lang?: string }>;
 }) {
-  const { token } = await params;
+  const [{ token }, sp] = await Promise.all([params, searchParams]);
+  const isEn = sp.lang === "en";
+  const STEPS = isEn ? STEPS_EN : STEPS_TH;
   if (!UUID_RE.test(token)) {
     notFound();
   }
@@ -192,15 +204,31 @@ export default async function PublicOrderTrackPage({
               )}
             </div>
           </div>
-          {shopPhone && (
-            <a
-              href={`tel:${shopPhone.replace(/[^0-9+]/g, "")}`}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#D5E6DA] bg-[#EEF5F0] px-3 text-xs font-semibold text-[#14532D] transition-colors hover:bg-[#DFECE3]"
-            >
-              <Phone className="h-3.5 w-3.5" />
-              โทรร้าน
-            </a>
-          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <div className="inline-flex rounded-xl border border-[#E6E2D8] bg-[#F7F6F2] p-0.5 text-[11px] font-semibold">
+              <Link
+                href={`/track/${token}`}
+                className={`rounded-lg px-2 py-1 ${!isEn ? "bg-[#14532D] text-white" : "text-[#6B675E]"}`}
+              >
+                TH
+              </Link>
+              <Link
+                href={`/track/${token}?lang=en`}
+                className={`rounded-lg px-2 py-1 ${isEn ? "bg-[#14532D] text-white" : "text-[#6B675E]"}`}
+              >
+                EN
+              </Link>
+            </div>
+            {shopPhone && (
+              <a
+                href={`tel:${shopPhone.replace(/[^0-9+]/g, "")}`}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[#D5E6DA] bg-[#EEF5F0] px-3 text-xs font-semibold text-[#14532D] transition-colors hover:bg-[#DFECE3]"
+              >
+                <Phone className="h-3.5 w-3.5" />
+                {isEn ? "Call" : "โทรร้าน"}
+              </a>
+            )}
+          </div>
         </header>
 
         {/* ── Order Summary & Live Status ── */}
@@ -208,28 +236,39 @@ export default async function PublicOrderTrackPage({
           <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#EFECE4] pb-4">
             <div>
               <p className="text-[11px] font-medium uppercase tracking-wider text-[#6B675E]">
-                {order.receipt_no ? "ใบเสร็จรับเงิน / ใบรับงาน" : "ใบรับงานบริการ"}
+                {isEn
+                  ? order.receipt_no
+                    ? "Receipt / Job Ticket"
+                    : "Service Ticket"
+                  : order.receipt_no
+                    ? "ใบเสร็จรับเงิน / ใบรับงาน"
+                    : "ใบรับงานบริการ"}
               </p>
               <p className="mt-0.5 font-mono text-base font-bold tracking-tight text-[#14532D]">
                 {order.receipt_no || order.order_no}
               </p>
               {order.receipt_no && order.receipt_no !== order.order_no && (
-                <p className="font-mono text-[11px] text-[#6B675E]">อ้างอิงใบงาน {order.order_no}</p>
+                <p className="font-mono text-[11px] text-[#6B675E]">
+                  {isEn ? "Ref" : "อ้างอิงใบงาน"} {order.order_no}
+                </p>
               )}
               <p className="mt-1 text-xs text-[#6B675E]">
-                ลูกค้า: <span className="font-semibold text-[#1C1B18]">{order.customer_name}</span>
+                {isEn ? "Customer:" : "ลูกค้า:"}{" "}
+                <span className="font-semibold text-[#1C1B18]">{order.customer_name}</span>
               </p>
             </div>
             <div className="text-right">
-              <p className="text-[11px] text-[#6B675E]">วันที่รับงาน</p>
+              <p className="text-[11px] text-[#6B675E]">{isEn ? "Drop-off Date" : "วันที่รับงาน"}</p>
               <p className="mt-0.5 text-xs font-semibold tabular-nums text-[#1C1B18]">
-                {formatThaiDate(order.received_at)}
+                {formatDisplayDate(order.received_at, isEn)}
               </p>
               {order.due_date && !isCancelled && status !== "delivered" && (
                 <div className="mt-2">
-                  <p className="text-[11px] text-[#6B675E]">กำหนดรับโดยประมาณ</p>
+                  <p className="text-[11px] text-[#6B675E]">
+                    {isEn ? "Est. Pickup" : "กำหนดรับโดยประมาณ"}
+                  </p>
                   <p className="mt-0.5 text-xs font-bold tabular-nums text-[#14532D]">
-                    {formatThaiDate(order.due_date)}
+                    {formatDisplayDate(order.due_date, isEn)}
                   </p>
                 </div>
               )}

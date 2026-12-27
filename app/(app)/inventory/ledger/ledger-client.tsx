@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
   Download,
@@ -94,6 +95,7 @@ export function LedgerClient({
   const [movementDate, setMovementDate] = useState(bangkokToday);
   const [counterparty, setCounterparty] = useState("");
   const [forPartner, setForPartner] = useState("");
+  const [viaAccount, setViaAccount] = useState("");
   const [amount, setAmount] = useState("");
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
@@ -126,7 +128,7 @@ export function LedgerClient({
         if (!hitCounterparty && !hitForPartner) return false;
       }
       if (q) {
-        const hay = `${m.title} ${m.counterparty} ${m.for_partner ?? ""} ${m.note} ${CAPITAL_CATEGORIES[m.category]?.label ?? ""}`.toLowerCase();
+        const hay = `${m.title} ${m.counterparty} ${m.for_partner ?? ""} ${m.via_account ?? ""} ${m.note} ${CAPITAL_CATEGORIES[m.category]?.label ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -140,6 +142,7 @@ export function LedgerClient({
     setMovementDate(bangkokToday());
     setCounterparty("");
     setForPartner("");
+    setViaAccount("");
     setAmount("");
     setTitle("");
     setNote("");
@@ -154,6 +157,7 @@ export function LedgerClient({
     setMovementDate(row.movement_date);
     setCounterparty(row.counterparty);
     setForPartner(row.for_partner ?? "");
+    setViaAccount(row.via_account ?? "");
     setAmount(String(row.amount));
     setTitle(row.title);
     setNote(row.note);
@@ -194,7 +198,8 @@ export function LedgerClient({
       direction,
       category,
       counterparty: counterparty.trim(),
-      forPartner: direction === "out" && forPartner.trim() ? forPartner.trim() : null,
+      forPartner: forPartner.trim() ? forPartner.trim() : null,
+      viaAccount: viaAccount.trim() ? viaAccount.trim() : null,
       amount: numericAmount,
       title: title.trim(),
       note: note.trim(),
@@ -248,7 +253,8 @@ export function LedgerClient({
       ทิศทาง: m.direction === "in" ? "โอนเข้าบริษัท" : "โอนออกจากบริษัท",
       ประเภท: CAPITAL_CATEGORIES[m.category]?.label ?? m.category,
       ผู้โอนเข้า_ผู้รับเงิน: m.counterparty,
-      หักยอดสำรองจ่ายของ: m.for_partner || (m.category === "reimburse_partner" ? m.counterparty : "-"),
+      หักยอด_เจ้าของรายการ: m.for_partner || (m.category === "reimburse_partner" ? m.counterparty : "-"),
+      โอนผ่านบัญชี: m.via_account || "-",
       รายการ: m.title,
       "โอนเข้า (บาท)": m.direction === "in" ? m.amount : 0,
       "โอนออก (บาท)": m.direction === "out" ? m.amount : 0,
@@ -262,6 +268,7 @@ export function LedgerClient({
       "โอนเข้า บช. บริษัทแล้ว (บาท)": p.capitalTransferredIn,
       "เบิกคืน/จ่ายแทนแล้ว (บาท)": p.reimbursedOut,
       "สำรองจ่ายคงค้างรอเบิกคืน (บาท)": p.unreimbursedBalance,
+      "เงินยืมกรรมการคงค้างคืนบริษัท (บาท)": p.outstandingLoan,
       "ลงเงินสุทธิรวม (บาท)": p.netContributed,
     }));
 
@@ -405,6 +412,37 @@ export function LedgerClient({
         </div>
       </div>
 
+      {/* ── Director Loan Year-End Alert Banner ── */}
+      {summary.totalOutstandingLoans > 0 && (
+        <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-800/70 dark:bg-amber-950/35 dark:text-amber-200">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div className="space-y-0.5">
+              <p className="font-semibold">
+                มียอดเงินยืมกรรมการคงค้างคืนให้บริษัท ฿{fmtMoney(summary.totalOutstandingLoans)}
+              </p>
+              <p className="text-[11px] opacity-90">
+                ควรโอนคืนเข้าบัญชีบริษัท หรือทำใบสำคัญหักกลบกับยอดเงินสำรองจ่ายกรรมการให้จบก่อนปิดงบวันที่ 31 ธ.ค. เพื่อลดความเสี่ยงการประเมินดอกเบี้ยรับและภาษีธุรกิจเฉพาะ (3.3%)
+              </p>
+            </div>
+          </div>
+          {canEdit && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                openCreateModal("in");
+                setCategory("director_loan_repay");
+              }}
+              className="h-8 border-amber-400 bg-white/80 text-xs font-semibold text-amber-900 hover:bg-white dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+            >
+              + บันทึกคืนเงินยืม
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* ── Partner Transparent Summary (Synced with Inventory & Movements) ── */}
       {summary.partners.length > 0 && (
         <section className="overflow-hidden rounded-xl border border-border bg-card">
@@ -454,6 +492,11 @@ export function LedgerClient({
                     <div>โอนเข้า บช. บริษัท: <span className="font-medium text-emerald-700 dark:text-emerald-400">฿{fmtMoney(p.capitalTransferredIn)}</span></div>
                     <div>เบิกคืน/จ่ายแทนแล้ว: <span className="font-medium text-foreground">฿{fmtMoney(p.reimbursedOut)}</span></div>
                     <div>คงค้างรอเบิกคืน: <span className="font-medium text-amber-700 dark:text-amber-400">฿{fmtMoney(p.unreimbursedBalance)}</span></div>
+                    {p.outstandingLoan > 0 && (
+                      <div className="col-span-2 text-rose-700 dark:text-rose-400">
+                        ค้างคืนเงินยืมบริษัท: <span className="font-bold">฿{fmtMoney(p.outstandingLoan)}</span>
+                      </div>
+                    )}
                   </div>
                 </button>
               );
@@ -470,6 +513,7 @@ export function LedgerClient({
                   <th className="px-3 py-2.5 text-right font-semibold">โอนเข้า บช. บริษัทแล้ว</th>
                   <th className="px-3 py-2.5 text-right font-semibold">เบิกคืน / จ่ายแทนแล้ว</th>
                   <th className="px-3 py-2.5 text-right font-semibold">คงค้างรอเบิกคืน</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">ค้างคืนเงินยืม กก.</th>
                   <th className="px-4 py-2.5 text-right font-semibold">ลงเงินสุทธิรวม</th>
                 </tr>
               </thead>
@@ -497,6 +541,15 @@ export function LedgerClient({
                       <td className="px-3 py-2.5 text-right text-muted-foreground">฿{fmtMoney(p.reimbursedOut)}</td>
                       <td className="px-3 py-2.5 text-right font-medium text-amber-700 dark:text-amber-400">
                         ฿{fmtMoney(p.unreimbursedBalance)}
+                      </td>
+                      <td
+                        className={`px-3 py-2.5 text-right font-semibold ${
+                          p.outstandingLoan > 0
+                            ? "text-rose-700 dark:text-rose-400"
+                            : "text-muted-foreground"
+                        }`}
+                      >
+                        {p.outstandingLoan > 0 ? `฿${fmtMoney(p.outstandingLoan)}` : "—"}
                       </td>
                       <td className="px-4 py-2.5 text-right font-bold text-[#14532D] dark:text-emerald-300">
                         ฿{fmtMoney(p.netContributed)}
@@ -577,7 +630,12 @@ export function LedgerClient({
                       <span className="font-medium text-foreground">{row.counterparty}</span>
                       {row.for_partner && (
                         <span className="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px]">
-                          หักยอดสำรองจ่าย: {row.for_partner}
+                          เจ้าของรายการ: {row.for_partner}
+                        </span>
+                      )}
+                      {row.via_account && (
+                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+                          โอนผ่าน: {row.via_account}
                         </span>
                       )}
                     </div>
@@ -680,7 +738,12 @@ export function LedgerClient({
                       <div className="font-medium text-foreground">{row.counterparty}</div>
                       {row.for_partner && (
                         <div className="mt-0.5 text-[10px] text-muted-foreground">
-                          หักยอดสำรองจ่าย: <span className="font-medium text-foreground">{row.for_partner}</span>
+                          เจ้าของรายการ / หักยอด: <span className="font-medium text-foreground">{row.for_partner}</span>
+                        </div>
+                      )}
+                      {row.via_account && (
+                        <div className="mt-0.5 text-[10px] text-amber-800 dark:text-amber-300">
+                          โอนผ่านบัญชี: <span className="font-medium">{row.via_account}</span>
                         </div>
                       )}
                     </td>
@@ -873,25 +936,42 @@ export function LedgerClient({
                   </datalist>
                 </div>
 
-                {direction === "out" && (
-                  <div className="space-y-1">
-                    <Label htmlFor="cap-for-partner" className="text-xs font-medium text-foreground">
-                      หักยอดสำรองจ่ายของ (ไม่บังคับ)
-                    </Label>
-                    <Input
-                      id="cap-for-partner"
-                      list="capital-partner-suggestions"
-                      value={forPartner}
-                      onChange={(e) => setForPartner(e.target.value)}
-                      placeholder={
-                        category === "intercompany_pay"
+                <div className="space-y-1">
+                  <Label htmlFor="cap-for-partner" className="text-xs font-medium text-foreground">
+                    {category === "director_loan_out" || category === "director_loan_repay"
+                      ? "ชื่อกรรมการผู้ยืม/คืนจริง (ไม่บังคับ)"
+                      : direction === "in"
+                        ? "นับเป็นยอดของหุ้นส่วน (ไม่บังคับ)"
+                        : "หักยอดสำรองจ่ายของ (ไม่บังคับ)"}
+                  </Label>
+                  <Input
+                    id="cap-for-partner"
+                    list="capital-partner-suggestions"
+                    value={forPartner}
+                    onChange={(e) => setForPartner(e.target.value)}
+                    placeholder={
+                      category === "director_loan_out" || category === "director_loan_repay"
+                        ? "เช่น เอ็ม (ถ้าชื่อผู้โอน/รับเป็นบัญชีคนอื่น)"
+                        : category === "intercompany_pay"
                           ? "เช่น เอ็ม (หักยอดเบิกคืนเอ็ม)"
-                          : "เว้นว่างถ้าตรงกับชื่อผู้รับ"
-                      }
-                      className="h-9 bg-background text-xs"
-                    />
-                  </div>
-                )}
+                          : "เว้นว่างถ้าตรงกับชื่อผู้โอน/ผู้รับ"
+                    }
+                    className="h-9 bg-background text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="cap-via-account" className="text-xs font-medium text-foreground">
+                  โอนผ่านบัญชีบุคคลอื่น / ช่องทางพิเศษ (ไม่บังคับ)
+                </Label>
+                <Input
+                  id="cap-via-account"
+                  value={viaAccount}
+                  onChange={(e) => setViaAccount(e.target.value)}
+                  placeholder="เช่น โอนผ่านบัญชีไมโล (SCB X0710) — ช่วยให้นักบัญชีลงบัญชีไม่ผิดคน"
+                  className="h-9 bg-background text-xs"
+                />
               </div>
 
               <div className="space-y-1">

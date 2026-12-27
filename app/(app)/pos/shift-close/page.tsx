@@ -9,7 +9,8 @@ import { PageHeader } from "@/components/page-header";
 import { PosNav } from "@/components/pos-nav";
 import { NeedBranchEmpty } from "@/components/need-branch-empty";
 import { ShiftCloseClient } from "./shift-close-client";
-import type { CashShiftRow } from "@/app/actions/cash-shifts";
+import type { CashShiftRow, PettyCashOutRow } from "@/app/actions/cash-shifts";
+import { fetchCashierPins, getActiveCashierName } from "@/app/actions/cashier-pins";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export default async function PosShiftClosePage({
       <div className="space-y-4">
         <PageHeader
           title="ปิดกะ / นับเงินสดในลิ้นชัก"
-          description="กระทบยอดเงินสดในลิ้นชักจริงเทียบกับยอดรับเงินสด (CA) ในระบบประจำวัน"
+          description="กระทบยอดเงินสดในลิ้นชักจริงเทียบกับยอดรับเงินสด (CA) และรายการจ่ายเงินสดย่อยประจำวัน"
         />
         <PosNav showDailyEntry={tenantId === "00000000-0000-0000-0000-000000000001"} />
         <NeedBranchEmpty
@@ -57,14 +58,28 @@ export default async function PosShiftClosePage({
     .order("created_at", { ascending: false })
     .limit(30);
 
+  let pettyQuery = supabase
+    .from("sc_cash_shift_outs")
+    .select(
+      "id, branch_id, shift_id, out_date, category_key, title, amount, slip_url, expense_entry_id, opex_id, created_by_name, created_at"
+    )
+    .eq("branch_id", branchId)
+    .eq("out_date", shiftDate)
+    .order("created_at", { ascending: false });
+
   if (tenantId) {
     shiftsQuery = shiftsQuery.eq("tenant_id", tenantId);
+    pettyQuery = pettyQuery.eq("tenant_id", tenantId);
   }
 
-  const [systemTotals, { data: shiftRows }] = await Promise.all([
-    computeShiftSystemSales(tenantId, shiftDate),
-    shiftsQuery,
-  ]);
+  const [systemTotals, { data: shiftRows }, { data: pettyRows }, cashierPins, activeCashierName] =
+    await Promise.all([
+      computeShiftSystemSales(tenantId, shiftDate),
+      shiftsQuery,
+      pettyQuery,
+      fetchCashierPins(branchId),
+      getActiveCashierName(),
+    ]);
 
   const history: CashShiftRow[] = (shiftRows ?? []).map((r) => ({
     id: r.id,
@@ -82,6 +97,24 @@ export default async function PosShiftClosePage({
     created_at: r.created_at,
   }));
 
+  const pettyOuts: PettyCashOutRow[] = (pettyRows ?? []).map((r) => ({
+    id: r.id,
+    branch_id: r.branch_id,
+    shift_id: r.shift_id ?? null,
+    out_date: r.out_date,
+    category_key: r.category_key,
+    title: r.title,
+    amount: Number(r.amount ?? 0),
+    slip_url: r.slip_url ?? null,
+    expense_entry_id: r.expense_entry_id ?? null,
+    opex_id: r.opex_id ?? null,
+    created_by_name: r.created_by_name ?? "",
+    created_at: r.created_at,
+  }));
+
+  // ยอดเงินสดสะสมคงเหลือล่าสุดจากกะก่อนหน้า (ใช้ตั้งต้นยอดเงินสดต่อเนื่องข้ามวัน)
+  const previousClosedShift = history.find((h) => h.shift_date < shiftDate) ?? null;
+
   return (
     <ShiftCloseClient
       branchId={branchId}
@@ -89,8 +122,15 @@ export default async function PosShiftClosePage({
       systemCashSales={systemTotals.systemCashSales}
       systemTransferSales={systemTotals.systemTransferSales}
       initialHistory={history}
+      initialPettyOuts={pettyOuts}
+      previousActualCash={previousClosedShift?.actual_cash ?? null}
+      previousShiftDate={previousClosedShift?.shift_date ?? null}
       canEdit={canEdit}
       showDailyEntry={tenantId === "00000000-0000-0000-0000-000000000001"}
+      cashierPins={cashierPins}
+      initialActiveCashier={activeCashierName}
+      fallbackUserName={profile.display_name || profile.username || "Admin"}
+      isAdmin={profile.role === "admin" || profile.role === "super_admin"}
     />
   );
 }

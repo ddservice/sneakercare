@@ -34,6 +34,7 @@ type CapitalMovementInput = {
   category: CapitalCategory;
   counterparty: string;
   forPartner?: string | null;
+  viaAccount?: string | null;
   amount: number;
   title: string;
   note?: string;
@@ -49,6 +50,7 @@ function validateMovementInput(input: CapitalMovementInput):
         category: CapitalCategory;
         counterparty: string;
         for_partner: string | null;
+        via_account: string | null;
         amount: number;
         title: string;
         note: string;
@@ -74,6 +76,8 @@ function validateMovementInput(input: CapitalMovementInput):
   }
   const forPartnerRaw = String(input.forPartner ?? "").trim().slice(0, 80);
   const forPartner = forPartnerRaw || null;
+  const viaAccountRaw = String(input.viaAccount ?? "").trim().slice(0, 120);
+  const viaAccount = viaAccountRaw || null;
   const amount = Math.round(Number(input.amount) * 100) / 100;
   if (!Number.isFinite(amount) || amount <= 0 || amount >= 100_000_000) {
     return { ok: false, error: "จำนวนเงินต้องมากกว่า 0 และน้อยกว่า 100,000,000 บาท" };
@@ -96,6 +100,7 @@ function validateMovementInput(input: CapitalMovementInput):
       category,
       counterparty,
       for_partner: forPartner,
+      via_account: viaAccount,
       amount,
       title,
       note,
@@ -118,6 +123,7 @@ function mapRow(r: Record<string, unknown>): CapitalMovementRow {
         : "other_in") as CapitalCategory,
     counterparty: String(r.counterparty ?? ""),
     for_partner: r.for_partner ? String(r.for_partner) : null,
+    via_account: r.via_account ? String(r.via_account) : null,
     amount: Number(r.amount ?? 0),
     title: String(r.title ?? ""),
     note: String(r.note ?? ""),

@@ -102,6 +102,7 @@ export default async function InventoryCapitalLedgerPage() {
         : "other_in") as CapitalCategory,
     counterparty: r.counterparty,
     for_partner: r.for_partner ?? null,
+    via_account: (r as { via_account?: string | null }).via_account ?? null,
     amount: Number(r.amount ?? 0),
     title: r.title,
     note: r.note ?? "",

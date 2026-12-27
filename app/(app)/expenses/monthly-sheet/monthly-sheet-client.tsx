@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   ArrowLeft,
   Building2,
+  CalendarClock,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -14,6 +15,7 @@ import {
   Landmark,
   Printer,
   Receipt,
+  Send,
   Users,
   Zap,
 } from "lucide-react";
@@ -22,7 +24,11 @@ import type {
   RentalRecord,
   StaffPayslip,
 } from "@/app/actions/expenses";
-import type { PartnerMonthlyReportPayload } from "@/app/actions/partners";
+import {
+  recordExpressCommissionExpense,
+  type PartnerMonthlyReportPayload,
+} from "@/app/actions/partners";
+import type { TaxFilingCalendarSummary } from "@/lib/tax-calendar";
 import {
   computeMonthlyWaterfall,
   type MonthlyDailyRow,
@@ -89,6 +95,9 @@ export function MonthlySheetClient({
   stockCheck,
   partnerReport,
   whtSummary,
+  taxCalendar,
+  rosterAttendance = [],
+  canWriteExpenses = false,
 }: {
   periodYm: string;
   monthMY: string;
@@ -106,9 +115,44 @@ export function MonthlySheetClient({
   stockCheck: { month: string; stockPurchases: number; supplyExpenses: number } | null;
   partnerReport: PartnerMonthlyReportPayload;
   whtSummary: { pnd3: number; pnd53: number; total: number };
+  taxCalendar: TaxFilingCalendarSummary;
+  rosterAttendance?: Array<{
+    employeeName: string;
+    absentDays: number;
+    leaveDays: number;
+    lateDays: number;
+    otHours: number;
+    pairs: number;
+  }>;
+  canWriteExpenses?: boolean;
 }) {
   const router = useRouter();
   const [onlyActiveDays, setOnlyActiveDays] = useState(false);
+  const [isExpressPending, startExpressTransition] = useTransition();
+
+  function handlePostExpressCommission() {
+    if (partnerReport.express.totalCommission <= 0) return;
+    if (
+      !confirm(
+        `ส่งค่าคอมซักด่วน (${partnerReport.express.totalQty} คู่ = ${money(partnerReport.express.totalCommission)}) ลงเป็นรายจ่ายประจำเดือน ${formatYmThai(periodYm)} ใช่หรือไม่?`
+      )
+    ) {
+      return;
+    }
+    startExpressTransition(async () => {
+      const res = await recordExpressCommissionExpense({
+        periodYm,
+        totalQty: partnerReport.express.totalQty,
+        totalCommission: partnerReport.express.totalCommission,
+      });
+      if (!res.success) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("บันทึกค่าคอมซักด่วนลงหน้ารายจ่ายเรียบร้อยแล้ว");
+      router.refresh();
+    });
+  }
 
   const monthOptions = useMemo(() => {
     const now = new Date();
@@ -603,24 +647,60 @@ export function MonthlySheetClient({
                   </div>
                 </div>
               ))}
-              <div className="flex items-center justify-between gap-2 bg-muted/20 px-4 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/20 px-4 py-2">
                 <span className="flex items-center gap-1 font-medium text-foreground">
                   <Zap className="h-3.5 w-3.5 text-amber-500" />
                   งานซักด่วน ({partnerReport.express.totalQty} คู่/ชิ้น)
                 </span>
-                <span className="font-semibold tabular-nums text-foreground">
-                  ค่าคอม {money(partnerReport.express.totalCommission)}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-semibold tabular-nums text-foreground">
+                    ค่าคอม {money(partnerReport.express.totalCommission)}
+                  </span>
+                  {canWriteExpenses && partnerReport.express.totalCommission > 0 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isExpressPending}
+                      onClick={handlePostExpressCommission}
+                      className="h-7 gap-1 px-2 text-[11px] font-semibold text-[#14532D] print:hidden dark:text-emerald-300"
+                    >
+                      <Send className="h-3 w-3" /> ลงรายจ่าย
+                    </Button>
+                  )}
+                </div>
               </div>
+              {rosterAttendance.length > 0 && (
+                <div className="space-y-1 bg-card px-4 py-2.5">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+                    <span>สรุปวันหยุด / ขาด-ลา-สาย / OT จากตารางเวร (/roster)</span>
+                    <Link href="/roster" className="text-[#14532D] hover:underline dark:text-emerald-400 print:hidden">
+                      เปิดตารางเวร →
+                    </Link>
+                  </div>
+                  <div className="divide-y divide-border/50">
+                    {rosterAttendance.map((r) => (
+                      <div key={r.employeeName} className="flex flex-wrap items-center justify-between gap-2 py-1 text-[11px] tabular-nums">
+                        <span className="font-medium text-foreground">{r.employeeName}</span>
+                        <span className="text-muted-foreground">
+                          ขาด {r.absentDays} · ลา {r.leaveDays} · สาย {r.lateDays}
+                          {r.otHours > 0 ? ` · OT ${r.otHours} ชม.` : ""}
+                          {r.pairs > 0 ? ` · ${r.pairs} คู่` : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Block 6: WHT Summary */}
+          {/* Block 6: Monthly Tax & SSO Calendar (Due 15th of Next Month) */}
           <div className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="flex items-center justify-between border-b border-border bg-muted/30 px-4 py-2.5">
               <h2 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <Landmark className="h-3.5 w-3.5 text-[#14532D] dark:text-emerald-400" />
-                6. ภาษีหัก ณ ที่จ่าย (ภ.ง.ด.3 / ภ.ง.ด.53)
+                6. ปฏิทินภาษี &amp; ประกันสังคมของงวดนี้ (ยื่นเดือนถัดไป)
               </h2>
               <Link
                 href="/tax-filing"
@@ -629,19 +709,33 @@ export function MonthlySheetClient({
                 ยื่นภาษี →
               </Link>
             </div>
-            <div className="grid grid-cols-3 divide-x divide-border text-center text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-amber-50/70 px-4 py-2 text-[11px] text-amber-950 dark:bg-amber-950/30 dark:text-amber-200">
+              <span className="flex items-center gap-1.5 font-semibold">
+                <CalendarClock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                กำหนดยื่นออนไลน์ (ภ.ง.ด.1 / ภ.ง.ด.3 / ภ.ง.ด.53 / ปกส.):
+              </span>
+              <span className="font-bold tabular-nums">
+                ภายในวันที่ {taxCalendar.onlineDueThai}
+                {taxCalendar.wasShiftedForWeekend ? " (เลื่อนจาก ส./อา.)" : ""}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 divide-x divide-y divide-border text-center text-xs sm:grid-cols-4 sm:divide-y-0">
               <div className="p-2.5">
-                <p className="text-[11px] text-muted-foreground">ภ.ง.ด.3</p>
+                <p className="text-[11px] text-muted-foreground">ภ.ง.ด.3 (ค่าเช่า/บุคคล)</p>
                 <p className="mt-0.5 font-semibold tabular-nums">{money(whtSummary.pnd3)}</p>
               </div>
               <div className="p-2.5">
-                <p className="text-[11px] text-muted-foreground">ภ.ง.ด.53</p>
+                <p className="text-[11px] text-muted-foreground">ภ.ง.ด.53 (นิติบุคคล)</p>
                 <p className="mt-0.5 font-semibold tabular-nums">{money(whtSummary.pnd53)}</p>
               </div>
               <div className="p-2.5">
-                <p className="text-[11px] text-muted-foreground">รวมนำส่ง</p>
+                <p className="text-[11px] text-muted-foreground">ภ.ง.ด.1 (เงินเดือน {taxCalendar.pnd1StaffCount} คน)</p>
+                <p className="mt-0.5 font-semibold tabular-nums">{money(taxCalendar.pnd1GrossSalary)}</p>
+              </div>
+              <div className="p-2.5">
+                <p className="text-[11px] text-muted-foreground">ประกันสังคม ม.33 (รวม 2 ฝั่ง)</p>
                 <p className="mt-0.5 font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
-                  {money(whtSummary.total)}
+                  {money(taxCalendar.ssoTotalRemittance)}
                 </p>
               </div>
             </div>

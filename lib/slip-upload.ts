@@ -32,7 +32,7 @@ function hasValidImageBytes(buf: Buffer, mime: string): boolean {
 
 export async function storeSlipFile(
   tenantId: string,
-  folder: "purchases" | "expenses" | "capital",
+  folder: "purchases" | "expenses" | "capital" | "petty-cash",
   file: FormDataEntryValue | null
 ): Promise<{ success: true; url: string } | { success: false; error: string }> {
   if (!(file instanceof File) || file.size === 0) {

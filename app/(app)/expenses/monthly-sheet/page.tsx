@@ -6,7 +6,9 @@ import { fetchAllExpensesData } from "@/app/actions/expenses";
 import { fetchPartnerMonthlyReport } from "@/app/actions/partners";
 import { fetchShopProfile } from "@/app/actions/shop-settings";
 import { buildMonthlyDailyGrid } from "@/lib/monthly-pnl";
+import { buildMonthlyTaxCalendar } from "@/lib/tax-calendar";
 import { classifyExpenseCategory } from "@/lib/expense-categories";
+import { canWrite } from "@/lib/permissions";
 import { num } from "@/lib/db-rows";
 import { MonthlySheetClient } from "./monthly-sheet-client";
 
@@ -58,17 +60,25 @@ export default async function MonthlyPnlSheetPage({
     .lte("payment_date", dateTo);
   if (tenantId) whtQ = whtQ.eq("tenant_id", tenantId);
 
+  let staffStatsQ = admin
+    .from("sc_staff_daily_stats")
+    .select("employee_name, attendance_status, ot_hours, pairs_handled")
+    .gte("stat_date", dateFrom)
+    .lte("stat_date", dateTo);
+  if (tenantId) staffStatsQ = staffStatsQ.eq("tenant_id", tenantId);
+
   const branchQ = branchId
     ? admin.from("branches").select("name").eq("id", branchId).maybeSingle()
     : Promise.resolve({ data: null });
 
-  const [expensesData, partnerReport, shopProfile, salesRes, whtRes, branchRes] =
+  const [expensesData, partnerReport, shopProfile, salesRes, whtRes, staffStatsRes, branchRes] =
     await Promise.all([
       fetchAllExpensesData(monthMY),
       fetchPartnerMonthlyReport(periodYm),
       fetchShopProfile(),
       salesQ,
       whtQ,
+      staffStatsQ,
       branchQ,
     ]);
 
@@ -89,6 +99,36 @@ export default async function MonthlyPnlSheetPage({
     const tax = num(w.tax_amount);
     if (w.form_type === "PND3") whtPnd3 += tax;
     else if (w.form_type === "PND53") whtPnd53 += tax;
+  }
+
+  const taxCalendar = buildMonthlyTaxCalendar({
+    periodYm,
+    pnd3Amount: whtPnd3,
+    pnd53Amount: whtPnd53,
+    payslips: expensesData.payslips,
+  });
+
+  const rosterMap = new Map<
+    string,
+    { employeeName: string; absentDays: number; leaveDays: number; lateDays: number; otHours: number; pairs: number }
+  >();
+  for (const s of staffStatsRes.data ?? []) {
+    const name = String(s.employee_name ?? "").trim();
+    if (!name) continue;
+    const cur = rosterMap.get(name) ?? {
+      employeeName: name,
+      absentDays: 0,
+      leaveDays: 0,
+      lateDays: 0,
+      otHours: 0,
+      pairs: 0,
+    };
+    if (s.attendance_status === "absent") cur.absentDays += 1;
+    else if (s.attendance_status === "leave") cur.leaveDays += 1;
+    else if (s.attendance_status === "late") cur.lateDays += 1;
+    cur.otHours += num(s.ot_hours);
+    cur.pairs += num(s.pairs_handled);
+    rosterMap.set(name, cur);
   }
 
   return (
@@ -116,6 +156,9 @@ export default async function MonthlyPnlSheetPage({
         pnd53: Math.round(whtPnd53 * 100) / 100,
         total: Math.round((whtPnd3 + whtPnd53) * 100) / 100,
       }}
+      taxCalendar={taxCalendar}
+      rosterAttendance={Array.from(rosterMap.values())}
+      canWriteExpenses={canWrite(profile.role, "expenses", profile.module_permissions)}
     />
   );
 }

@@ -60,30 +60,57 @@ export default async function PosQueuePage() {
     }
   }
 
-  const orders: QueueOrderItem[] = (rawOrders ?? []).map((o) => ({
-    id: o.id,
-    order_no: o.order_no,
-    receipt_no: text(o.receipt_no) || null,
-    paid_at: text(o.paid_at) || null,
-    public_token: text(o.public_token) || null,
-    customer_name: o.customer_name,
-    customer_phone: o.customer_phone,
-    shoe_brand: text(o.shoe_brand) || null,
-    shoe_model: text(o.shoe_model) || null,
-    shoe_color: text(o.shoe_color) || null,
-    shoe_size: text(o.shoe_size) || null,
-    status: (text(o.status) || "received") as QueueOrderItem["status"],
-    payment_method: (text(o.payment_method) || "unpaid") as QueueOrderItem["payment_method"],
-    gross_amount: num(o.total_amount),
-    discount_amount: num(o.discount_amount),
-    net_amount: num(o.net_amount),
-    received_at: text(o.received_at),
-    due_date: o.due_date ? text(o.due_date).slice(0, 10) : null,
-    notes: text(o.note) || null,
-    before_photos: parsePhotos(o.before_photos),
-    after_photos: parsePhotos(o.after_photos),
-    services: itemsByOrder.get(o.id) ?? [],
-  }));
+  const orders: QueueOrderItem[] = (rawOrders ?? []).map((o) => {
+    const payMethod = (text(o.payment_method) || "unpaid") as QueueOrderItem["payment_method"];
+    const payStatusRaw = text(o.payment_status);
+    const paymentStatus: QueueOrderItem["payment_status"] =
+      payStatusRaw === "partial"
+        ? "partial"
+        : payStatusRaw === "unpaid" || payMethod === "unpaid"
+          ? "unpaid"
+          : "paid";
+    const netAmt = num(o.net_amount);
+    const cashAmt = num(o.cash_amount);
+    const transferAmt = num(o.transfer_amount);
+    const amtPaid =
+      o.amount_paid != null && Number(o.amount_paid) > 0
+        ? num(o.amount_paid)
+        : paymentStatus === "paid"
+          ? netAmt
+          : cashAmt + transferAmt;
+    return {
+      id: o.id,
+      order_no: o.order_no,
+      receipt_no: text(o.receipt_no) || null,
+      paid_at: text(o.paid_at) || null,
+      public_token: text(o.public_token) || null,
+      customer_name: o.customer_name,
+      customer_phone: o.customer_phone,
+      shoe_brand: text(o.shoe_brand) || null,
+      shoe_model: text(o.shoe_model) || null,
+      shoe_color: text(o.shoe_color) || null,
+      shoe_size: text(o.shoe_size) || null,
+      status: (text(o.status) || "received") as QueueOrderItem["status"],
+      payment_method: payMethod,
+      payment_status: paymentStatus,
+      gross_amount: num(o.total_amount),
+      discount_amount: num(o.discount_amount),
+      net_amount: netAmt,
+      amount_paid: amtPaid,
+      cash_amount: cashAmt,
+      transfer_amount: transferAmt,
+      cashier_name: text(o.cashier_name) || null,
+      receipt_history: Array.isArray(o.receipt_history)
+        ? (o.receipt_history as Array<Record<string, unknown>>)
+        : [],
+      received_at: text(o.received_at),
+      due_date: o.due_date ? text(o.due_date).slice(0, 10) : null,
+      notes: text(o.note) || null,
+      before_photos: parsePhotos(o.before_photos),
+      after_photos: parsePhotos(o.after_photos),
+      services: itemsByOrder.get(o.id) ?? [],
+    };
+  });
 
   return (
     <QueueClient
