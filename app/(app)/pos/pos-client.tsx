@@ -25,6 +25,7 @@ import { getServiceColorStyle, sortServicesForPos } from "@/lib/service-tiles";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { OrderPhotosModal } from "@/components/order-photos-modal";
 import { PromptPayQrModal } from "@/components/promptpay-qr-card";
+import { PosSlipVerifyButton } from "@/components/pos-slip-verify-button";
 import {
   PosReceiptPrintModal,
   type PrintFormat,
@@ -1279,21 +1280,35 @@ export function PosClient({
                   )}
 
                   {(paymentMethod === "transfer" || paymentMethod === "mixed") && netAmount > 0 && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setQrModalOpen(true)}
-                      className="mt-1 h-10 w-full gap-1.5 rounded-xl border-[#14532D]/30 bg-[#F7FAF8] text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
-                    >
-                      <QrCode className="h-4 w-4" />
-                      แสดง QR PromptPay ล็อกยอด ฿
-                      {(paymentMethod === "mixed"
-                        ? Number(mixedTransfer) || 0
-                        : isPartialDeposit
-                          ? Number(depositAmount) || 0
-                          : netAmount
-                      ).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
-                    </Button>
+                    <div className="mt-1 space-y-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setQrModalOpen(true)}
+                        className="h-10 w-full gap-1.5 rounded-xl border-[#14532D]/30 bg-[#F7FAF8] text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                      >
+                        <QrCode className="h-4 w-4" />
+                        แสดง QR PromptPay ล็อกยอด ฿
+                        {(paymentMethod === "mixed"
+                          ? Number(mixedTransfer) || 0
+                          : isPartialDeposit
+                            ? Number(depositAmount) || 0
+                            : netAmount
+                        ).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      </Button>
+                      {branchId && (
+                        <PosSlipVerifyButton
+                          branchId={branchId}
+                          expectedAmount={
+                            paymentMethod === "mixed"
+                              ? Number(mixedTransfer) || 0
+                              : isPartialDeposit
+                                ? Number(depositAmount) || 0
+                                : netAmount
+                          }
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
 

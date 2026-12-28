@@ -80,19 +80,65 @@ export function ReportsClient({
         const opening = balances.filter(row => String(row.date) < `${accountantMonth}-01`).reduce((total,row) => total + Number(row.total_revenue || 0) - Number(row.amount_paid || 0) - Number(row.receipts_before || 0),0);
         const closing = sum(balances,"balance_end");
         const difference = Math.round((opening + sum(sales,"total_revenue") - sum(sales,"amount_paid") - sum(payments,"amount") - closing)*100)/100;
+        const totalTransfer = Math.round(sum(sales, "transfer_amount") * 100) / 100;
+        const totalCash = Math.round(sum(sales, "cash_amount") * 100) / 100;
+        const loanSummary = (packet.director_loans_summary ?? {}) as Record<string, unknown>;
+        const filingDue = (packet.tax_filing_due ?? {}) as Record<string, unknown>;
+
+        // สรุปยอดขายแยก โอน vs เงินสด รายวัน (เทียบ Statement ธนาคารได้ทันที)
+        const dailyMap = new Map<string, { วันที่: string; ยอดโอน_Statement: number; ยอดเงินสดหน้าร้าน: number; ยอดขายรวม: number; ส่วนลด: number }>();
+        for (const s of sales) {
+          const d = String(s.date || "");
+          if (!d) continue;
+          const cur = dailyMap.get(d) ?? { วันที่: d, ยอดโอน_Statement: 0, ยอดเงินสดหน้าร้าน: 0, ยอดขายรวม: 0, ส่วนลด: 0 };
+          cur.ยอดโอน_Statement = Math.round((cur.ยอดโอน_Statement + Number(s.transfer_amount || 0)) * 100) / 100;
+          cur.ยอดเงินสดหน้าร้าน = Math.round((cur.ยอดเงินสดหน้าร้าน + Number(s.cash_amount || 0)) * 100) / 100;
+          cur.ยอดขายรวม = Math.round((cur.ยอดขายรวม + Number(s.total_revenue || 0)) * 100) / 100;
+          cur.ส่วนลด = Math.round((cur.ส่วนลด + Number(s.discount || 0)) * 100) / 100;
+          dailyMap.set(d, cur);
+        }
+        const dailyTransferCash = Array.from(dailyMap.values()).sort((a, b) => a.วันที่.localeCompare(b.วันที่));
+
         const checks = [
           {รายการ:"กิจการ",ค่า:String(packet.tenant_id)}, {รายการ:"เดือน",ค่า:accountantMonth}, {รายการ:"เวลาส่งออก",ค่า:String(packet.generated_at)},
-          {รายการ:"ลูกหนี้ต้นงวด",ค่า:opening}, {รายการ:"ยอดขายเดือนนี้",ค่า:sum(sales,"total_revenue")}, {รายการ:"เงินรับ ณ วันขาย",ค่า:sum(sales,"amount_paid")},
+          {รายการ:"กำหนดยื่น ภ.ง.ด.1 / ภ.ง.ด.3 / ประกันสังคม (ออนไลน์)",ค่า:String(filingDue.dueThai || "-")},
+          {รายการ:"ยอดขายรวมเดือนนี้",ค่า:sum(sales,"total_revenue")},
+          {รายการ:"  — ยอดรับโอนเข้าบัญชีธนาคาร (เทียบ Statement)",ค่า:totalTransfer},
+          {รายการ:"  — ยอดรับเงินสดหน้าร้าน",ค่า:totalCash},
+          {รายการ:"ลูกหนี้ต้นงวด",ค่า:opening}, {รายการ:"เงินรับ ณ วันขาย",ค่า:sum(sales,"amount_paid")},
           {รายการ:"เงินรับชำระเพิ่มตามวันรับเงินจริง",ค่า:sum(payments,"amount")}, {รายการ:"ลูกหนี้ปลายงวด",ค่า:closing}, {รายการ:"ผลต่างกระทบยอด (ควรเป็น 0)",ค่า:difference},
+          {รายการ:"เงินยืมกรรมการคงค้างสะสม ณ สิ้นงวด (รวม)",ค่า:Number(loanSummary.totalOutstandingLoans || 0)},
+          {รายการ:"  — ค้างคืนส่วนบัญชีธนาคาร",ค่า:Number(loanSummary.totalOutstandingLoansBank || 0)},
+          {รายการ:"  — ค้างคืนส่วนเงินสดบริษัท",ค่า:Number(loanSummary.totalOutstandingLoansCash || 0)},
           {รายการ:"เงินรับยังไม่จับคู่ (รายการสะสมถึงสิ้นงวด)",ค่า:unmatched.length}, {รายการ:"ลูกหนี้ติดลบที่ต้องตรวจ",ค่า:balances.filter(row=>Number(row.balance_end)<0).length},
           {รายการ:"ขอบเขต",ค่า:"ข้อมูลบริหารร้านสำหรับสำนักงานบัญชีตรวจ ไม่ใช่งบการเงินหรือหลักฐานยื่นภาษีสำเร็จ"},
           {รายการ:"เอกสาร",ค่า:"เอกสารกับยอดขายเป็นคนละสายข้อมูล ห้ามบวกรวมซ้ำ ตรวจเลขอ้างอิงและสถานะ VOID/DRAFT ก่อนใช้"},
           {รายการ:"ค่าใช้จ่าย",ค่า:"expense_entries และ opex_source เป็นแหล่งข้อมูลที่อาจมีรายการสะท้อนกัน ห้ามรวมทั้งสองชุดโดยไม่ตัดซ้ำ"},
           {รายการ:"รับซื้อเข้าคลัง",ค่า:"ใบรับซื้อเป็นข้อมูลคลัง ยังไม่ลงค่าใช้จ่ายหรือภาษีซื้ออัตโนมัติ สมุดภาษีซื้อและใบเสร็จลงสมุดส่งทั้งชุดทุกงวดเพื่อดูหลักฐาน ห้ามรวมยอดโดยไม่กรองวันที่"},
         ];
-        downloadJsonWorkbook(`ส่งสำนักงานบัญชี_${accountantMonth}.xlsx`, [{name:"ตรวจยอดและคำอธิบาย",rows:checks},...[
-          ["sales","ยอดขาย"],["payments","เงินรับตามวันที่"],["balances","ลูกหนี้สิ้นงวด"],["unmatched","เงินรับยังไม่จับคู่"],["documents","เอกสาร"],["document_lines","รายการในเอกสาร"],["expense_entries","expense_entries"],["opex_source","opex_source"],["purchase_receipts","รับซื้อเข้าคลัง"],["wht_certificates","หัก ณ ที่จ่าย"],["purchase_vat_settings","สมุดภาษีซื้อทั้งชุด"],["receipt_posts_all","ใบเสร็จลงสมุดทั้งชุด"],["legacy_expenses","รายจ่ายเก่าสายรายงาน"],
-        ].map(([key,name])=>({name,rows:rows(key)}))]);
+        downloadJsonWorkbook(`ส่งสำนักงานบัญชี_${accountantMonth}.xlsx`, [
+          {name:"ตรวจยอดและคำอธิบาย",rows:checks},
+          {name:"สรุปโอน_สดรายวัน",rows:dailyTransferCash},
+          ...[
+            ["capital_movements","เงินทุน_เงินยืมกรรมการ"],
+            ["sales","ยอดขาย"],
+            ["payments","เงินรับตามวันที่"],
+            ["balances","ลูกหนี้สิ้นงวด"],
+            ["unmatched","เงินรับยังไม่จับคู่"],
+            ["documents","เอกสาร"],
+            ["document_lines","รายการในเอกสาร"],
+            ["expense_entries","expense_entries"],
+            ["opex_source","opex_source"],
+            ["purchase_receipts","รับซื้อเข้าคลัง"],
+            ["wht_certificates","หัก ณ ที่จ่าย"],
+            ["cash_shifts","ปิดกะเงินสด"],
+            ["cash_shift_outs","จ่ายย่อยเงินสด"],
+            ["verified_slips","สลิปผ่านตรวจอัตโนมัติ"],
+            ["purchase_vat_settings","สมุดภาษีซื้อทั้งชุด"],
+            ["receipt_posts_all","ใบเสร็จลงสมุดทั้งชุด"],
+            ["legacy_expenses","รายจ่ายเก่าสายรายงาน"],
+          ].map(([key,name])=>({name,rows:rows(key)})),
+        ]);
         if(difference !== 0 || unmatched.length || balances.some(row=>Number(row.balance_end)<0)) toast.warning("ส่งออกแล้ว มีรายการต้องตรวจในชีตตรวจยอดและคำอธิบาย");
         else toast.success("ส่งออกชุดสำนักงานบัญชีแล้ว กรุณาให้ผู้ทำบัญชีตรวจเอกสารประกอบก่อนใช้");
       } catch(err) { toast.error(errorMessage(err,"ส่งออกชุดสำนักงานบัญชีไม่สำเร็จ")); }

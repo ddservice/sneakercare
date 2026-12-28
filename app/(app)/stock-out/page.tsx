@@ -9,6 +9,7 @@ import { NeedBranchEmpty } from "@/components/need-branch-empty";
 import { InventoryFormPanel, InventoryShell } from "@/components/inventory-shell";
 import { StockOutForm } from "./stock-out-form";
 import { WasteForm } from "./waste-form";
+import { FormulaStockOutForm } from "./formula-stock-out-form";
 
 export default async function StockOutPage() {
   const profile = await requireProfile();
@@ -51,25 +52,33 @@ export default async function StockOutPage() {
       <InventoryFormPanel>
         {!canEdit ? (
           <p className="text-sm text-slate-500">บัญชีนี้ดูหน้านี้ได้ แต่ไม่มีสิทธิ์บันทึกการเบิกใช้งาน</p>
-        ) : showWaste ? (
+        ) : (
           <Tabs defaultValue="out" className="gap-5">
             <TabsList className="h-10 w-full rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
               <TabsTrigger value="out" className="rounded-lg text-sm">
                 เบิกใช้งาน
               </TabsTrigger>
-              <TabsTrigger value="waste" className="rounded-lg text-sm">
-                ของเสีย
+              <TabsTrigger value="formula" className="rounded-lg text-sm">
+                เบิกตามสูตรซัก (1 คลิก)
               </TabsTrigger>
+              {showWaste && (
+                <TabsTrigger value="waste" className="rounded-lg text-sm">
+                  ของเสีย
+                </TabsTrigger>
+              )}
             </TabsList>
             <TabsContent value="out">
               <StockOutForm items={options} branchId={branchId} />
             </TabsContent>
-            <TabsContent value="waste">
-              <WasteForm items={options} branchId={branchId} />
+            <TabsContent value="formula">
+              <FormulaStockOutForm branchId={branchId} />
             </TabsContent>
+            {showWaste && (
+              <TabsContent value="waste">
+                <WasteForm items={options} branchId={branchId} />
+              </TabsContent>
+            )}
           </Tabs>
-        ) : (
-          <StockOutForm items={options} branchId={branchId} />
         )}
       </InventoryFormPanel>
     </InventoryShell>

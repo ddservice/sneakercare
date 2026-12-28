@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { requireProfile, requireAdmin } from "@/lib/auth";
+import { requireTenantId } from "@/lib/tenant";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { runBranchAlertDigest } from "@/lib/alert-digest-server";
 
 export type SettingsActionState = { error?: string; success?: boolean } | undefined;
 
@@ -80,4 +83,39 @@ export async function updateBranchChatId(
 
   revalidatePath("/admin/settings");
   return { success: true };
+}
+
+export async function sendBranchAlertDigestNow(
+  branchId: string
+): Promise<{ success: true; alertCount: number } | { success: false; error: string }> {
+  const profile = await requireProfile();
+  requireAdmin(profile);
+  const tenantId = await requireTenantId(profile);
+  if (!branchId) return { success: false, error: "ไม่พบสาขาที่ต้องการส่ง" };
+
+  const admin = createAdminClient();
+  const { data: branch } = await admin
+    .from("inv_branches")
+    .select("id, tenant_id, name")
+    .eq("id", branchId)
+    .maybeSingle();
+
+  if (!branch || (profile.role !== "super_admin" && branch.tenant_id !== tenantId)) {
+    return { success: false, error: "ไม่มีสิทธิ์ส่งแจ้งเตือนให้สาขานี้" };
+  }
+
+  const res = await runBranchAlertDigest({
+    tenantId: branch.tenant_id,
+    branchId: branch.id,
+    branchName: branch.name,
+    includeAllClear: true,
+  });
+
+  if (!res.sent) {
+    return {
+      success: false,
+      error: "ส่งไม่สำเร็จ กรุณาตรวจว่าตั้งค่า Bot Token และ Chat ID ของสาขานี้ครบแล้ว",
+    };
+  }
+  return { success: true, alertCount: res.alertCount };
 }

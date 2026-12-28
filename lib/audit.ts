@@ -38,7 +38,9 @@ export type AuditEntity =
   | "cashier_pin"
   | "capital_movement"
   | "dropoff_partner"
-  | "dropoff_payout";
+  | "dropoff_payout"
+  | "slip_verification"
+  | "formula_stock_out";
 
 export interface AuditLogEntry {
   action: AuditAction;

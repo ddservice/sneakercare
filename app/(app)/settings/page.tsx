@@ -8,6 +8,7 @@ import {
   DatabaseBackup,
   ChevronDown,
   SlidersHorizontal,
+  ShieldCheck,
 } from "lucide-react";
 import { TelegramTokenForm } from "../admin/settings/telegram-token-form";
 import { BranchChatIdForm } from "../admin/settings/branch-chat-id-form";
@@ -15,9 +16,11 @@ import { PermissionMatrix } from "../admin/settings/permission-matrix";
 import { fetchShopProfile, fetchBackupHeartbeatEnabled } from "@/app/actions/shop-settings";
 import { fetchManagedBranches } from "@/app/actions/branch";
 import { fetchUsageCatalog, fetchUsageConfig } from "@/app/actions/service-usage";
+import { fetchSlipVerifierStatus } from "@/app/actions/pos-slip";
 import { ShopProfileForm } from "./shop-profile-form";
 import { ServiceUsageForm } from "./service-usage-form";
 import { BackupNotifyForm } from "./backup-notify-form";
+import { SlipVerifierForm } from "./slip-verifier-form";
 import { BranchManager } from "@/components/branch-manager";
 import { PageHeader } from "@/components/page-header";
 import { SettingsNav } from "@/components/settings-nav";
@@ -28,7 +31,7 @@ export default async function SettingsPage() {
   requireModuleView(profile, "settings");
 
   const supabase = await createClient();
-  const [{ data: statusRows }, { data: branches }, shopProfile, backupNotifyEnabled, managed, usageConfig, usageCatalog] = await Promise.all([
+  const [{ data: statusRows }, { data: branches }, shopProfile, backupNotifyEnabled, managed, usageConfig, usageCatalog, slipStatus] = await Promise.all([
     supabase.rpc("fn_integration_secret_status", { p_key: "telegram_bot_token" }),
     supabase.from("branches").select("id, name, telegram_chat_id").eq("is_active", true).order("name"),
     fetchShopProfile(),
@@ -36,6 +39,7 @@ export default async function SettingsPage() {
     fetchManagedBranches(),
     fetchUsageConfig(),
     fetchUsageCatalog(),
+    fetchSlipVerifierStatus(),
   ]);
 
   const status = statusRows?.[0] ?? { is_set: false, value_suffix: null, updated_at: null };
@@ -57,6 +61,20 @@ export default async function SettingsPage() {
         tenants={managed.tenants}
         isSuperAdmin={profile.role === "super_admin"}
       />
+
+      {/* ── Slip Verification (SlipOK / EasySlip) ── */}
+      <details className="group rounded-xl border border-border bg-card">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-semibold text-foreground select-none hover:bg-muted/40">
+          <span className="flex items-center gap-2.5">
+            <ShieldCheck className="h-4 w-4 text-[#14532D] dark:text-emerald-400" />
+            <span>ตรวจสลิปโอนเงินอัตโนมัติหน้า POS (SlipOK / EasySlip)</span>
+          </span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="border-t border-border p-5">
+          <SlipVerifierForm initialStatus={slipStatus} />
+        </div>
+      </details>
 
       {/* ── Notifications & Backups (Collapsible Disclosure) ── */}
       <details className="group rounded-xl border border-border bg-card">

@@ -695,6 +695,30 @@ isOneToOne: false
                     "adjusted_count"?: number,"branch_id"?: string,"counted_at"?: string,"created_at"?: string,"id"?: string,"matched_count"?: number,"note"?: string,"pending_approval_count"?: number,"performed_by"?: string,"performed_by_name"?: string,"scope"?: string,"summary_items"?: Json,"tenant_id"?: string,"total_items_checked"?: number
                   }
                   Relationships: []
+                },"sc_verified_slips": {
+                  Row: {
+                    "amount": number,"branch_id": string,"created_at": string,"expected_amount": number | null,"id": string,"order_id": string | null,"provider": string,"raw_summary": Json,"receiver_account": string | null,"receiver_name": string | null,"receiving_bank": string | null,"sender_name": string | null,"sending_bank": string | null,"tenant_id": string,"trans_date": string | null,"trans_ref": string,"trans_time": string | null,"verified_by": string | null,"verified_by_name": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"branch_id": string,"created_at"?: string,"expected_amount"?: number | null,"id"?: string,"order_id"?: string | null,"provider": string,"raw_summary"?: Json,"receiver_account"?: string | null,"receiver_name"?: string | null,"receiving_bank"?: string | null,"sender_name"?: string | null,"sending_bank"?: string | null,"tenant_id": string,"trans_date"?: string | null,"trans_ref": string,"trans_time"?: string | null,"verified_by"?: string | null,"verified_by_name"?: string
+                  }
+                  Update: {
+                    "amount"?: number,"branch_id"?: string,"created_at"?: string,"expected_amount"?: number | null,"id"?: string,"order_id"?: string | null,"provider"?: string,"raw_summary"?: Json,"receiver_account"?: string | null,"receiver_name"?: string | null,"receiving_bank"?: string | null,"sender_name"?: string | null,"sending_bank"?: string | null,"tenant_id"?: string,"trans_date"?: string | null,"trans_ref"?: string,"trans_time"?: string | null,"verified_by"?: string | null,"verified_by_name"?: string
+                  }
+                  Relationships: []
+                },"inv_formula_stockout_runs": {
+                  Row: {
+                    "branch_id": string,"created_at": string,"from_date": string,"id": string,"items_count": number,"lines": Json,"note": string,"orders_count": number,"performed_by": string,"performed_by_name": string,"tenant_id": string,"to_date": string,"total_qty": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "branch_id": string,"created_at"?: string,"from_date": string,"id"?: string,"items_count"?: number,"lines"?: Json,"note"?: string,"orders_count"?: number,"performed_by": string,"performed_by_name"?: string,"tenant_id": string,"to_date": string,"total_qty"?: number
+                  }
+                  Update: {
+                    "branch_id"?: string,"created_at"?: string,"from_date"?: string,"id"?: string,"items_count"?: number,"lines"?: Json,"note"?: string,"orders_count"?: number,"performed_by": string,"performed_by_name"?: string,"tenant_id"?: string,"to_date"?: string,"total_qty"?: number
+                  }
+                  Relationships: []
                 },"inv_purchase_receipts": {
                   Row: {
                     "base_quantity": number,"base_unit": string,"branch_id": string,"created_at": string,"discount_amount": number,"goods_amount": number,"id": string,"item_id": string,"item_name": string,"pack_count": number,"paid_amount": number,"paid_by": string | null,"payload": NonNullable<Json>,"performed_by": string,"purchase_date": string,"purchase_unit": string,"receipt_url": string | null,"reference_note": string,"request_id": string,"shipping_amount": number,"stock_transaction_id": string,"supplier_name": string,"tenant_id": string,"units_per_pack": number

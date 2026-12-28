@@ -19,6 +19,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ModalBackdrop } from "@/components/modal-shell";
 import { OrderPhotosModal } from "@/components/order-photos-modal";
 import { PromptPayQrModal } from "@/components/promptpay-qr-card";
+import { PosSlipVerifyButton } from "@/components/pos-slip-verify-button";
 import {
   PosReceiptPrintModal,
   type PrintFormat,
@@ -121,12 +122,14 @@ export function QueueClient({
   todayYmd,
   canEdit,
   showDailyEntry = true,
+  branchId = null,
 }: {
   initialOrders: QueueOrderItem[];
   shopProfile: ShopProfile;
   todayYmd: string;
   canEdit: boolean;
   showDailyEntry?: boolean;
+  branchId?: string | null;
 }) {
   const [orders, setOrders] = useState<QueueOrderItem[]>(initialOrders);
   const [statusTab, setStatusTab] = useState<StatusTab>("active");
@@ -950,16 +953,42 @@ export function QueueClient({
                     </div>
                   </div>
                 )}
-                {settleMethod === "transfer" && settleOrder.net_amount > 0 && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setSettleQrOpen(true)}
-                    className="mt-1 h-10 w-full gap-1.5 rounded-xl border-[#14532D]/30 bg-[#F7FAF8] text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
-                  >
-                    <QrCode className="h-4 w-4" />
-                    แสดง QR PromptPay ล็อกยอด ฿{settleOrder.net_amount.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
-                  </Button>
+                {(settleMethod === "transfer" || settleMethod === "mixed") && settleOrder.net_amount > 0 && (
+                  <div className="mt-1 space-y-2">
+                    {settleMethod === "transfer" && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setSettleQrOpen(true)}
+                        className="h-10 w-full gap-1.5 rounded-xl border-[#14532D]/30 bg-[#F7FAF8] text-xs font-semibold text-[#14532D] hover:bg-[#EEF5F0] dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"
+                      >
+                        <QrCode className="h-4 w-4" />
+                        แสดง QR PromptPay ล็อกยอด ฿
+                        {Math.max(
+                          0,
+                          settleOrder.net_amount -
+                            (settleOrder.payment_status === "partial" ? settleOrder.amount_paid : 0)
+                        ).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                      </Button>
+                    )}
+                    {branchId && (
+                      <PosSlipVerifyButton
+                        branchId={branchId}
+                        orderId={settleOrder.id}
+                        expectedAmount={
+                          settleMethod === "mixed"
+                            ? Number(settleMixedTransfer) || 0
+                            : Math.max(
+                                0,
+                                settleOrder.net_amount -
+                                  (settleOrder.payment_status === "partial"
+                                    ? settleOrder.amount_paid
+                                    : 0)
+                              )
+                        }
+                      />
+                    )}
+                  </div>
                 )}
               </div>
 
