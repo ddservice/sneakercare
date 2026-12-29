@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
-  Sparkles,
+  Store,
   Boxes,
   Wallet,
   TrendingUp,
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 
 export const ICON_MAP: Record<string, React.ElementType> = {
   dashboard: LayoutDashboard,
-  pos: Sparkles,
+  pos: Store,
   invoicing: FileText,
   inventory: Boxes,
   expenses: Wallet,

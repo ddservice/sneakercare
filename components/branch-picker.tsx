@@ -83,11 +83,15 @@ export function BranchPicker({
   branches,
   selectedBranchId,
   fullWidth = false,
+  compact = false,
+  align = "end",
   allowAll = true,
 }: {
   branches: BranchOption[];
   selectedBranchId: string | null;
   fullWidth?: boolean;
+  compact?: boolean;
+  align?: "start" | "center" | "end";
   allowAll?: boolean;
 }) {
   const router = useRouter();
@@ -131,7 +135,9 @@ export function BranchPicker({
         className={
           fullWidth
             ? `h-10 w-full max-w-none gap-2 rounded-lg border ${selectedTone.triggerBorder} bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-10`
-            : `h-9 max-w-[13.5rem] gap-2 rounded-lg border ${selectedTone.triggerBorder} bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-9 xl:max-w-[15.5rem]`
+            : compact
+              ? `h-9 max-w-[11.25rem] sm:max-w-[14rem] gap-1.5 rounded-lg border ${selectedTone.triggerBorder} bg-background px-2 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-9`
+              : `h-9 max-w-[13.5rem] gap-2 rounded-lg border ${selectedTone.triggerBorder} bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-9 xl:max-w-[15.5rem]`
         }
       >
         <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${selectedTone.pill}`}>
@@ -149,7 +155,7 @@ export function BranchPicker({
       </SelectTrigger>
 
       <SelectContent
-        align="end"
+        align={align}
         sideOffset={6}
         alignItemWithTrigger={false}
         className="w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-border bg-popover p-1.5 shadow-lg ring-0"
