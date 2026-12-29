@@ -118,9 +118,15 @@ table {
   --secondary:           #efece4;
   --secondary-foreground:#1c1917;
 
-  /* Muted */
+  /* Muted — high readability on mobile under bright shop lights (WCAG AA > 6.5:1) */
   --muted:               #f2efe8;
-  --muted-foreground:    #57534e;
+  --muted-foreground:    #4f4b46;
+
+  /* Semantic Channel & Status Tokens (Standardized across POS / Cash / Ledger / CFO) */
+  --transfer:            #1d4ed8;
+  --cash:                #b45309;
+  --profit:              #047857;
+  --loss:                #be123c;
 
   /* Accent — Forest Mist tint */
   --accent:              #eef5f0;
@@ -177,7 +183,13 @@ table {
 
   /* Muted */
   --muted:               #202422;
-  --muted-foreground:    #a3a8a4;
+  --muted-foreground:    #a8aea9;
+
+  /* Semantic Channel & Status Tokens (Dark) */
+  --transfer:            #60a5fa;
+  --cash:                #fbbf24;
+  --profit:              #34d399;
+  --loss:                #fb7185;
 
   /* Accent */
   --accent:              #133022;
@@ -219,6 +231,13 @@ table {
   body {
     @apply bg-background text-foreground;
     transition: background-color 0.2s ease, color 0.15s ease;
+  }
+  ::selection {
+    background-color: rgba(20, 83, 45, 0.18);
+    color: inherit;
+  }
+  .dark ::selection {
+    background-color: rgba(52, 211, 153, 0.24);
   }
   html {
     @apply font-sans;

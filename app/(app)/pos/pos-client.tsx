@@ -1148,7 +1148,11 @@ export function PosClient({
                           }}
                           className={`flex h-11 items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors ${
                             active
-                              ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                              ? m.id === "transfer"
+                                ? "border-[#1D4ED8] bg-[#1D4ED8] text-white dark:border-blue-500 dark:bg-blue-500 dark:text-white"
+                                : m.id === "cash"
+                                  ? "border-[#B45309] bg-[#B45309] text-white dark:border-amber-500 dark:bg-amber-500 dark:text-[#0C1610]"
+                                  : "border-foreground bg-foreground text-background"
                               : "border-border bg-card text-foreground hover:bg-muted"
                           }`}
                         >

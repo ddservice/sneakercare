@@ -636,7 +636,7 @@ export function LedgerClient({
                 onClick={() => setDirFilter(tab.id)}
                 className={`h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                   dirFilter === tab.id
-                    ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                    ? "border-foreground bg-foreground text-background"
                     : "border-border bg-background text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -660,8 +660,10 @@ export function LedgerClient({
                 className={`h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                   sourceFilter === src.id
                     ? src.id === "cash"
-                      ? "border-amber-600 bg-amber-600 text-white"
-                      : "border-foreground/80 bg-foreground text-background"
+                      ? "border-[#B45309] bg-[#B45309] text-white"
+                      : src.id === "bank"
+                        ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
+                        : "border-foreground bg-foreground text-background"
                     : "border-border bg-background text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -705,7 +707,7 @@ export function LedgerClient({
                         className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
                           row.funding_source === "cash"
                             ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
-                            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                            : "bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300"
                         }`}
                       >
                         {row.funding_source === "cash" ? (
@@ -829,7 +831,7 @@ export function LedgerClient({
                           className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
                             row.funding_source === "cash"
                               ? "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300"
-                              : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                              : "bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300"
                           }`}
                         >
                           {row.funding_source === "cash" ? (
@@ -977,7 +979,7 @@ export function LedgerClient({
                     onClick={() => setFundingSource("bank")}
                     className={`flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors ${
                       fundingSource === "bank"
-                        ? "border-foreground bg-foreground text-background"
+                        ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
                         : "border-border bg-background text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -988,7 +990,7 @@ export function LedgerClient({
                     onClick={() => setFundingSource("cash")}
                     className={`flex h-9 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors ${
                       fundingSource === "cash"
-                        ? "border-amber-600 bg-amber-600 text-white"
+                        ? "border-[#B45309] bg-[#B45309] text-white"
                         : "border-border bg-background text-muted-foreground hover:text-foreground"
                     }`}
                   >

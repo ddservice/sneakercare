@@ -322,7 +322,7 @@ export function CustomersClient({
               }}
               className={`h-8 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                 segment === t.id
-                  ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                  ? "border-foreground bg-foreground text-background"
                   : "border-border bg-card text-muted-foreground hover:text-foreground"
               }`}
             >

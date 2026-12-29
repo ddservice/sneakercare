@@ -1387,7 +1387,7 @@ export function InventoryClient({
                     }}
                     className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
                       categoryFilter === "all" && !filterLowStockOnly
-                        ? "border-[#14532D] bg-[#14532D] text-white dark:border-emerald-500 dark:bg-emerald-500 dark:text-[#0C1610]"
+                        ? "border-foreground bg-foreground text-background"
                         : "border-border bg-card text-muted-foreground hover:border-foreground/30 hover:text-foreground"
                     }`}
                   >
@@ -1698,7 +1698,7 @@ export function InventoryClient({
                       }}
                       className={`h-7 rounded-md px-2 text-[11px] font-medium transition-colors ${
                         groupMode === opt.id
-                          ? "bg-[#14532D] text-white dark:bg-emerald-500 dark:text-[#0C1610]"
+                          ? "bg-foreground text-background"
                           : "text-muted-foreground hover:text-foreground"
                       }`}
                     >

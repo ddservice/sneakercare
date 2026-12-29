@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Loader2, MapPin, Store } from "lucide-react";
+import { Building2, Loader2 } from "lucide-react";
 import { setActiveBranch } from "@/app/actions/branch";
 import {
   Select,
@@ -17,6 +17,41 @@ import {
 const ALL = "all";
 
 export type BranchOption = { id: string; name: string; tenantName?: string };
+
+/** จุดสีประจำสาขาแบบมาตรฐาน ช่วยให้แยกออกทันทีบนมือถือว่ากำลังทำงานอยู่สาขา/บริษัทไหน */
+function branchIdentityTone(branch: BranchOption | null | undefined): {
+  dot: string;
+  pill: string;
+  triggerBorder: string;
+} {
+  if (!branch) {
+    return {
+      dot: "bg-foreground/60",
+      pill: "bg-muted text-foreground",
+      triggerBorder: "border-border",
+    };
+  }
+  const name = branch.name.toLowerCase();
+  if (name.includes("กู่เต้า") || branch.id === "f9b21a0f-7f7d-475a-938d-1b81bda3ff14") {
+    return {
+      dot: "bg-[#1D4ED8] dark:bg-blue-400",
+      pill: "bg-blue-50 text-[#1D4ED8] dark:bg-blue-950/60 dark:text-blue-300",
+      triggerBorder: "border-blue-300/80 dark:border-blue-800/70",
+    };
+  }
+  if (name.includes("luxsu") || branch.id === "22438284-67ab-47bd-9f14-5a3c0f226d5d") {
+    return {
+      dot: "bg-[#B45309] dark:bg-amber-400",
+      pill: "bg-amber-50 text-[#B45309] dark:bg-amber-950/60 dark:text-amber-300",
+      triggerBorder: "border-amber-300/80 dark:border-amber-800/70",
+    };
+  }
+  return {
+    dot: "bg-[#14532D] dark:bg-emerald-400",
+    pill: "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/70 dark:text-emerald-300",
+    triggerBorder: "border-[#14532D]/35 dark:border-emerald-800/70",
+  };
+}
 
 function groupByTenant(branches: BranchOption[]) {
   const order: string[] = [];
@@ -66,6 +101,7 @@ export function BranchPicker({
   }
 
   const selected = currentId === ALL ? null : branches.find((b) => b.id === currentId);
+  const selectedTone = branchIdentityTone(selected);
   const groups = groupByTenant(branches);
   // แสดงหัวข้อแยกกลุ่มกิจการเฉพาะเมื่อมีอย่างน้อย 1 กิจการที่มีมากกว่า 1 สาขา
   const showTenantGroups = groups.some((g) => g.tenantName && g.branches.length > 1);
@@ -94,20 +130,20 @@ export function BranchPicker({
         aria-label="สาขาที่กำลังดู"
         className={
           fullWidth
-            ? "h-10 w-full max-w-none gap-2 rounded-lg border-border bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-10"
-            : "h-9 max-w-[13.5rem] gap-2 rounded-lg border-border bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-9 xl:max-w-[15.5rem]"
+            ? `h-10 w-full max-w-none gap-2 rounded-lg border ${selectedTone.triggerBorder} bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-10`
+            : `h-9 max-w-[13.5rem] gap-2 rounded-lg border ${selectedTone.triggerBorder} bg-background px-2.5 text-[13px] font-medium text-foreground shadow-none hover:bg-muted/70 data-[size=default]:h-9 xl:max-w-[15.5rem]`
         }
       >
-        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/70 dark:text-emerald-300">
+        <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${selectedTone.pill}`}>
           {pending ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : selected ? (
-            <MapPin className="h-3.5 w-3.5" />
+            <span className={`h-2.5 w-2.5 rounded-full ${selectedTone.dot}`} />
           ) : (
             <Building2 className="h-3.5 w-3.5" />
           )}
         </span>
-        <span className="min-w-0 flex-1 truncate text-left text-[13px] font-medium text-foreground">
+        <span className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold text-foreground">
           {selected ? selected.name : "ทุกสาขา"}
         </span>
       </SelectTrigger>
@@ -146,22 +182,19 @@ export function BranchPicker({
               </SelectLabel>
               {group.branches.map((branch) => {
                 const isSelected = currentId === branch.id;
+                const bTone = branchIdentityTone(branch);
                 return (
                   <SelectItem
                     key={branch.id}
                     value={branch.id}
                     className={`cursor-pointer rounded-lg py-2 pr-8 pl-2.5 text-[13px] font-medium transition-colors data-[highlighted]:bg-muted ${
                       isSelected
-                        ? "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300"
+                        ? "bg-muted font-semibold text-foreground"
                         : "text-foreground"
                     }`}
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <Store
-                        className={`h-4 w-4 shrink-0 ${
-                          isSelected ? "text-[#14532D] dark:text-emerald-400" : "text-muted-foreground"
-                        }`}
-                      />
+                      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${bTone.dot}`} />
                       <span className="truncate">{branch.name}</span>
                     </span>
                   </SelectItem>
@@ -176,6 +209,7 @@ export function BranchPicker({
             </SelectLabel>
             {branches.map((branch) => {
               const isSelected = currentId === branch.id;
+              const bTone = branchIdentityTone(branch);
               const badge = cleanShortSublabel(branch, duplicateNames);
               return (
                 <SelectItem
@@ -183,16 +217,12 @@ export function BranchPicker({
                   value={branch.id}
                   className={`cursor-pointer rounded-lg py-2 pr-8 pl-2.5 text-[13px] font-medium transition-colors data-[highlighted]:bg-muted ${
                     isSelected
-                      ? "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300"
+                      ? "bg-muted font-semibold text-foreground"
                       : "text-foreground"
                   }`}
                 >
                   <span className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <Store
-                      className={`h-4 w-4 shrink-0 ${
-                        isSelected ? "text-[#14532D] dark:text-emerald-400" : "text-muted-foreground"
-                      }`}
-                    />
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${bTone.dot}`} />
                     <span className="truncate">{branch.name}</span>
                     {badge ? (
                       <span className="ml-auto shrink-0 text-[11px] font-normal text-muted-foreground">

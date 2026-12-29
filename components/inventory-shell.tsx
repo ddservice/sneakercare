@@ -79,7 +79,7 @@ export function InventoryShell({
                 className={cn(
                   "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium transition-all",
                   active
-                    ? "bg-card text-[#14532D] shadow-[0_1px_2px_rgba(28,25,23,0.08)] ring-1 ring-border/70 dark:text-emerald-300"
+                    ? "bg-card text-foreground font-semibold shadow-[0_1px_2px_rgba(28,25,23,0.08)] ring-1 ring-border"
                     : "text-muted-foreground hover:bg-card/60 hover:text-foreground"
                 )}
               >
@@ -97,7 +97,7 @@ export function InventoryShell({
 
 export function InventoryFormPanel({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <div className="mx-auto w-full max-w-xl rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-6">
       {children}
     </div>
   );
