@@ -60,3 +60,44 @@ export async function sendBranchTelegramMessage(
     return false;
   }
 }
+
+/**
+ * ส่งข้อความสรุปผู้บริหาร (ภาษี / เงินยืมกรรมการ / การเงิน) ไปยัง Chat ID ส่วนตัวของผู้บริหารเท่านั้น
+ * (`owner_telegram_chat_id`) — ห้าม fallback ไปกลุ่มพนักงาน (`inv_branches.telegram_chat_id`) เด็ดขาด!
+ */
+export async function sendOwnerTelegramMessage(
+  tenantId: string,
+  htmlText: string
+): Promise<boolean> {
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("inv_integration_secrets")
+      .select("key, value")
+      .eq("tenant_id", tenantId)
+      .in("key", ["telegram_bot_token", "owner_telegram_chat_id"]);
+
+    let botToken = "";
+    let ownerChatId = "";
+    for (const row of data ?? []) {
+      if (row.key === "telegram_bot_token") botToken = String(row.value ?? "").trim();
+      if (row.key === "owner_telegram_chat_id") ownerChatId = String(row.value ?? "").trim();
+    }
+    if (!botToken || !ownerChatId) return false;
+
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: ownerChatId,
+        text: htmlText,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      }),
+      signal: AbortSignal.timeout(4000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * รันแจ้งเตือนประจำวันเข้ากลุ่ม Telegram ของทุกสาขาที่ตั้งค่า telegram_chat_id ไว้
- * แนะนำตั้ง cron บน VPS ทุกเช้า 09:00 น. (Asia/Bangkok):
- *   0 9 * * * cd /var/www/sneakercare && /usr/bin/node scripts/send-daily-alerts.mjs >> /var/log/sneakercare-alerts.log 2>&1
+ * รันแจ้งเตือนประจำวัน (ภาษี, งานค้างส่ง, ตรวจนับสต๊อก, เงินยืมกรรมการ)
+ * ⚠️ ส่งเฉพาะไปที่ `owner_telegram_chat_id` (แชตส่วนตัวเจ้าของ/กลุ่มผู้บริหารเท่านั้น)
+ * ห้ามส่งเข้า `inv_branches.telegram_chat_id` ซึ่งเป็นกลุ่มพนักงานเด็ดขาด!
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -101,11 +101,29 @@ const dtNow = new Date(`${todayYmd}T12:00:00Z`);
 const isDecember = dtNow.getUTCMonth() === 11;
 const isMonday = dtNow.getUTCDay() === 1;
 
+// ดึงเฉพาะ tenant ที่ตั้งค่า owner_telegram_chat_id (แชตผู้บริหาร) ไว้เท่านั้น — ไม่แตะกลุ่มพนักงานเด็ดขาด!
+const { data: ownerSecrets, error: sErr } = await admin
+  .from("inv_integration_secrets")
+  .select("tenant_id, key, value")
+  .in("key", ["telegram_bot_token", "owner_telegram_chat_id"]);
+
+if (sErr) {
+  console.error("[daily-alerts] Failed to fetch secrets:", sErr.message);
+  process.exit(1);
+}
+
+const secretsByTenant = new Map();
+for (const row of ownerSecrets ?? []) {
+  const cur = secretsByTenant.get(row.tenant_id) ?? { botToken: "", ownerChatId: "" };
+  if (row.key === "telegram_bot_token") cur.botToken = String(row.value ?? "").trim();
+  if (row.key === "owner_telegram_chat_id") cur.ownerChatId = String(row.value ?? "").trim();
+  secretsByTenant.set(row.tenant_id, cur);
+}
+
 const { data: branches, error: bErr } = await admin
   .from("inv_branches")
-  .select("id, tenant_id, name, telegram_chat_id")
-  .eq("is_active", true)
-  .not("telegram_chat_id", "is", null);
+  .select("id, tenant_id, name")
+  .eq("is_active", true);
 
 if (bErr) {
   console.error("[daily-alerts] Failed to fetch branches:", bErr.message);
@@ -115,18 +133,9 @@ if (bErr) {
 let sentCount = 0;
 
 for (const branch of branches ?? []) {
-  const chatId = String(branch.telegram_chat_id ?? "").trim();
-  if (!chatId) continue;
-
-  const { data: secretRow } = await admin
-    .from("inv_integration_secrets")
-    .select("value")
-    .eq("tenant_id", branch.tenant_id)
-    .eq("key", "telegram_bot_token")
-    .maybeSingle();
-
-  const botToken = String(secretRow?.value ?? "").trim();
-  if (!botToken) continue;
+  const sec = secretsByTenant.get(branch.tenant_id);
+  // ส่งเฉพาะเมื่อเจ้าของตั้งค่า owner_telegram_chat_id แยกไว้แล้วเท่านั้น
+  if (!sec || !sec.botToken || !sec.ownerChatId) continue;
 
   const [ordersRes, stockRes, itemsRes, countRes, capRes] = await Promise.all([
     admin
@@ -197,12 +206,26 @@ for (const branch of branches ?? []) {
     (itemsRes.data ?? []).map((it) => [it.id, { name: it.name, base_unit: it.base_unit || "หน่วย" }])
   );
   const lowItems = (stockRes.data ?? [])
-    .filter((s) => !s.alert_muted && Number(s.min_stock_level ?? 0) > 0 && Number(s.current_qty ?? 0) <= Number(s.min_stock_level ?? 0) && itemMeta.has(s.item_id))
-    .map((s) => ({ ...itemMeta.get(s.item_id), current_qty: s.current_qty, min_stock_level: s.min_stock_level }));
+    .filter(
+      (s) =>
+        !s.alert_muted &&
+        Number(s.min_stock_level ?? 0) > 0 &&
+        Number(s.current_qty ?? 0) <= Number(s.min_stock_level ?? 0) &&
+        itemMeta.has(s.item_id)
+    )
+    .map((s) => ({
+      ...itemMeta.get(s.item_id),
+      current_qty: s.current_qty,
+      min_stock_level: s.min_stock_level,
+    }));
+
   if (lowItems.length) {
     const lines = lowItems
       .slice(0, 6)
-      .map((i) => `• ${escapeHtml(i.name)}: เหลือ <b>${i.current_qty}</b> ${escapeHtml(i.base_unit)} (ขั้นต่ำ ${i.min_stock_level})`);
+      .map(
+        (i) =>
+          `• ${escapeHtml(i.name)}: เหลือ <b>${i.current_qty}</b> ${escapeHtml(i.base_unit)} (ขั้นต่ำ ${i.min_stock_level})`
+      );
     if (lowItems.length > 6) lines.push(`• ...และอีก ${lowItems.length - 6} รายการ`);
     sections.push(`📦 <b>สต๊อกใกล้หมด (${lowItems.length} รายการ)</b>\n${lines.join("\n")}`);
   }
@@ -216,11 +239,15 @@ for (const branch of branches ?? []) {
       }).format(new Date(countRes.data.counted_at))
     : null;
   if (!lastCount) {
-    sections.push(`📋 <b>ยังไม่มีประวัติตรวจนับสต๊อก</b>\n• แนะนำเข้าเมนู «ตรวจนับ» (/adjustments) เพื่อเช็กสต๊อกให้ตรงของจริง`);
+    sections.push(
+      `📋 <b>ยังไม่มีประวัติตรวจนับสต๊อก</b>\n• แนะนำเข้าเมนู «ตรวจนับ» (/adjustments) เพื่อเช็กสต๊อกให้ตรงของจริง`
+    );
   } else {
     const stale = daysBetween(lastCount, todayYmd);
     if (stale >= 30) {
-      sections.push(`📋 <b>ครบกำหนดตรวจนับสต๊อก</b>\n• ตรวจนับครั้งล่าสุดเมื่อ ${lastCount} (${stale} วันที่แล้ว)`);
+      sections.push(
+        `📋 <b>ครบกำหนดตรวจนับสต๊อก</b>\n• ตรวจนับครั้งล่าสุดเมื่อ ${lastCount} (${stale} วันที่แล้ว)`
+      );
     }
   }
 
@@ -245,20 +272,22 @@ for (const branch of branches ?? []) {
     sections.push(
       `💰 <b>เงินยืมกรรมการคงค้างคืนบริษัท</b>\n` +
         `• ยอดคงค้างรวม: <b>฿${fmt(loanTotal)}</b> (บช.ธนาคาร ฿${fmt(loanOutBank)} · เงินสด ฿${fmt(loanOutCash)})` +
-        (isDecember ? `\n• ⚠️ ใกล้ปิดงบ 31 ธ.ค. ควรโอนคืนหรือทำใบสำคัญหักกลบให้จบก่อนสิ้นปี` : "")
+        (isDecember
+          ? `\n• ⚠️ ใกล้ปิดงบ 31 ธ.ค. ควรโอนคืนหรือทำใบสำคัญหักกลบให้จบก่อนสิ้นปี`
+          : "")
     );
   }
 
   if (sections.length === 0) continue;
 
-  const html = `🔔 <b>สรุปแจ้งเตือนประจำวัน — ${escapeHtml(branch.name)}</b>\nวันที่ ${todayYmd}\n\n${sections.join("\n\n")}`;
-  const ok = await sendTelegram(botToken, chatId, html);
+  const html = `🔔 <b>สรุปผู้บริหารประจำวัน — ${escapeHtml(branch.name)}</b>\nวันที่ ${todayYmd}\n\n${sections.join("\n\n")}`;
+  const ok = await sendTelegram(sec.botToken, sec.ownerChatId, html);
   if (ok) {
     sentCount++;
-    console.log(`[daily-alerts] Sent ${sections.length} alert(s) to ${branch.name}`);
+    console.log(`[daily-alerts] Sent ${sections.length} alert(s) for ${branch.name} to owner chat`);
   } else {
-    console.warn(`[daily-alerts] Failed to send to ${branch.name}`);
+    console.warn(`[daily-alerts] Failed to send for ${branch.name}`);
   }
 }
 
-console.log(`[daily-alerts] Done (${todayYmd}) — sent to ${sentCount} branch(es)`);
+console.log(`[daily-alerts] Done (${todayYmd}) — sent to ${sentCount} owner chat(s)`);

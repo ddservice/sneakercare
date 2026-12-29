@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendBranchTelegramMessage } from "@/lib/telegram-notify";
+import { sendOwnerTelegramMessage } from "@/lib/telegram-notify";
 import { bangkokToday } from "@/lib/purchase-receipts";
 import {
   CAPITAL_CATEGORIES,
@@ -148,15 +148,12 @@ export async function runBranchAlertDigest(params: {
     return { sent: false, hasAlerts: false, alertCount: 0, reason: "no_alerts" };
   }
 
-  const sent = await sendBranchTelegramMessage(
-    params.tenantId,
-    params.branchId,
-    built.html
-  );
+  // ⚠️ ส่งเฉพาะไปที่ owner_telegram_chat_id (ผู้บริหารเท่านั้น) — ห้ามส่งเข้ากลุ่มพนักงานเด็ดขาด!
+  const sent = await sendOwnerTelegramMessage(params.tenantId, built.html);
   return {
     sent,
     hasAlerts: built.hasAlerts,
     alertCount: built.alertCount,
-    reason: sent ? undefined : "telegram_not_configured_or_failed",
+    reason: sent ? undefined : "owner_telegram_not_configured",
   };
 }

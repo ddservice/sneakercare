@@ -114,7 +114,7 @@ export async function sendBranchAlertDigestNow(
   if (!res.sent) {
     return {
       success: false,
-      error: "ส่งไม่สำเร็จ กรุณาตรวจว่าตั้งค่า Bot Token และ Chat ID ของสาขานี้ครบแล้ว",
+      error: "ยังไม่ได้ตั้งค่า Chat ID ผู้บริหาร (owner_telegram_chat_id) — ระบบล็อกไม่ส่งข้อมูลการเงินเข้ากลุ่มพนักงานครับ",
     };
   }
   return { success: true, alertCount: res.alertCount };
