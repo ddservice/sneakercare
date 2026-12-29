@@ -45,6 +45,9 @@ export type StaffPayslip = {
    * ไม่หัก ปกส. แม้จะเป็นพนักงานประจำ (employmentType === "monthly") ก็ตาม */
   ssoExempt?: boolean;
   otherDeductions: number;
+  /** ค่าตำแหน่ง / ค่าเงินพิเศษอื่นๆ ที่กรอกรายละเอียดเพิ่มได้หลายรายการ */
+  extraEarnings: number;
+  extraEarningDetails?: Array<{ name: string; amount: number }>;
   /** โบนัสจากจำนวนคู่รองเท้าที่ทำ (pairsHandled จาก sc_staff_daily_stats × bonus_per_pair ของ
    * พนักงานคนนั้น) — เพิ่มเข้า netPay เป็นรายการแยกต่างหาก ไม่ปนกับ commission (% ยอดขายรวม)
    * เดิม — ตั้งใจแยกกันเพราะเป็นคนละฐานคำนวณ (จำนวนคู่ vs. ยอดขายบาท) ดู CLAUDE.md 2026-09-17 */
@@ -139,7 +142,10 @@ function extractCleanEmployeeName(key: string, name: string): string | null {
     "empd_ot_",
     "empd_wht_",
     "empd_deduct_total_",
+    "empd_deduct_items_",
     "empd_deduct_json_",
+    "empd_extra_total_",
+    "empd_extra_items_",
     "empd_profile_",
     "emp_",
   ];
@@ -432,6 +438,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     wht: 0,
     ssoDeduction: 600,
     otherDeductions: 0,
+    extraEarnings: 0,
     netPay: 12575, // 12000 + 500 + 675 - 600
     payMethod: "บัญชีร้าน (โอน)",
     employeeRole: "พนักงานประจำ / ช่างสปาหลัก",
@@ -454,6 +461,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     wht: 0,
     ssoDeduction: 600,
     otherDeductions: 0,
+    extraEarnings: 0,
     netPay: 11900, // 12000 + 500 - 600
     payMethod: "บัญชีร้าน (โอน)",
     employeeRole: "พนักงานประจำ / ผู้จัดการหน้าร้าน",
@@ -478,6 +486,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     wht: 0,
     ssoDeduction: 0,
     otherDeductions: 0,
+    extraEarnings: 0,
     netPay: 2800,
     payMethod: "บัญชีร้าน (โอน)",
     employeeRole: "ช่างสปารองเท้า (ทดลองงาน)",
@@ -523,6 +532,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
         ssoDeduction: sso,
         ssoExempt,
         otherDeductions: 0,
+        extraEarnings: 0,
         netPay: baseSalary - sso,
         payMethod: "บัญชีร้าน (โอน)",
         employeeRole: emp.position || (isDaily ? "พนักงานทดลองงาน" : "พนักงานประจำ"),
@@ -559,6 +569,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
         wht: 0,
         ssoDeduction: 600,
         otherDeductions: 0,
+        extraEarnings: 0,
         netPay: 11900,
         payMethod: "บัญชีร้าน (โอน)",
         employeeRole: "พนักงานประจำ",
@@ -580,6 +591,18 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
       p.commPct = amt;
     } else if (r.key?.startsWith("empd_wht_")) {
       p.wht = amt;
+    } else if (r.key?.startsWith("empd_extra_total_")) {
+      p.extraEarnings = amt;
+    } else if (r.key?.startsWith("empd_extra_items_") && r.name) {
+      try {
+        const items = JSON.parse(r.name);
+        if (Array.isArray(items)) {
+          p.extraEarningDetails = items;
+          p.extraEarnings = items.reduce((sum: number, i) => sum + Number(i.amount || 0), 0);
+        }
+      } catch (err) {
+        console.error(`[expenses] parse empd_extra_items JSON ล้มเหลว (key=${r.key}):`, err);
+      }
     } else if (r.key?.startsWith("empd_deduct_total_")) {
       // fallback สำหรับข้อมูลเก่าที่บันทึกเป็นยอดหักก้อนเดียว ไม่มีรายละเอียด (ไม่มี
       // empd_deduct_items_ คู่กัน) — ถ้ามี empd_deduct_items_ จะถูกเขียนทับด้วยค่าที่ถูกต้องด้านล่าง
@@ -690,7 +713,8 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
       p.diligence +
       p.ot +
       p.commission +
-      (p.pairBonus ?? 0) -
+      (p.pairBonus ?? 0) +
+      (p.extraEarnings ?? 0) -
       p.ssoDeduction -
       p.wht -
       p.otherDeductions;
@@ -1053,6 +1077,9 @@ export async function saveStaffPayrollAdjustment(payload: {
   /** รายการหักย่อย เช่น "มาสาย", "ลากิจไม่แจ้งล่วงหน้า" — ถ้าใส่มา otherDeductions จะถูกคำนวณ
    * เป็นผลรวมของรายการเหล่านี้แทนที่จะใช้ค่า otherDeductions ตรงๆ */
   deductDetails?: Array<{ name: string; amount: number }>;
+  /** รายการรับเพิ่ม เช่น "ค่าตำแหน่ง", "ค่าเงินพิเศษ", "ค่าคอมซักด่วน" */
+  extraEarnings?: number;
+  extraEarningDetails?: Array<{ name: string; amount: number }>;
   netPay: number;
   payMethod: string;
 }): Promise<ExpenseActionState> {
@@ -1076,6 +1103,11 @@ export async function saveStaffPayrollAdjustment(payload: {
     ? deductItems.reduce((sum, d) => sum + Number(d.amount || 0), 0)
     : payload.otherDeductions;
 
+  const extraItems = (payload.extraEarningDetails || []).filter((d) => d.name.trim() && d.amount > 0);
+  const extraTotal = extraItems.length > 0
+    ? extraItems.reduce((sum, d) => sum + Number(d.amount || 0), 0)
+    : Number(payload.extraEarnings || 0);
+
   const keysToSave = [
     { key: `emp_${cleanKeyName}`, name: `เงินจ่ายพนักงาน: ${cleanKeyName}`, amount: payload.netPay, category: "ค่าแรงพนักงาน" },
     { key: `empd_base_sal_${cleanKeyName}`, name: `empd_base_sal_${cleanKeyName}: ${cleanKeyName}`, amount: payload.baseSalary, category: "payslip_detail" },
@@ -1085,6 +1117,8 @@ export async function saveStaffPayrollAdjustment(payload: {
     { key: `empd_wht_${cleanKeyName}`, name: `empd_wht_${cleanKeyName}: ${cleanKeyName}`, amount: payload.wht, category: "payslip_detail" },
     { key: `empd_deduct_total_${cleanKeyName}`, name: `empd_deduct_total_${cleanKeyName}: ${cleanKeyName}`, amount: deductTotal, category: "payslip_detail" },
     { key: `empd_deduct_items_${cleanKeyName}`, name: JSON.stringify(deductItems), amount: 0, category: "payslip_detail" },
+    { key: `empd_extra_total_${cleanKeyName}`, name: `empd_extra_total_${cleanKeyName}: ${cleanKeyName}`, amount: extraTotal, category: "payslip_detail" },
+    { key: `empd_extra_items_${cleanKeyName}`, name: JSON.stringify(extraItems), amount: 0, category: "payslip_detail" },
   ];
 
   for (const item of keysToSave) {
@@ -1126,7 +1160,9 @@ export async function saveStaffPayrollAdjustment(payload: {
       commission: payload.commission,
       wht: payload.wht,
       sso_deduction: payload.ssoDeduction,
-      other_deductions: payload.otherDeductions,
+      other_deductions: deductTotal,
+      extra_earnings: extraTotal,
+      extra_earning_details: extraItems,
       net_pay: payload.netPay,
       pay_method: payload.payMethod || "บัญชีร้าน",
     },

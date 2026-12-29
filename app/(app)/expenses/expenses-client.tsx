@@ -263,6 +263,8 @@ export function ExpensesClient({
     daysWorked: number;
     otherDeductions: number;
     deductItems: DeductItem[];
+    extraEarnings: number;
+    extraItems: DeductItem[];
   };
   const [staffDrafts, setStaffDrafts] = useState<Record<string, StaffDraft>>(() => {
     const initial: Record<string, StaffDraft> = {};
@@ -273,6 +275,12 @@ export function ExpensesClient({
           : p.otherDeductions > 0
           ? [{ name: "อื่นๆ", amount: p.otherDeductions }]
           : [];
+      const extras: DeductItem[] =
+        p.extraEarningDetails && p.extraEarningDetails.length > 0
+          ? p.extraEarningDetails
+          : (p.extraEarnings ?? 0) > 0
+          ? [{ name: "ค่าตำแหน่ง / เงินพิเศษ", amount: p.extraEarnings ?? 0 }]
+          : [];
       initial[p.employeeName] = {
         diligence: p.diligence,
         ot: p.ot,
@@ -280,6 +288,8 @@ export function ExpensesClient({
         daysWorked: p.daysWorked || 8,
         otherDeductions: p.otherDeductions || 0,
         deductItems: items,
+        extraEarnings: p.extraEarnings || 0,
+        extraItems: extras,
       };
     });
     return initial;
@@ -371,6 +381,12 @@ export function ExpensesClient({
             : p.otherDeductions > 0
             ? [{ name: "อื่นๆ", amount: p.otherDeductions }]
             : [];
+        const extras: DeductItem[] =
+          p.extraEarningDetails && p.extraEarningDetails.length > 0
+            ? p.extraEarningDetails
+            : (p.extraEarnings ?? 0) > 0
+            ? [{ name: "ค่าตำแหน่ง / เงินพิเศษ", amount: p.extraEarnings ?? 0 }]
+            : [];
         newDrafts[p.employeeName] = {
           diligence: p.diligence,
           ot: p.ot,
@@ -378,6 +394,8 @@ export function ExpensesClient({
           daysWorked: p.daysWorked || 8,
           otherDeductions: p.otherDeductions || 0,
           deductItems: items,
+          extraEarnings: p.extraEarnings || 0,
+          extraItems: extras,
         };
       });
       setStaffDrafts(newDrafts);
@@ -392,11 +410,20 @@ export function ExpensesClient({
     }
   }
 
-  const emptyDraft = { diligence: 0, ot: 0, commPct: 0, daysWorked: 8, otherDeductions: 0, deductItems: [] as DeductItem[] };
+  const emptyDraft: StaffDraft = {
+    diligence: 0,
+    ot: 0,
+    commPct: 0,
+    daysWorked: 8,
+    otherDeductions: 0,
+    deductItems: [],
+    extraEarnings: 0,
+    extraItems: [],
+  };
 
   /** คำนวณ payslips/totalPayroll/netExpenses ใหม่จาก draft ล่าสุดของพนักงานคนหนึ่ง — ใช้ร่วมกัน
-   * ทั้งตอนแก้ diligence/ot/commPct/daysWorked และตอนแก้รายการหักย่อย ไม่ให้สูตร netPay ไปซ้ำกันสองที่ */
-  function applyDraftToData(empName: string, next: typeof emptyDraft) {
+   * ทั้งตอนแก้ diligence/ot/commPct/daysWorked และตอนแก้รายการหัก/รับเพิ่ม ไม่ให้สูตร netPay ไปซ้ำกันสองที่ */
+  function applyDraftToData(empName: string, next: StaffDraft) {
     setData((prevData) => {
       const updatedPayslips = prevData.payslips.map((p) => {
         if (p.employeeName !== empName) return p;
@@ -410,7 +437,16 @@ export function ExpensesClient({
         const comm = Math.round((prevData.totalMonthlySales * next.commPct) / 100);
         const wht = Math.round(comm * 0.03);
         const sso = p.employmentType === "monthly" && !p.ssoExempt ? 600 : 0;
-        const net = base + next.diligence + next.ot + comm - sso - wht - next.otherDeductions;
+        const net =
+          base +
+          next.diligence +
+          next.ot +
+          comm +
+          (p.pairBonus ?? 0) +
+          next.extraEarnings -
+          sso -
+          wht -
+          next.otherDeductions;
 
         return {
           ...p,
@@ -424,6 +460,8 @@ export function ExpensesClient({
           ssoDeduction: sso,
           otherDeductions: next.otherDeductions,
           deductDetails: next.deductItems,
+          extraEarnings: next.extraEarnings,
+          extraEarningDetails: next.extraItems,
           netPay: net,
         };
       });
@@ -463,6 +501,17 @@ export function ExpensesClient({
     });
   }
 
+  /** เพิ่ม/แก้/ลบรายการรับเพิ่ม (ค่าตำแหน่ง / ค่าเงินพิเศษ ฯลฯ) — extraEarnings คำนวณจากผลรวมเสมอ */
+  function updateStaffExtraItems(empName: string, items: DeductItem[]) {
+    setStaffDrafts((prev) => {
+      const current = prev[empName] || emptyDraft;
+      const extraEarnings = items.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+      const next = { ...current, extraItems: items, extraEarnings };
+      applyDraftToData(empName, next);
+      return { ...prev, [empName]: next };
+    });
+  }
+
   function handleSaveStaffAdjustment(p: StaffPayslip) {
     startTransition(async () => {
       const res = await saveStaffPayrollAdjustment({
@@ -478,6 +527,8 @@ export function ExpensesClient({
         ssoDeduction: p.ssoDeduction,
         otherDeductions: p.otherDeductions,
         deductDetails: p.deductDetails,
+        extraEarnings: p.extraEarnings || 0,
+        extraEarningDetails: p.extraEarningDetails,
         netPay: p.netPay,
         payMethod: p.payMethod,
       });
@@ -551,7 +602,9 @@ export function ExpensesClient({
                     (editEmpType === "monthly" ? editSalary : editDailyRate * (p.daysWorked || 8)) +
                     p.diligence +
                     p.ot +
-                    p.commission -
+                    p.commission +
+                    (p.pairBonus ?? 0) +
+                    (p.extraEarnings ?? 0) -
                     nextSso -
                     p.wht -
                     p.otherDeductions,
@@ -1359,6 +1412,9 @@ export function ExpensesClient({
                 commPct: p.commPct || 0,
                 daysWorked: p.daysWorked || 8,
                 otherDeductions: p.otherDeductions || 0,
+                deductItems: p.deductDetails || [],
+                extraEarnings: p.extraEarnings || 0,
+                extraItems: p.extraEarningDetails || [],
               };
 
               const isMonthly = p.employmentType === "monthly";
@@ -1494,6 +1550,91 @@ export function ExpensesClient({
                         <option value="2.5">2.5% (฿{(data.totalMonthlySales * 0.025).toLocaleString()})</option>
                         <option value="3">3% (฿{(data.totalMonthlySales * 0.03).toLocaleString()})</option>
                       </select>
+                    </div>
+
+                    {/* Extra Earnings (Position Allowance / Special Bonus / Express Commission) */}
+                    <div className="space-y-1.5 rounded-xl bg-[#EEF5F0]/70 p-2.5 border border-[#D5E6DA] text-[11px] dark:bg-emerald-950/30 dark:border-emerald-900/50">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-[#14532D] dark:text-emerald-300">
+                          ค่าตำแหน่ง / เงินพิเศษอื่นๆ:
+                        </span>
+                        {draft.extraEarnings > 0 && (
+                          <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                            +฿{draft.extraEarnings.toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                          </span>
+                        )}
+                      </div>
+
+                      {draft.extraItems.map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <Input
+                            type="text"
+                            value={item.name}
+                            placeholder="เช่น ค่าตำแหน่ง, ค่าคอมซักด่วน"
+                            onChange={(e) => {
+                              const next = draft.extraItems.map((d, i) =>
+                                i === idx ? { ...d, name: e.target.value } : d
+                              );
+                              updateStaffExtraItems(p.employeeName, next);
+                            }}
+                            className="h-7 flex-1 bg-card text-[11px]"
+                          />
+                          <Input
+                            type="number"
+                            value={item.amount || ""}
+                            placeholder="0"
+                            onChange={(e) => {
+                              const next = draft.extraItems.map((d, i) =>
+                                i === idx ? { ...d, amount: parseFloat(e.target.value) || 0 } : d
+                              );
+                              updateStaffExtraItems(p.employeeName, next);
+                            }}
+                            className="h-7 w-20 bg-card font-mono text-[11px] text-right"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = draft.extraItems.filter((_, i) => i !== idx);
+                              updateStaffExtraItems(p.employeeName, next);
+                            }}
+                            className="shrink-0 text-muted-foreground hover:text-rose-600"
+                            title="ลบรายการนี้"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateStaffExtraItems(p.employeeName, [...draft.extraItems, { name: "", amount: 0 }])
+                          }
+                          className="text-[11px] font-semibold text-[#14532D] hover:underline dark:text-emerald-400"
+                        >
+                          + เพิ่มค่าตำแหน่ง / เงินพิเศษ
+                        </button>
+                        {draft.extraItems.length === 0 && (
+                          <div className="flex flex-wrap gap-1 ml-auto">
+                            {["ค่าตำแหน่ง", "ค่าคอมซักด่วน"].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() =>
+                                  updateStaffExtraItems(p.employeeName, [
+                                    ...draft.extraItems,
+                                    { name: preset, amount: 0 },
+                                  ])
+                                }
+                                className="rounded-md border border-border bg-card px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-foreground"
+                              >
+                                +{preset}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {/* Deductions */}
@@ -2764,6 +2905,26 @@ export function ExpensesClient({
                           </span>
                         </div>
                       )}
+
+                      {selectedPayslip.extraEarningDetails && selectedPayslip.extraEarningDetails.length > 0 ? (
+                        selectedPayslip.extraEarningDetails.map((ex, i) => (
+                          <div key={i} className="flex justify-between text-slate-800">
+                            <span>{ex.name || "ค่าตำแหน่ง / เงินพิเศษ"}</span>
+                            <span className="font-mono font-semibold">
+                              ฿{Number(ex.amount || 0).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                        ))
+                      ) : (
+                        (selectedPayslip.extraEarnings ?? 0) > 0 && (
+                          <div className="flex justify-between text-slate-800">
+                            <span>ค่าตำแหน่ง / เงินพิเศษอื่นๆ</span>
+                            <span className="font-mono font-semibold">
+                              ฿{(selectedPayslip.extraEarnings ?? 0).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                            </span>
+                          </div>
+                        )
+                      )}
                     </td>
 
                     {/* Right: Deductions */}
@@ -2823,7 +2984,7 @@ export function ExpensesClient({
                       <div className="flex justify-between">
                         <span>รวมเงินได้ (Total Earnings):</span>
                         <span className="font-mono text-emerald-800 font-bold">
-                          ฿{(selectedPayslip.baseSalary + selectedPayslip.diligence + selectedPayslip.ot + selectedPayslip.commission + (selectedPayslip.pairBonus ?? 0)).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
+                          ฿{(selectedPayslip.baseSalary + selectedPayslip.diligence + selectedPayslip.ot + selectedPayslip.commission + (selectedPayslip.pairBonus ?? 0) + (selectedPayslip.extraEarnings ?? 0)).toLocaleString("th-TH", { minimumFractionDigits: 2 })}
                         </span>
                       </div>
                     </td>
