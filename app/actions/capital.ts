@@ -7,6 +7,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
 import { requireTenantId } from "@/lib/tenant";
 import { storeSlipFile } from "@/lib/slip-upload";
+import { isAllowedOwnSlipUrl } from "@/lib/private-assets";
+import { invalidateNotificationsCache } from "@/lib/notifications";
 import {
   CAPITAL_CATEGORIES,
   type CapitalCategory,
@@ -93,8 +95,8 @@ function validateMovementInput(input: CapitalMovementInput):
   }
   const note = String(input.note ?? "").trim().slice(0, 1000);
   const slipRaw = String(input.slipUrl ?? "").trim();
-  if (slipRaw && (slipRaw.length > 500 || !/^https:\/\/\S+$/.test(slipRaw))) {
-    return { ok: false, error: "ลิงก์รูปสลิปไม่ถูกต้อง" };
+  if (slipRaw && !isAllowedOwnSlipUrl(slipRaw)) {
+    return { ok: false, error: "ลิงก์รูปสลิปไม่ถูกต้อง (ต้องเป็นไฟล์ที่อัปโหลดในระบบเท่านั้น)" };
   }
 
   return {
@@ -189,6 +191,7 @@ export async function createCapitalMovement(
     },
   });
 
+  invalidateNotificationsCache();
   revalidatePath("/inventory/ledger");
   revalidatePath("/admin/finance-plan");
   return { success: true, row: mapRow(data as Record<string, unknown>) };
@@ -245,6 +248,7 @@ export async function updateCapitalMovement(
     },
   });
 
+  invalidateNotificationsCache();
   revalidatePath("/inventory/ledger");
   revalidatePath("/admin/finance-plan");
   return { success: true, row: mapRow(data as Record<string, unknown>) };
@@ -296,6 +300,7 @@ export async function deleteCapitalMovement(
     detail: existing,
   });
 
+  invalidateNotificationsCache();
   revalidatePath("/inventory/ledger");
   revalidatePath("/admin/finance-plan");
   return { success: true };

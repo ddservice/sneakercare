@@ -1,17 +1,71 @@
 "use server";
 
 import { createHash, timingSafeEqual } from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { requireAdmin, requireModuleView, requireModuleWrite, requireProfile } from "@/lib/auth";
 import { assertWritableBranch, getSelectedBranchId } from "@/lib/branch";
+import { ACTIVE_CASHIER_COOKIE } from "@/lib/cashier-cookie";
 import { requireTenantId } from "@/lib/tenant";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logAudit } from "@/lib/audit";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PIN_RE = /^\d{4,6}$/;
-const ACTIVE_CASHIER_COOKIE = "sc_active_cashier";
+
+// ── In-memory rate limiter สำหรับ PIN 4-6 หลัก (กันเดารหัสพนักงานคนอื่น) ──
+const pinAttempts = new Map<string, { count: number; resetAt: number }>();
+const MAX_PIN_ATTEMPTS = 5;
+const PIN_LOCKOUT_MS = 5 * 60 * 1000;
+const MAX_PIN_KEYS = 2000;
+
+function prunePinAttempts(now: number): void {
+  if (pinAttempts.size < 100) return;
+  for (const [k, v] of pinAttempts) {
+    if (now > v.resetAt) pinAttempts.delete(k);
+  }
+  while (pinAttempts.size >= MAX_PIN_KEYS) {
+    const oldest = pinAttempts.keys().next().value;
+    if (!oldest) break;
+    pinAttempts.delete(oldest);
+  }
+}
+
+async function getPinClientIp(): Promise<string> {
+  try {
+    const h = await headers();
+    const realIp = h.get("x-real-ip")?.trim();
+    if (realIp) return realIp.slice(0, 64);
+    const fwd = h.get("x-forwarded-for")?.split(",")[0]?.trim();
+    if (fwd) return fwd.slice(0, 64);
+  } catch {
+    // ignore
+  }
+  return "unknown";
+}
+
+function checkPinRateLimit(key: string): { blocked: boolean; resetAt: number } {
+  const now = Date.now();
+  const entry = pinAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    if (entry) pinAttempts.delete(key);
+    return { blocked: false, resetAt: now + PIN_LOCKOUT_MS };
+  }
+  return { blocked: entry.count >= MAX_PIN_ATTEMPTS, resetAt: entry.resetAt };
+}
+
+function recordPinFailure(key: string): number {
+  const now = Date.now();
+  prunePinAttempts(now);
+  const entry = pinAttempts.get(key);
+  if (!entry || now > entry.resetAt) {
+    pinAttempts.set(key, { count: 1, resetAt: now + PIN_LOCKOUT_MS });
+    return MAX_PIN_ATTEMPTS - 1;
+  }
+  const nextCount = entry.count + 1;
+  pinAttempts.set(key, { count: nextCount, resetAt: entry.resetAt });
+  return Math.max(0, MAX_PIN_ATTEMPTS - nextCount);
+}
 
 export type CashierPinOption = {
   id: string;
@@ -184,6 +238,14 @@ export async function verifyCashierPin(input: {
   const pin = String(input.pin ?? "").trim();
   if (!PIN_RE.test(pin)) return { success: false, error: "รหัส PIN ต้องเป็นตัวเลข 4–6 หลัก" };
 
+  const clientIp = await getPinClientIp();
+  const rlKey = `pin:${profile.id}:${input.cashierId}:${clientIp}`;
+  const rl = checkPinRateLimit(rlKey);
+  if (rl.blocked) {
+    const mins = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 60000));
+    return { success: false, error: `กรอก PIN ผิดบ่อยเกินไป กรุณาลองใหม่ในอีก ${mins} นาที` };
+  }
+
   const tenantId = await requireTenantId(profile);
   const admin = createAdminClient();
   const { data } = await admin
@@ -195,18 +257,26 @@ export async function verifyCashierPin(input: {
     .eq("is_active", true)
     .maybeSingle();
 
-  if (!data) return { success: false, error: "ไม่พบพนักงานคนนี้ในสาขา" };
+  if (!data) {
+    recordPinFailure(rlKey);
+    return { success: false, error: "ไม่พบพนักงานคนนี้ในสาขา" };
+  }
 
   const expected = Buffer.from(data.pin_hash, "utf8");
   const actual = Buffer.from(hashCashierPin(tenantId, pin), "utf8");
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-    return { success: false, error: "รหัส PIN ไม่ถูกต้อง" };
+    const remaining = recordPinFailure(rlKey);
+    const hint = remaining > 0 ? ` (เหลืออีก ${remaining} ครั้ง)` : " — ล็อกชั่วคราว 5 นาที";
+    return { success: false, error: `รหัส PIN ไม่ถูกต้อง${hint}` };
   }
+
+  pinAttempts.delete(rlKey);
 
   const jar = await cookies();
   jar.set(ACTIVE_CASHIER_COOKIE, data.display_name, {
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: 60 * 60 * 14, // 14 hours (1 shift)
   });

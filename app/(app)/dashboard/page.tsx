@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getActiveBranches, getSelectedBranchId } from "@/lib/branch";
 import { tenantFilter } from "@/lib/tenant";
 import { canSeeCost } from "@/lib/permissions";
-import { countLowStockAlerts } from "@/lib/low-stock-count";
+import { getAppNotifications } from "@/lib/notifications";
 import { dashboardLookbackOpexMonths, dashboardLookbackStart } from "@/lib/dashboard-books";
 import { formatMoney, moneyString, parseMoney } from "@/lib/money";
 import { isDepositCategory } from "@/lib/inventory-sku";
@@ -110,15 +110,19 @@ export default async function DashboardPage() {
       ])
     : Promise.resolve([{ data: null }, { data: null }] as const);
 
+  const activeBranches = await getActiveBranches();
+  const allowedBranchIds = activeBranches
+    .map((b) => b.id)
+    .filter((id): id is string => Boolean(id));
+
   const [
     { data: salesRows },
     { data: opexRows },
     { data: paymentsRows },
     { data: expenseEntries },
     { count: catalogCount },
-    lowStockCount,
+    notificationSummary,
     [closureRow, branchRow],
-    activeBranches,
     [costItemsRes, stockCostRes],
   ] = await Promise.all([
     salesQuery,
@@ -126,11 +130,17 @@ export default async function DashboardPage() {
     paymentsQuery,
     expenseEntriesQuery,
     itemsCountQuery,
-    countLowStockAlerts(profile, selectedBranchId).catch(() => 0),
+    getAppNotifications(profile, selectedBranchId, allowedBranchIds).catch(() => ({
+      items: [],
+      totalCount: 0,
+      criticalCount: 0,
+      lowStockCount: 0,
+      overdueOrderCount: 0,
+    })),
     closurePromise,
-    getActiveBranches(),
     stockCostPromise,
   ]);
+  const lowStockCount = notificationSummary.lowStockCount;
 
   // คำนวณงบลงทุน (CapEx = item_type 'inventory') แยกจากสต๊อกหมุนเวียน (consumable) ด้วยเลขสตางค์
   let assetSummary: DashboardAssetSummary | null = null;

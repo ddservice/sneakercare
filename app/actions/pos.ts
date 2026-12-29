@@ -6,6 +6,8 @@ import { posCommandSchema, validationMessage } from "@/lib/finance-validation";
 import { resolveBranchVat } from "@/lib/branch-vat";
 import { requireProfile, requireModuleWrite } from "@/lib/auth";
 import { getSelectedBranchId } from "@/lib/branch";
+import { resolveVerifiedCashierName } from "@/lib/cashier-cookie";
+import { invalidateNotificationsCache } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 import { requireTenantId } from "@/lib/tenant";
 import { errorMessage } from "@/lib/errors";
@@ -82,7 +84,8 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
     const rawCashAmt = field("cash_amount");
     const rawTransferAmt = field("transfer_amount");
     const rawPaidAmt = field("paid_amount");
-    const rawCashierName = field("cashier_name");
+    // อ่านชื่อแคชเชียร์จาก httpOnly cookie ฝั่ง Server เท่านั้น (ป้องกันการปลอมชื่อจากฝั่ง Client)
+    const verifiedCashierName = await resolveVerifiedCashierName(profile);
 
     const parsed = posCommandSchema.safeParse({
       branch_id: branchId, date: field("received_date"), customer_name: field("customer_name"), customer_phone: field("customer_phone"),
@@ -91,7 +94,7 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
       ...(rawCashAmt ? { cash_amount: Number(rawCashAmt) } : {}),
       ...(rawTransferAmt ? { transfer_amount: Number(rawTransferAmt) } : {}),
       ...(rawPaidAmt ? { paid_amount: Number(rawPaidAmt) } : {}),
-      ...(rawCashierName ? { cashier_name: rawCashierName } : {}),
+      ...(verifiedCashierName ? { cashier_name: verifiedCashierName } : {}),
       services,
     });
     if (!parsed.success) return { error: validationMessage(parsed.error) };
@@ -165,6 +168,7 @@ export async function createServiceOrder(_prev: PosActionState, formData: FormDa
     revalidatePath("/pos/shift-close");
     revalidatePath("/expenses/monthly-sheet");
     revalidatePath("/dashboard");
+    invalidateNotificationsCache();
     return {
       success: true,
       orderNo: String(result.order_no),
@@ -218,6 +222,7 @@ export async function settleServiceOrder(input: {
       return { success: false, error: "วันที่รับชำระไม่ถูกต้อง" };
     }
 
+    const verifiedCashierName = await resolveVerifiedCashierName(profile);
     const result = await financeRpc("rrs_settle_service_order", {
       p_actor: profile.id,
       p_tenant: tenantId,
@@ -232,7 +237,7 @@ export async function settleServiceOrder(input: {
               transfer_amount: Number(input.transferAmount ?? 0),
             }
           : {}),
-        ...(input.cashierName ? { cashier_name: input.cashierName.trim().slice(0, 80) } : {}),
+        ...(verifiedCashierName ? { cashier_name: verifiedCashierName } : {}),
       },
     });
 
@@ -260,7 +265,7 @@ export async function settleServiceOrder(input: {
       entity: "service_order",
       entity_id: input.orderId,
       actor_id: profile.id,
-      actor_name: input.cashierName?.trim() || profile.display_name,
+      actor_name: verifiedCashierName || profile.display_name,
       tenant_id: tenantId,
       detail: {
         action: "settle_payment",
@@ -271,6 +276,7 @@ export async function settleServiceOrder(input: {
       },
     });
 
+    invalidateNotificationsCache();
     revalidatePath("/pos");
     revalidatePath("/pos/queue");
     revalidatePath("/pos/shift-close");

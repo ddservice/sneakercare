@@ -56,16 +56,29 @@ export async function GET(request: NextRequest) {
       canView(profile.role, "purchase-history", profile.module_permissions);
   } else if (category === "slips" && subFolder === "expenses") {
     permitted = canView(profile.role, "expenses", profile.module_permissions);
+  } else if (category === "slips" && subFolder === "petty-cash") {
+    permitted =
+      canView(profile.role, "pos", profile.module_permissions) ||
+      canView(profile.role, "expenses", profile.module_permissions);
   } else if (category === "slips" && subFolder === "capital") {
     permitted =
       profile.role === "admin" &&
       canView(profile.role, "inventory", profile.module_permissions);
   } else if (category === "assets") {
-    permitted =
-      canView(profile.role, "settings", profile.module_permissions) ||
-      canView(profile.role, "tax-filing", profile.module_permissions) ||
-      canView(profile.role, "invoicing", profile.module_permissions) ||
-      canView(profile.role, "pos", profile.module_permissions);
+    // ลายเซ็นผู้มีอำนาจและตราประทับบริษัท (50 ทวิ / ใบกำกับ) ห้ามพนักงานหน้าร้าน (staff) ดาวน์โหลด
+    if (subFolder === "signature" || subFolder === "stamp") {
+      permitted =
+        profile.role === "admin" ||
+        canView(profile.role, "settings", profile.module_permissions) ||
+        canView(profile.role, "tax-filing", profile.module_permissions) ||
+        canView(profile.role, "invoicing", profile.module_permissions);
+    } else {
+      permitted =
+        canView(profile.role, "settings", profile.module_permissions) ||
+        canView(profile.role, "tax-filing", profile.module_permissions) ||
+        canView(profile.role, "invoicing", profile.module_permissions) ||
+        canView(profile.role, "pos", profile.module_permissions);
+    }
   }
 
   if (!permitted) {

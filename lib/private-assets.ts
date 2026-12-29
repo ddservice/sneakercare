@@ -79,3 +79,20 @@ export function toCanonicalAssetUrl(
   }
   return value;
 }
+
+/**
+ * ตรวจว่า URL รูปสลิป/บิลที่ส่งมาจากฝั่ง Client อยู่ภายใต้โดเมน Supabase Storage ของระบบเราเองเท่านั้น
+ * กันการแทรกลิงก์ภายนอก (Tracking Pixel / Open Redirect) ลงฐานข้อมูล
+ */
+export function isAllowedOwnSlipUrl(raw: string | null | undefined): boolean {
+  const value = String(raw ?? "").trim();
+  if (!value) return true;
+  if (value.length > 500) return false;
+  if (extractPrivateAssetPath(value)) return true;
+
+  const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
+  if (!supabaseUrl.startsWith("https://")) {
+    return /^https:\/\/\S+$/.test(value);
+  }
+  return value.startsWith(`${supabaseUrl}/storage/v1/object/`);
+}

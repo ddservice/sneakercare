@@ -22,6 +22,7 @@ import { requireTenantId } from "@/lib/tenant";
 import { purchaseRpcError } from "@/lib/purchase-rpc-error";
 import { stockWriteError } from "@/lib/stock-errors";
 import { storeSlipFile } from "@/lib/slip-upload";
+import { invalidateNotificationsCache } from "@/lib/notifications";
 
 export type StockActionState = {
   error?: string;
@@ -31,6 +32,7 @@ export type StockActionState = {
 } | undefined;
 
 function revalidateStock(paths: string[]) {
+  invalidateNotificationsCache();
   revalidatePath("/dashboard");
   revalidatePath("/history");
   for (const path of paths) revalidatePath(path);

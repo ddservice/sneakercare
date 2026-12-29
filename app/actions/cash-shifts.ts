@@ -10,6 +10,9 @@ import { escapeTelegramHtml, sendBranchTelegramMessage } from "@/lib/telegram-no
 import { logAudit } from "@/lib/audit";
 import { formatMoney, moneyString, parseMoney } from "@/lib/money";
 import { storeSlipFile } from "@/lib/slip-upload";
+import { isAllowedOwnSlipUrl } from "@/lib/private-assets";
+import { resolveVerifiedCashierName } from "@/lib/cashier-cookie";
+import { invalidateNotificationsCache } from "@/lib/notifications";
 import { financeRpc } from "@/lib/finance-rpc";
 import { errorMessage } from "@/lib/errors";
 import { randomUUID } from "node:crypto";
@@ -82,13 +85,13 @@ export async function createPettyCashOut(input: {
     return { success: false, error: "จำนวนเงินต้องมากกว่า 0 และน้อยกว่า 10,000,000 บาท" };
   }
   const slipRaw = String(input.slipUrl ?? "").trim();
-  if (slipRaw && (slipRaw.length > 500 || !/^https:\/\/\S+$/.test(slipRaw))) {
-    return { success: false, error: "ลิงก์รูปบิล/สลิปไม่ถูกต้อง" };
+  if (slipRaw && !isAllowedOwnSlipUrl(slipRaw)) {
+    return { success: false, error: "ลิงก์รูปบิล/สลิปไม่ถูกต้อง (ต้องเป็นไฟล์ที่อัปโหลดในระบบเท่านั้น)" };
   }
 
   const tenantId = await requireTenantId(profile);
   const admin = createAdminClient();
-  const actorName = (input.cashierName ?? "").trim().slice(0, 80) || profile.display_name || profile.username || "";
+  const actorName = await resolveVerifiedCashierName(profile);
 
   let expenseEntryId: number | null = null;
   let opexId: number | null = null;
@@ -306,8 +309,7 @@ export async function createCashShiftClose(input: {
   const cashOut = Number(formatMoney(cashOutSatang));
   const actualCash = Number(formatMoney(actualSatang));
   const cleanNote = (input.note ?? "").trim().slice(0, 400) || null;
-  const closedByName =
-    (input.cashierName ?? "").trim().slice(0, 80) || profile.display_name || profile.username;
+  const closedByName = await resolveVerifiedCashierName(profile);
 
   const admin = createAdminClient();
   const { data, error } = await admin
@@ -392,6 +394,7 @@ export async function createCashShiftClose(input: {
 
   void sendBranchTelegramMessage(tenantId, input.branchId, lines.join("\n"));
 
+  invalidateNotificationsCache();
   revalidatePath("/pos/shift-close");
   return {
     success: true,
