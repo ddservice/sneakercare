@@ -21,10 +21,17 @@ import {
   CalendarDays,
   Clock,
   Users,
+  TrendingUp,
 } from "lucide-react";
 import Link from "next/link";
 
-export function StatisticsClient({ initialData }: { initialData: AnalyticsDashboardData }) {
+export function StatisticsClient({
+  initialData,
+  canSeeForecast = false,
+}: {
+  initialData: AnalyticsDashboardData;
+  canSeeForecast?: boolean;
+}) {
   const [selectedRange, setSelectedRange] = useState("all");
   const [activeTab, setActiveTab] = useState<"sales" | "inventory">("sales");
 
@@ -89,6 +96,18 @@ export function StatisticsClient({ initialData }: { initialData: AnalyticsDashbo
       <PageHeader
         title="สถิติ"
         description="ยอดขาย จำนวนคู่ และสถานะคลัง ตามช่วงเวลาที่เลือก"
+        actions={
+          canSeeForecast ? (
+            <Link href="/admin/forecast">
+              <Button
+                size="sm"
+                className="h-9 gap-1.5 rounded-lg bg-[#14532D] px-3.5 text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]"
+              >
+                <TrendingUp className="h-3.5 w-3.5" /> พยากรณ์ & กระแสเงินสด (CFO)
+              </Button>
+            </Link>
+          ) : undefined
+        }
       />
 
       {/* ── Universal Time Filter Bar ── */}

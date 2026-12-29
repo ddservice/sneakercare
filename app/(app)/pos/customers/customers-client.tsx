@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { parseItemModel } from "@/lib/service-categories";
+import { downloadJsonWorkbook } from "@/lib/spreadsheet";
 import { toast } from "sonner";
 import {
   Search,
@@ -22,6 +23,7 @@ import {
   Globe,
   MessageCircle,
   Copy,
+  Download,
 } from "lucide-react";
 
 export type CustomerOrderSummary = {
@@ -67,7 +69,35 @@ const STATUS_TONE: Record<string, string> = {
 };
 
 type SortKey = "recent" | "spend" | "visits" | "inactive";
-type SegmentFilter = "all" | "vip" | "repeat" | "churn60" | "foreign" | "b2b";
+type SegmentFilter =
+  | "all"
+  | "vip"
+  | "vip_churn"
+  | "due30_60"
+  | "churn60"
+  | "repeat"
+  | "foreign"
+  | "b2b";
+
+function buildWinbackMessage(c: CustomerDirectoryEntry): string {
+  const days = c.daysSinceLastVisit ?? 0;
+  if (c.preferredLang === "en") {
+    if (c.orderCount >= 5) {
+      return `Hi ${c.name}! As one of our VIP SneakerCare members (${c.orderCount} visits), we'd love to offer you complimentary waterproof protection on your next shoe cleaning. Reply anytime to book!`;
+    }
+    if (days >= 30 && days < 60) {
+      return `Hi ${c.name}! It's been about a month since your last sneaker refresh at SneakerCare. Ready to keep your favorite pairs spotless? Message us anytime for quick pickup or drop-off!`;
+    }
+    return `Hi ${c.name}! We miss your sneakers at SneakerCare. As one of our valued returning customers (${c.orderCount} visits), enjoy a special welcome-back perk on your next cleaning. Reply anytime to book!`;
+  }
+  if (c.orderCount >= 5) {
+    return `สวัสดีครับ ${c.name} ในฐานะลูกค้า VIP ของ SneakerCare (${c.orderCount} ครั้ง) ทางร้านขอเชิญรับสิทธิ์เคลือบกันน้ำฟรีเมื่อนำรองเท้ามาซักรอบถัดไปครับ ทักจองคิวหรือส่งมาได้เลยนะครับ`;
+  }
+  if (days >= 30 && days < 60) {
+    return `สวัสดีครับ ${c.name} ครบประมาณ 1 เดือนจากรอบซักครั้งก่อนแล้ว มีรองเท้าคู่โปรดอยากนำมาดูแลทำความสะอาดหรือซักด่วนไหมครับ ทักแชตแจ้งได้เลยนะครับ`;
+  }
+  return `สวัสดีครับ ${c.name} ทางร้าน SneakerCare คิดถึงนะครับ ขอบคุณที่เป็นลูกค้าประจำกับเรามาแล้ว ${c.orderCount} ครั้ง หากมีรองเท้าคู่โปรดอยากนำมาดูแลทำความสะอาด ทักแชตจองคิวหรือส่งมาได้เลยนะครับ`;
+}
 
 function formatThaiDate(iso: string | null): string {
   if (!iso) return "—";
@@ -92,14 +122,19 @@ export function CustomersClient({
   const summary = useMemo(() => {
     let repeatCount = 0;
     let vipCount = 0;
+    let vipChurnCount = 0;
+    let due30_60Count = 0;
     let churn60Count = 0;
     let foreignCount = 0;
     let b2bCount = 0;
     let totalSpend = 0;
     for (const c of customers) {
+      const days = c.daysSinceLastVisit ?? -1;
       if (c.orderCount >= 2) repeatCount += 1;
       if (c.orderCount >= 5) vipCount += 1;
-      if (c.orderCount >= 2 && (c.daysSinceLastVisit ?? 0) >= 60) churn60Count += 1;
+      if (c.orderCount >= 5 && days >= 45) vipChurnCount += 1;
+      if (days >= 30 && days < 60) due30_60Count += 1;
+      if (c.orderCount >= 2 && days >= 60) churn60Count += 1;
       if (c.preferredLang === "en") foreignCount += 1;
       if (c.customerTag === "b2b") b2bCount += 1;
       totalSpend += c.lifetimeSpend;
@@ -108,6 +143,8 @@ export function CustomersClient({
       totalCustomers: customers.length,
       repeatCount,
       vipCount,
+      vipChurnCount,
+      due30_60Count,
       churn60Count,
       foreignCount,
       b2bCount,
@@ -118,9 +155,12 @@ export function CustomersClient({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = customers.filter((c) => {
+      const days = c.daysSinceLastVisit ?? -1;
       if (segment === "vip" && c.orderCount < 5) return false;
+      if (segment === "vip_churn" && !(c.orderCount >= 5 && days >= 45)) return false;
+      if (segment === "due30_60" && !(days >= 30 && days < 60)) return false;
       if (segment === "repeat" && c.orderCount < 2) return false;
-      if (segment === "churn60" && !(c.orderCount >= 2 && (c.daysSinceLastVisit ?? 0) >= 60)) return false;
+      if (segment === "churn60" && !(c.orderCount >= 2 && days >= 60)) return false;
       if (segment === "foreign" && c.preferredLang !== "en") return false;
       if (segment === "b2b" && c.customerTag !== "b2b") return false;
       if (!q) return true;
@@ -145,16 +185,36 @@ export function CustomersClient({
   }, [customers, search, sortBy, segment]);
 
   async function copyWinbackMessage(c: CustomerDirectoryEntry) {
-    const msg =
-      c.preferredLang === "en"
-        ? `Hi ${c.name}! We miss your sneakers at SneakerCare. As one of our valued returning customers (${c.orderCount} visits), enjoy a special welcome-back perk on your next cleaning. Reply anytime to book!`
-        : `สวัสดีครับ ${c.name} ทางร้าน SneakerCare คิดถึงนะครับ ขอบคุณที่เป็นลูกค้าประจำกับเรามาแล้ว ${c.orderCount} ครั้ง หากมีรองเท้าคู่โปรดอยากนำมาดูแลทำความสะอาด ทักแชตจองคิวหรือส่งมาได้เลยนะครับ`;
+    const msg = buildWinbackMessage(c);
     try {
       await navigator.clipboard.writeText(msg);
-      toast.success(`คัดลอกข้อความทัก ${c.name} แล้ว — วางส่งใน LINE ได้ทันที`);
+      toast.success(`คัดลอกข้อความทัก ${c.name} แล้ว — วางส่งใน LINE/WhatsApp ได้ทันที`);
     } catch {
       toast.error("ไม่สามารถคัดลอกข้อความได้");
     }
+  }
+
+  function exportSegmentExcel() {
+    if (filtered.length === 0) {
+      toast.error("ไม่มีรายชื่อลูกค้าในกลุ่มที่เลือก");
+      return;
+    }
+    const rows = filtered.map((c, i) => ({
+      ลำดับ: i + 1,
+      ชื่อลูกค้า: c.name,
+      เบอร์โทร: c.phone,
+      ภาษา: c.preferredLang === "en" ? "EN" : "TH",
+      จำนวนครั้ง: c.orderCount,
+      ยอดสะสม_บาท: c.lifetimeSpend,
+      มาล่าสุด: c.lastVisitAt ? c.lastVisitAt.slice(0, 10) : "-",
+      ห่างกี่วัน: c.daysSinceLastVisit ?? "-",
+      ข้อความทักพร้อมส่ง: buildWinbackMessage(c),
+    }));
+    downloadJsonWorkbook(
+      `SneakerCare_CRM_${segment}_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      [{ name: "CRM_Winback", rows }]
+    );
+    toast.success(`ส่งออกรายชื่อ ${filtered.length} คน พร้อมข้อความทักแล้ว`);
   }
 
   return (
@@ -163,11 +223,22 @@ export function CustomersClient({
         title="ลูกค้าประจำ & CRM"
         description="ฐานข้อมูลลูกค้าทั้งหมด ประวัติการใช้บริการ ยอดสะสม ป้าย VIP และกลุ่มลูกค้าประจำที่หายไปเกิน 60 วัน"
         actions={
-          <Link href="/pos">
-            <Button size="sm" className="h-9 gap-1.5 rounded-lg bg-[#14532D] px-3.5 text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]">
-              <Plus className="h-3.5 w-3.5" /> รับงานใหม่
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={exportSegmentExcel}
+              className="h-9 gap-1.5 rounded-lg bg-card text-xs font-medium"
+            >
+              <Download className="h-3.5 w-3.5" /> ส่งออกกลุ่มนี้ ({filtered.length})
             </Button>
-          </Link>
+            <Link href="/pos">
+              <Button size="sm" className="h-9 gap-1.5 rounded-lg bg-[#14532D] px-3.5 text-xs font-semibold text-white hover:bg-[#166534] dark:bg-emerald-500 dark:text-[#0C1610]">
+                <Plus className="h-3.5 w-3.5" /> รับงานใหม่
+              </Button>
+            </Link>
+          </div>
         }
       />
       <PosNav showDailyEntry={showDailyEntry} />
@@ -233,9 +304,11 @@ export function CustomersClient({
           {(
             [
               { id: "all", label: `ทั้งหมด (${summary.totalCustomers})` },
+              { id: "vip_churn", label: `VIP หายไป > 45 วัน (${summary.vipChurnCount})` },
+              { id: "due30_60", label: `ถึงรอบซัก 30–60 วัน (${summary.due30_60Count})` },
+              { id: "churn60", label: `ขาประจำหายไป > 60 วัน (${summary.churn60Count})` },
               { id: "vip", label: `VIP 5+ ครั้ง (${summary.vipCount})` },
               { id: "repeat", label: `ขาประจำ 2+ ครั้ง (${summary.repeatCount})` },
-              { id: "churn60", label: `หายไป > 60 วัน (${summary.churn60Count})` },
               { id: "foreign", label: `ต่างชาติ EN (${summary.foreignCount})` },
               ...(summary.b2bCount > 0 ? [{ id: "b2b" as const, label: `B2B / จุดรับฝาก (${summary.b2bCount})` }] : []),
             ] as const
