@@ -101,36 +101,43 @@ export function ForecastClient({
   const [newBillDay, setNewBillDay] = useState<string>("5");
   const [newBillLabel, setNewBillLabel] = useState<string>("");
   const [newBillAmount, setNewBillAmount] = useState<string>("");
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as {
-        startingBalance?: string;
-        dailyInflow?: string;
-        outflows?: ScheduledCashOutflow[];
-      };
-      if (parsed.startingBalance !== undefined) setStartingBalance(parsed.startingBalance);
-      if (parsed.dailyInflow !== undefined) setDailyInflow(parsed.dailyInflow);
-      if (Array.isArray(parsed.outflows) && parsed.outflows.length > 0) {
-        setOutflows(parsed.outflows);
+    const raf = window.requestAnimationFrame(() => {
+      try {
+        const raw = window.localStorage.getItem(storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            startingBalance?: string;
+            dailyInflow?: string;
+            outflows?: ScheduledCashOutflow[];
+          };
+          if (parsed.startingBalance !== undefined) setStartingBalance(parsed.startingBalance);
+          if (parsed.dailyInflow !== undefined) setDailyInflow(parsed.dailyInflow);
+          if (Array.isArray(parsed.outflows) && parsed.outflows.length > 0) {
+            setOutflows(parsed.outflows);
+          }
+        }
+      } catch {
+        // ignore storage errors
       }
-    } catch {
-      // ignore storage errors
-    }
+      setHydrated(true);
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [storageKey]);
 
   useEffect(() => {
+    if (!hydrated) return;
     try {
-      localStorage.setItem(
+      window.localStorage.setItem(
         storageKey,
         JSON.stringify({ startingBalance, dailyInflow, outflows })
       );
     } catch {
       // ignore storage errors
     }
-  }, [storageKey, startingBalance, dailyInflow, outflows]);
+  }, [hydrated, storageKey, startingBalance, dailyInflow, outflows]);
 
   const runway = useMemo(
     () =>
