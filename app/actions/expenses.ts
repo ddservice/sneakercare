@@ -130,6 +130,54 @@ export type ExpenseActionState = {
   success?: boolean;
 };
 
+const T1_ID = "00000000-0000-0000-0000-000000000001";
+
+/**
+ * จับคู่ชื่อพนักงานดั้งเดิมของสาขาหลัก (3 คนแรก) อย่างปลอดภัย
+ * ⚠️ ห้ามใช้ .includes("เจ") แบบหยาบๆ เพราะจะไปทับพนักงานคนอื่นที่นามสกุลมีคำว่า "เจ"
+ *    เช่น "นายเกียรติภูมิ เจยุรัตน์" (กอล์ฟ) — ให้เช็คเฉพาะคำที่ระบุตัว "เจ" จริงๆ เท่านั้น
+ */
+function isLegacyJayName(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  return (
+    s === "เจ" ||
+    s.startsWith("เจ ") ||
+    s.startsWith("เจ(") ||
+    s.includes("(เจ)") ||
+    s.includes("วรานนท์")
+  );
+}
+
+function isLegacyChiangName(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  return s.includes("ธีรภัทร") || s === "เชียง" || s.includes("(เชียง)");
+}
+
+function isLegacyMilkName(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  return s.includes("สุทธินันท์") || s === "มิ้ว" || s.includes("(มิ้ว)");
+}
+
+function resolveLegacyOpexKey(raw: string): string {
+  const s = raw.trim();
+  if (isLegacyChiangName(s)) return "นายธีรภัทร ทาแผ";
+  if (isLegacyMilkName(s)) return "น.ส.สุทธินันท์ นนทจันทร์";
+  if (isLegacyJayName(s)) return "เจ";
+  return s;
+}
+
+function resolveLegacyStaffMapKey(raw: string, nickname?: string | null): string | null {
+  const s = raw.trim();
+  const nick = (nickname ?? "").trim();
+  if (isLegacyChiangName(s) || nick === "เชียง") return "นายธีรภัทร ทาแผ (เชียง)";
+  if (isLegacyMilkName(s) || nick === "มิ้ว") return "น.ส.สุทธินันท์ นนทจันทร์ (มิ้ว)";
+  if (isLegacyJayName(s) || nick === "เจ") return "เจ (พนักงานทดลองงาน)";
+  return null;
+}
+
 function extractCleanEmployeeName(key: string, name: string): string | null {
   if (name && name.startsWith("เงินจ่ายพนักงาน: ")) {
     return name.replace("เงินจ่ายพนักงาน: ", "").trim();
@@ -419,8 +467,8 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
   // super_admin ที่ tenantId เป็น null ด้วย เพื่อไม่ให้ตัวเลขที่กระทบยอดกับ Excel ไว้แล้วเปลี่ยน
   // สำหรับเดือนเก่าที่ยังไม่มีบันทึกจริงใน sc_opex) — ยังไม่ได้ลบทิ้งถาวรเพราะไม่กล้าเสี่ยงเปลี่ยน
   // ตัวเลขของเดือนเก่าที่เคยกระทบยอดไว้แล้วโดยไม่ได้ตรวจทุกเดือนก่อน
-  const T1_ID = "00000000-0000-0000-0000-000000000001";
-  if (!tenantId || tenantId === T1_ID) {
+  const isT1 = !tenantId || tenantId === T1_ID;
+  if (isT1) {
   // 1. นายธีรภัทร ทาแผ (เชียง): พนักงานประจำ (ข้อมูลบัตร/บัญชีอ่านจาก sc_employees เสมอ ไม่ฝังในโค้ด)
   staffMap["นายธีรภัทร ทาแผ (เชียง)"] = {
     employeeName: "นายธีรภัทร ทาแผ (เชียง)",
@@ -496,9 +544,33 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
   // Fetch registered staff from sc_employees to include 4th, 5th, etc. (ยิงไปพร้อมก้อนบนแล้ว)
   const dbEmployees = employeeRes.data;
   (dbEmployees || []).forEach((emp) => {
-    const matchedKey = Object.keys(staffMap).find(
-      (k) => k.includes(emp.name) || (emp.nickname && k.includes(emp.nickname))
-    );
+    const empNameTrim = String(emp.name ?? "").trim();
+    const empNickTrim = String(emp.nickname ?? "").trim();
+    if (!empNameTrim) return;
+
+    const legacyKey = isT1 ? resolveLegacyStaffMapKey(empNameTrim, empNickTrim) : null;
+    const matchedKey =
+      (legacyKey && staffMap[legacyKey] ? legacyKey : undefined) ??
+      Object.keys(staffMap).find((k) => {
+        const cur = staffMap[k];
+        if (k === empNameTrim || cur.employeeName === empNameTrim) return true;
+        if (empNickTrim && cur.nickname && cur.nickname.trim() === empNickTrim) return true;
+        return false;
+      });
+
+    if (matchedKey) {
+      // อัปเดตข้อมูลพื้นฐานจาก sc_employees ให้ตรงกับฐานข้อมูลจริง (เช่น ชื่อเต็มของ "เจ" / เลขบัญชี)
+      const cur = staffMap[matchedKey];
+      if (!cur.bankName || cur.bankName.includes("พร้อมเพย์")) {
+        if (emp.bank) cur.bankName = emp.bank;
+      }
+      if (!cur.accountNo || cur.accountNo === "-") {
+        if (emp.account) cur.accountNo = emp.account;
+      }
+      if (empNickTrim && !cur.nickname) cur.nickname = empNickTrim;
+      return;
+    }
+
     if (!matchedKey) {
       const empSalary = Number(emp.salary ?? 0);
       const isProbation = emp.position?.includes("ทดลองงาน") || (empSalary > 0 && empSalary < 1000);
@@ -510,9 +582,9 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
       const ssoExempt = !!emp.sso_exempt;
       const sso = isDaily || ssoExempt ? 0 : Math.round(baseSalary * 0.05);
 
-      staffMap[emp.name] = {
-        employeeName: emp.name,
-        nickname: emp.nickname || "",
+      staffMap[empNameTrim] = {
+        employeeName: empNameTrim,
+        nickname: empNickTrim,
         // ⚠️ (แก้ 2026-09-07) sc_employees ไม่มีคอลัมน์ id_card_no — เลขบัตรเก็บอยู่ใน
         // sc_opex ด้วยคีย์ empd_profile_* (ดูส่วนอ่านโปรไฟล์ด้านบน) ตรงนี้จึงใส่ค่าเริ่มต้นไว้
         // แล้วให้ข้อมูลโปรไฟล์ที่โหลดมาทับทีหลัง
@@ -547,14 +619,8 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     const rawEmp = extractCleanEmployeeName(r.key || "", r.name || "");
     if (!rawEmp) return;
 
-    let empName = rawEmp;
-    if (rawEmp.includes("ธีรภัทร") || rawEmp.includes("เชียง")) {
-      empName = "นายธีรภัทร ทาแผ (เชียง)";
-    } else if (rawEmp.includes("สุทธินันท์") || rawEmp.includes("มิ้ว")) {
-      empName = "น.ส.สุทธินันท์ นนทจันทร์ (มิ้ว)";
-    } else if (rawEmp.includes("เจ")) {
-      empName = "เจ (พนักงานทดลองงาน)";
-    }
+    const legacyMapKey = isT1 ? resolveLegacyStaffMapKey(rawEmp) : null;
+    const empName = legacyMapKey ?? rawEmp;
 
     if (!staffMap[empName]) {
       staffMap[empName] = {
@@ -640,6 +706,9 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     } else if (r.key?.startsWith("empd_profile_") && r.name) {
       try {
         const parsed = JSON.parse(r.name);
+        if (parsed.fullName && String(parsed.fullName).trim()) {
+          p.employeeName = String(parsed.fullName).trim();
+        }
         if (parsed.idCardNo) p.idCardNo = parsed.idCardNo;
         if (parsed.bankName) p.bankName = parsed.bankName;
         if (parsed.accountNo) p.accountNo = parsed.accountNo;
@@ -878,10 +947,7 @@ export async function saveStaffProfileInfo(payload: {
   const closedProfile = await assertPeriodOpen(tenantId, currentMonthMY());
   if (closedProfile) return { error: closedProfile };
 
-  let cleanKeyName = payload.employeeKeyName;
-  if (cleanKeyName.includes("ธีรภัทร")) cleanKeyName = "นายธีรภัทร ทาแผ";
-  else if (cleanKeyName.includes("สุทธินันท์")) cleanKeyName = "น.ส.สุทธินันท์ นนทจันทร์";
-  else if (cleanKeyName.includes("เจ")) cleanKeyName = "เจ";
+  const cleanKeyName = resolveLegacyOpexKey(payload.employeeKeyName);
 
   const profileData = {
     fullName: payload.fullName,
@@ -918,12 +984,24 @@ export async function saveStaffProfileInfo(payload: {
     tenant_id: tenantId,
   });
 
-  // Also update or insert in sc_employees table
-  const { data: existingEmp } = await supabase.from("sc_employees")
-    .select("id")
-    .ilike("name", `%${payload.nickname || cleanKeyName}%`)
-    .eq("tenant_id", tenantId)
-    .maybeSingle();
+  // อัปเดตตาราง sc_employees โดยจับคู่แบบแม่นยำ (ห้ามใช้ ilike '%nickname%' เพราะจะไปทับคนอื่นที่นามสกุลมีพยางค์ตรงกัน!)
+  const { data: tenantEmps } = await supabase
+    .from("sc_employees")
+    .select("id, name, nickname")
+    .eq("tenant_id", tenantId);
+
+  const keyNameTrim = payload.employeeKeyName.trim();
+  const fullNameTrim = payload.fullName.trim();
+  const nickTrim = payload.nickname.trim();
+  const existingEmp =
+    (tenantEmps ?? []).find((e) => String(e.name ?? "").trim() === keyNameTrim) ??
+    (tenantEmps ?? []).find((e) => String(e.name ?? "").trim() === fullNameTrim) ??
+    (nickTrim
+      ? (tenantEmps ?? []).find((e) => String(e.nickname ?? "").trim() === nickTrim)
+      : undefined) ??
+    (tenantEmps ?? []).find(
+      (e) => resolveLegacyOpexKey(String(e.name ?? "")) === cleanKeyName
+    );
 
   if (existingEmp) {
     await supabase.from("sc_employees")
@@ -1091,10 +1169,7 @@ export async function saveStaffPayrollAdjustment(payload: {
   if (closedPayroll) return { error: closedPayroll };
 
   const m = payload.month;
-  let cleanKeyName = payload.employeeName;
-  if (cleanKeyName.includes("ธีรภัทร")) cleanKeyName = "นายธีรภัทร ทาแผ";
-  else if (cleanKeyName.includes("สุทธินันท์")) cleanKeyName = "น.ส.สุทธินันท์ นนทจันทร์";
-  else if (cleanKeyName.includes("เจ")) cleanKeyName = "เจ";
+  const cleanKeyName = resolveLegacyOpexKey(payload.employeeName);
 
   // ถ้ามีรายการหักย่อยส่งมา ยอดรวมต้องมาจากผลรวมของรายการเหล่านั้นเสมอ ไม่ใช่ payload.otherDeductions
   // ตรงๆ — กันกรณี client คำนวณผลรวมพลาดแล้วสองค่าไม่ตรงกัน (ตัวเลขในสองคีย์ sc_opex ต้องซิงค์กันเสมอ)

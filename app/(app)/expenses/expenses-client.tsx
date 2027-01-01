@@ -643,9 +643,39 @@ export function ExpensesClient({
       if (res.success) {
         toast.success(`เพิ่มพนักงานใหม่ "${newStaffName}" สำเร็จเรียบร้อย`);
         setShowAddStaffModal(false);
+        setNewStaffName("");
+        setNewStaffNickname("");
+        setNewStaffIdCard("");
+        setNewStaffAccount("");
         setNewStaffSsoExempt(false);
         const updated = await fetchAllExpensesData(selectedMonth);
         setData(updated);
+        const nextDrafts: Record<string, StaffDraft> = {};
+        updated.payslips.forEach((p) => {
+          const items: DeductItem[] =
+            p.deductDetails && p.deductDetails.length > 0
+              ? p.deductDetails
+              : p.otherDeductions > 0
+              ? [{ name: "อื่นๆ", amount: p.otherDeductions }]
+              : [];
+          const extras: DeductItem[] =
+            p.extraEarningDetails && p.extraEarningDetails.length > 0
+              ? p.extraEarningDetails
+              : (p.extraEarnings ?? 0) > 0
+              ? [{ name: "ค่าตำแหน่ง / เงินพิเศษ", amount: p.extraEarnings ?? 0 }]
+              : [];
+          nextDrafts[p.employeeName] = {
+            diligence: p.diligence,
+            ot: p.ot,
+            commPct: p.commPct || 0,
+            daysWorked: p.daysWorked || 8,
+            otherDeductions: p.otherDeductions || 0,
+            deductItems: items,
+            extraEarnings: p.extraEarnings || 0,
+            extraItems: extras,
+          };
+        });
+        setStaffDrafts(nextDrafts);
       } else {
         toast.error(res.error || "เกิดข้อผิดพลาดในการสร้างพนักงาน");
       }
