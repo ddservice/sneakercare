@@ -39,7 +39,7 @@ export async function fetchRosterStaff(): Promise<RosterStaff[]> {
 
   let query = supabase
     .from("sc_employees")
-    .select("id, name, nickname, position, salary, default_shift, default_day_off, bonus_per_pair, status");
+    .select("id, name, nickname, position, salary, employment_type, daily_wage, default_shift, default_day_off, bonus_per_pair, status");
   const tenantId = await tenantFilter(profile);
   if (tenantId) query = query.eq("tenant_id", tenantId);
 
@@ -50,14 +50,24 @@ export async function fetchRosterStaff(): Promise<RosterStaff[]> {
     .filter((e) => (e.status ?? "Active").toLowerCase() !== "inactive")
     .map((e) => {
       const salary = Number(e.salary ?? 0);
-      const isProbation = (e.position ?? "").includes("ทดลองงาน") || (salary > 0 && salary < 1000);
+      const isProbation =
+        e.employment_type === "probation_daily" ||
+        (e.employment_type !== "monthly" &&
+          ((e.position ?? "").includes("ทดลองงาน") || (salary > 0 && salary < 1000)));
+      const dailyWage = Number(e.daily_wage ?? 0);
       return {
         id: e.id,
         name: e.name,
         nickname: e.nickname || e.name,
         position: e.position || (isProbation ? "พนักงานทดลองงาน" : "พนักงานประจำ"),
         employmentType: isProbation ? "probation_daily" : "monthly",
-        wage: salary || (isProbation ? 350 : 12000),
+        wage: isProbation
+          ? dailyWage > 0
+            ? dailyWage
+            : salary > 0 && salary < 1000
+              ? salary
+              : 350
+          : salary || 12000,
         defaultShift: e.default_shift === "late" ? "late" : "morning",
         defaultDayOff: e.default_day_off,
         bonusPerPair: Number(e.bonus_per_pair ?? 0),

@@ -935,14 +935,14 @@ isOneToOne: false
                   ]
                 },"sc_employees": {
                   Row: {
-                    "account": string | null,"bank": string | null,"bonus_per_pair": number,"comm_rate": number | null,"default_day_off": number | null,"default_shift": string,"id": number,"last_updated": string | null,"name": string,"nickname": string | null,"position": string | null,"salary": number | null,"sso_exempt": boolean,"status": string | null,"tenant_id": string,"updated_at": string | null
+                    "account": string | null,"bank": string | null,"bonus_per_pair": number,"comm_rate": number | null,"daily_wage": number,"default_day_off": number | null,"default_shift": string,"employment_type": string,"id": number,"id_card_no": string | null,"last_updated": string | null,"name": string,"nickname": string | null,"position": string | null,"salary": number | null,"sso_exempt": boolean,"status": string | null,"tenant_id": string,"updated_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "account"?: string | null,"bank"?: string | null,"bonus_per_pair"?: number,"comm_rate"?: number | null,"default_day_off"?: number | null,"default_shift"?: string,"id"?: number,"last_updated"?: string | null,"name": string,"nickname"?: string | null,"position"?: string | null,"salary"?: number | null,"sso_exempt"?: boolean,"status"?: string | null,"tenant_id"?: string,"updated_at"?: string | null
+                    "account"?: string | null,"bank"?: string | null,"bonus_per_pair"?: number,"comm_rate"?: number | null,"daily_wage"?: number,"default_day_off"?: number | null,"default_shift"?: string,"employment_type"?: string,"id"?: number,"id_card_no"?: string | null,"last_updated"?: string | null,"name": string,"nickname"?: string | null,"position"?: string | null,"salary"?: number | null,"sso_exempt"?: boolean,"status"?: string | null,"tenant_id"?: string,"updated_at"?: string | null
                   }
                   Update: {
-                    "account"?: string | null,"bank"?: string | null,"bonus_per_pair"?: number,"comm_rate"?: number | null,"default_day_off"?: number | null,"default_shift"?: string,"id"?: number,"last_updated"?: string | null,"name"?: string,"nickname"?: string | null,"position"?: string | null,"salary"?: number | null,"sso_exempt"?: boolean,"status"?: string | null,"tenant_id"?: string,"updated_at"?: string | null
+                    "account"?: string | null,"bank"?: string | null,"bonus_per_pair"?: number,"comm_rate"?: number | null,"daily_wage"?: number,"default_day_off"?: number | null,"default_shift"?: string,"employment_type"?: string,"id"?: number,"id_card_no"?: string | null,"last_updated"?: string | null,"name"?: string,"nickname"?: string | null,"position"?: string | null,"salary"?: number | null,"sso_exempt"?: boolean,"status"?: string | null,"tenant_id"?: string,"updated_at"?: string | null
                   }
                   Relationships: [
                     {

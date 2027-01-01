@@ -17,6 +17,7 @@ import { categoryKeyFor } from "@/lib/expense-categories";
 import { parseExpenseForm } from "@/lib/expense-command";
 import { assertPeriodOpen } from "@/lib/period-close-store";
 import { storeSlipFile } from "@/lib/slip-upload";
+import { checkThaiIdCard, normalizeThaiId } from "@/lib/thai-id";
 
 /** เดือนปัจจุบันในรูปแบบ "MM/YYYY" ที่ตาราง sc_opex ใช้ทั้งไฟล์ */
 function currentMonthMY(): string {
@@ -25,6 +26,8 @@ function currentMonthMY(): string {
 }
 
 export type StaffPayslip = {
+  /** Primary key จาก public.sc_employees — ใช้ระบุตัวพนักงานแบบแม่นยำไม่ซ้ำ/ไม่ทับกัน */
+  employeeId?: number;
   employeeName: string;
   nickname?: string;
   idCardNo?: string;
@@ -118,6 +121,14 @@ export type ExpensesPayload = {
   netExpenses: number;
   opexList: RealExpenseRecord[];
   payslips: StaffPayslip[];
+  /** รายชื่อพนักงานที่ปิดใช้งาน/ลาออกแล้ว — เพื่อให้แอดมินเปิดกลับมาใช้งานได้ใน 1 คลิก */
+  inactiveStaff: Array<{
+    id: number;
+    name: string;
+    nickname: string;
+    position: string;
+    employmentType: "monthly" | "probation_daily";
+  }>;
   miscExpenses: Array<{ name: string; amount: number; method: string; month: string }>;
   rentals: RentalRecord[];
   payees: WhtPayeeOption[];
@@ -458,17 +469,17 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
   // 2. Process Staff Payslips
   const staffMap: Record<string, StaffPayslip> = {};
 
-  // 🔴 [แก้ช่องโหว่จริง 2026-09-17] เดิม seed ค่า hardcode ของพนักงาน 3 คนนี้ (เลขบัตรประชาชน +
-  // เลขบัญชีธนาคาร) เข้า staffMap แบบไม่มีเงื่อนไขเลย ⇒ ก่อนเชิญ tenant ที่สอง (LUXSU) เข้าระบบ
-  // จะทำให้แอดมินของ LUXSU เปิด /expenses แล้วเห็น "พนักงาน" 3 คนนี้พร้อมเลขบัตร/เลขบัญชีของ
-  // tenant #1 ปนอยู่ในรายชื่อพนักงานของตัวเองทันที — เป็นทั้งบั๊กและข้อมูลรั่วไหลข้าม tenant จริง
-  // ทุกคนใน 3 คนนี้ตอนนี้มีแถวใน sc_employees แล้วครบ (เพิ่ม "เจ" ให้ผ่าน migration 0037) จึงตัด
-  // seed แบบ hardcode นี้ทิ้งได้เลยสำหรับ tenant อื่น — เหลือไว้เฉพาะ tenant #1 เดิม (ผ่าน
-  // super_admin ที่ tenantId เป็น null ด้วย เพื่อไม่ให้ตัวเลขที่กระทบยอดกับ Excel ไว้แล้วเปลี่ยน
-  // สำหรับเดือนเก่าที่ยังไม่มีบันทึกจริงใน sc_opex) — ยังไม่ได้ลบทิ้งถาวรเพราะไม่กล้าเสี่ยงเปลี่ยน
-  // ตัวเลขของเดือนเก่าที่เคยกระทบยอดไว้แล้วโดยไม่ได้ตรวจทุกเดือนก่อน
+  // เดือนใหม่ตั้งแต่ 01/2027 เป็นต้นไป: ไม่ใช้ค่า hardcode เก่า (OT 675 / 8 วัน / เบี้ยขยัน 500)
+  // เพื่อให้ขึ้นงวดใหม่สะอาดพร้อมกรอกจริง แต่ยังคงความเข้ากันได้กับงวดปี 2569 ที่ปิดงบไปแล้ว
+  const isModernMonth =
+    !isAllTime &&
+    /^\d{2}\/\d{4}$/.test(targetMonthFilter) &&
+    Number(targetMonthFilter.split("/")[1]) >= 2027;
+  const defaultDailyDays = isModernMonth ? 26 : 8;
+
+  // เฉพาะ tenant #1 ในงวดเก่า (<= 12/2026) เท่านั้นที่ยังคง seed เดิมเพื่อไม่ให้ยอดประวัติเปลี่ยน
   const isT1 = !tenantId || tenantId === T1_ID;
-  if (isT1) {
+  if (isT1 && !isModernMonth) {
   // 1. นายธีรภัทร ทาแผ (เชียง): พนักงานประจำ (ข้อมูลบัตร/บัญชีอ่านจาก sc_employees เสมอ ไม่ฝังในโค้ด)
   staffMap["นายธีรภัทร ทาแผ (เชียง)"] = {
     employeeName: "นายธีรภัทร ทาแผ (เชียง)",
@@ -539,82 +550,129 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     payMethod: "บัญชีร้าน (โอน)",
     employeeRole: "ช่างสปารองเท้า (ทดลองงาน)",
   };
-  } // ปิด if (!tenantId || tenantId === T1_ID) — จบ seed hardcode ของ tenant #1 เดิม
+  } // ปิด if (isT1 && !isModernMonth)
 
-  // Fetch registered staff from sc_employees to include 4th, 5th, etc. (ยิงไปพร้อมก้อนบนแล้ว)
-  const dbEmployees = employeeRes.data;
-  (dbEmployees || []).forEach((emp) => {
+  // ใช้ sc_employees เป็น Single Source of Truth สำหรับพนักงานที่ยังทำงานอยู่ (Active)
+  const dbEmployees = (employeeRes.data || []).slice().sort((a, b) => Number(a.id) - Number(b.id));
+  const inactiveStaff: ExpensesPayload["inactiveStaff"] = [];
+  const inactiveNames = new Set<string>();
+  const employeeIdToMapKey = new Map<number, string>();
+
+  dbEmployees.forEach((emp) => {
     const empNameTrim = String(emp.name ?? "").trim();
     const empNickTrim = String(emp.nickname ?? "").trim();
     if (!empNameTrim) return;
+
+    const isDaily =
+      emp.employment_type === "probation_daily" ||
+      (emp.employment_type !== "monthly" &&
+        (Boolean(emp.position?.includes("ทดลองงาน")) ||
+          (Number(emp.salary ?? 0) > 0 && Number(emp.salary ?? 0) < 1000)));
+    const employmentType: "monthly" | "probation_daily" = isDaily ? "probation_daily" : "monthly";
+
+    const isInactive = String(emp.status ?? "Active").toLowerCase() === "inactive";
+    if (isInactive) {
+      inactiveStaff.push({
+        id: emp.id,
+        name: empNameTrim,
+        nickname: empNickTrim,
+        position: emp.position || (isDaily ? "พนักงานทดลองงาน" : "พนักงานประจำ"),
+        employmentType,
+      });
+      inactiveNames.add(empNameTrim);
+      if (isT1) {
+        const legacyKey = resolveLegacyStaffMapKey(empNameTrim, empNickTrim);
+        if (legacyKey) inactiveNames.add(legacyKey);
+      }
+      return;
+    }
 
     const legacyKey = isT1 ? resolveLegacyStaffMapKey(empNameTrim, empNickTrim) : null;
     const matchedKey =
       (legacyKey && staffMap[legacyKey] ? legacyKey : undefined) ??
       Object.keys(staffMap).find((k) => {
         const cur = staffMap[k];
+        if (cur.employeeId && cur.employeeId === emp.id) return true;
         if (k === empNameTrim || cur.employeeName === empNameTrim) return true;
         if (empNickTrim && cur.nickname && cur.nickname.trim() === empNickTrim) return true;
         return false;
       });
 
+    const empDailyWage =
+      Number(emp.daily_wage ?? 0) > 0
+        ? Number(emp.daily_wage)
+        : Number(emp.salary ?? 0) > 0 && Number(emp.salary ?? 0) < 1000
+          ? Number(emp.salary)
+          : 350;
+    const empMonthlySalary =
+      Number(emp.salary ?? 0) >= 1000 ? Number(emp.salary) : 12000;
+    const ssoExempt = !!emp.sso_exempt;
+
     if (matchedKey) {
-      // อัปเดตข้อมูลพื้นฐานจาก sc_employees ให้ตรงกับฐานข้อมูลจริง (เช่น ชื่อเต็มของ "เจ" / เลขบัญชี)
       const cur = staffMap[matchedKey];
-      if (!cur.bankName || cur.bankName.includes("พร้อมเพย์")) {
-        if (emp.bank) cur.bankName = emp.bank;
+      cur.employeeId = emp.id;
+      cur.employeeName = empNameTrim;
+      if (empNickTrim) cur.nickname = empNickTrim;
+      if (emp.id_card_no) cur.idCardNo = emp.id_card_no;
+      if (emp.bank) cur.bankName = emp.bank;
+      if (emp.account) cur.accountNo = emp.account;
+      if (emp.position) cur.employeeRole = emp.position;
+      cur.ssoExempt = ssoExempt;
+      cur.employmentType = employmentType;
+      if (isDaily) {
+        cur.dailyWage = empDailyWage;
+      } else {
+        cur.baseSalary = empMonthlySalary;
       }
-      if (!cur.accountNo || cur.accountNo === "-") {
-        if (emp.account) cur.accountNo = emp.account;
-      }
-      if (empNickTrim && !cur.nickname) cur.nickname = empNickTrim;
+      employeeIdToMapKey.set(emp.id, matchedKey);
       return;
     }
 
-    if (!matchedKey) {
-      const empSalary = Number(emp.salary ?? 0);
-      const isProbation = emp.position?.includes("ทดลองงาน") || (empSalary > 0 && empSalary < 1000);
-      const isDaily = isProbation || empSalary <= 500;
-      const salary = empSalary || (isDaily ? 350 : 12000);
-      const dailyWage = isDaily ? salary : 350;
-      const days = 8;
-      const baseSalary = isDaily ? dailyWage * days : salary;
-      const ssoExempt = !!emp.sso_exempt;
-      const sso = isDaily || ssoExempt ? 0 : Math.round(baseSalary * 0.05);
+    const days = defaultDailyDays;
+    const baseSalary = isDaily ? empDailyWage * days : empMonthlySalary;
+    const sso = isDaily || ssoExempt ? 0 : 600;
+    const mapKey = legacyKey ?? empNameTrim;
 
-      staffMap[empNameTrim] = {
-        employeeName: empNameTrim,
-        nickname: empNickTrim,
-        // ⚠️ (แก้ 2026-09-07) sc_employees ไม่มีคอลัมน์ id_card_no — เลขบัตรเก็บอยู่ใน
-        // sc_opex ด้วยคีย์ empd_profile_* (ดูส่วนอ่านโปรไฟล์ด้านบน) ตรงนี้จึงใส่ค่าเริ่มต้นไว้
-        // แล้วให้ข้อมูลโปรไฟล์ที่โหลดมาทับทีหลัง
-        idCardNo: "ยังไม่ได้ระบุ",
-        bankName: emp.bank || "กสิกรไทย",
-        accountNo: emp.account || "-",
-        month: targetMonthFilter,
-        employmentType: isDaily ? "probation_daily" : "monthly",
-        dailyWage: isDaily ? dailyWage : undefined,
-        daysWorked: isDaily ? days : undefined,
-        baseSalary: baseSalary,
-        diligence: 0,
-        ot: 0,
-        commPct: Number(emp.comm_rate || 0),
-        commission: 0,
-        wht: 0,
-        ssoDeduction: sso,
-        ssoExempt,
-        otherDeductions: 0,
-        extraEarnings: 0,
-        netPay: baseSalary - sso,
-        payMethod: "บัญชีร้าน (โอน)",
-        employeeRole: emp.position || (isDaily ? "พนักงานทดลองงาน" : "พนักงานประจำ"),
-      };
-    }
+    staffMap[mapKey] = {
+      employeeId: emp.id,
+      employeeName: empNameTrim,
+      nickname: empNickTrim,
+      idCardNo: emp.id_card_no || "ยังไม่ได้ระบุ",
+      bankName: emp.bank || "กสิกรไทย",
+      accountNo: emp.account || "-",
+      month: targetMonthFilter,
+      employmentType,
+      dailyWage: isDaily ? empDailyWage : undefined,
+      daysWorked: isDaily ? days : undefined,
+      baseSalary,
+      diligence: 0,
+      ot: 0,
+      commPct: Number(emp.comm_rate || 0),
+      commission: 0,
+      wht: 0,
+      ssoDeduction: sso,
+      ssoExempt,
+      otherDeductions: 0,
+      extraEarnings: 0,
+      netPay: baseSalary - sso,
+      payMethod: "บัญชีร้าน (โอน)",
+      employeeRole: emp.position || (isDaily ? "พนักงานทดลองงาน" : "พนักงานประจำ"),
+    };
+    employeeIdToMapKey.set(emp.id, mapKey);
   });
 
   // Merge any saved custom records from sc_opex
-  // (ต่อท้ายด้วย profileRows เสมอ ไม่ว่าจะซ้ำกับ filteredRows หรือไม่ — ประมวลผลซ้ำได้อย่างปลอดภัย
-  // เพราะ branch นี้แค่ set field ทับด้วยค่าเดิม ไม่มีผลข้างเคียงสะสม)
+  // (ต่อท้ายด้วย profileRows เฉพาะพนักงานที่อยู่ใน staffMap แล้ว เพื่อไม่ให้พนักงานที่ปิดใช้งาน/ลาออก
+  // ถูกดึงกลับมาแสดงในเดือนใหม่ที่ยังไม่มีบันทึกเงินเดือนจริง)
+  const activePayrollKeysInMonth = new Set<string>();
+  for (const r of filteredRows) {
+    if (r.key?.startsWith("empd_profile_")) continue;
+    const rawEmp = extractCleanEmployeeName(r.key || "", r.name || "");
+    if (!rawEmp) continue;
+    const legacyMapKey = isT1 ? resolveLegacyStaffMapKey(rawEmp) : null;
+    activePayrollKeysInMonth.add(legacyMapKey ?? rawEmp);
+  }
+
   [...filteredRows, ...profileRows].forEach((r) => {
     const rawEmp = extractCleanEmployeeName(r.key || "", r.name || "");
     if (!rawEmp) return;
@@ -622,13 +680,23 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     const legacyMapKey = isT1 ? resolveLegacyStaffMapKey(rawEmp) : null;
     const empName = legacyMapKey ?? rawEmp;
 
+    // หากเป็นแถวโปรไฟล์ของพนักงานที่ปิดใช้งาน (Inactive) และงวดนี้ไม่มีการจ่ายเงินเดือนจริง ให้ข้าม
+    if (
+      r.key?.startsWith("empd_profile_") &&
+      !staffMap[empName] &&
+      (inactiveNames.has(empName) || inactiveNames.has(rawEmp)) &&
+      !activePayrollKeysInMonth.has(empName)
+    ) {
+      return;
+    }
+
     if (!staffMap[empName]) {
       staffMap[empName] = {
         employeeName: empName,
         month: r.month || targetMonthFilter,
         employmentType: "monthly",
         baseSalary: 12000,
-        diligence: 500,
+        diligence: isModernMonth ? 0 : 500,
         ot: 0,
         commPct: 0,
         commission: 0,
@@ -636,7 +704,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
         ssoDeduction: 600,
         otherDeductions: 0,
         extraEarnings: 0,
-        netPay: 11900,
+        netPay: isModernMonth ? 11400 : 11900,
         payMethod: "บัญชีร้าน (โอน)",
         employeeRole: "พนักงานประจำ",
       };
@@ -724,9 +792,14 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
             p.daysWorked = undefined;
           } else {
             p.ssoDeduction = 0;
-            p.dailyWage = parsed.dailyWage || 350;
-            p.daysWorked = parsed.daysWorked || 8;
-            p.baseSalary = (parsed.dailyWage || 350) * (parsed.daysWorked || 8);
+            p.dailyWage = parsed.dailyWage || p.dailyWage || 350;
+            // สำหรับงวดใหม่ (>= 01/2027) ที่ยังไม่ได้บันทึกเงินเดือน ให้ใช้วันทำงานมาตรฐาน 26 วันแทนเลข 8 วันเก่า
+            const profileDays =
+              isModernMonth && !activePayrollKeysInMonth.has(empName)
+                ? defaultDailyDays
+                : parsed.daysWorked || defaultDailyDays;
+            p.daysWorked = profileDays;
+            p.baseSalary = (p.dailyWage || 350) * profileDays;
           }
         }
       } catch (err) {
@@ -899,6 +972,7 @@ export async function fetchAllExpensesData(timeRange: string = "this_month"): Pr
     netExpenses: totalOpex + totalPayroll,
     opexList,
     payslips,
+    inactiveStaff,
     miscExpenses,
     rentals,
     payees: (payeeRes?.data ?? []).map((p) => ({
@@ -926,6 +1000,7 @@ function maskId(value: string | undefined | null): string {
 }
 
 export async function saveStaffProfileInfo(payload: {
+  employeeId?: number;
   employeeKeyName: string;
   fullName: string;
   nickname: string;
@@ -947,19 +1022,68 @@ export async function saveStaffProfileInfo(payload: {
   const closedProfile = await assertPeriodOpen(tenantId, currentMonthMY());
   if (closedProfile) return { error: closedProfile };
 
+  const fullNameTrim = payload.fullName.trim();
+  if (!fullNameTrim) {
+    return { error: "กรุณาระบุชื่อ-นามสกุลพนักงาน" };
+  }
+
+  const idCheck = checkThaiIdCard(payload.idCardNo);
+  if (idCheck.status === "invalid") {
+    return { error: idCheck.message };
+  }
+  const cleanIdCard = idCheck.status === "valid" ? idCheck.digits : "";
+
   const cleanKeyName = resolveLegacyOpexKey(payload.employeeKeyName);
 
+  // ค้นหาพนักงานใน sc_employees ด้วย employeeId เป็นลำดับแรก (100% แม่นยำ ไม่ซ้ำ/ไม่ทับกัน)
+  const { data: tenantEmps } = await supabase
+    .from("sc_employees")
+    .select("id, name, nickname, id_card_no")
+    .eq("tenant_id", tenantId);
+
+  const keyNameTrim = payload.employeeKeyName.trim();
+  const nickTrim = payload.nickname.trim();
+  const existingEmp =
+    (payload.employeeId
+      ? (tenantEmps ?? []).find((e) => e.id === payload.employeeId)
+      : undefined) ??
+    (tenantEmps ?? []).find((e) => String(e.name ?? "").trim() === keyNameTrim) ??
+    (tenantEmps ?? []).find((e) => String(e.name ?? "").trim() === fullNameTrim) ??
+    (nickTrim
+      ? (tenantEmps ?? []).find((e) => String(e.nickname ?? "").trim() === nickTrim)
+      : undefined) ??
+    (tenantEmps ?? []).find(
+      (e) => resolveLegacyOpexKey(String(e.name ?? "")) === cleanKeyName
+    );
+
+  // กันเลขบัตรประชาชนซ้ำกับพนักงานคนอื่น
+  if (cleanIdCard) {
+    const dupId = (tenantEmps ?? []).find(
+      (e) => e.id !== existingEmp?.id && normalizeThaiId(e.id_card_no) === cleanIdCard
+    );
+    if (dupId) {
+      return { error: `เลขบัตรประชาชนนี้ซ้ำกับพนักงาน "${dupId.name}" ที่มีอยู่ในระบบแล้ว` };
+    }
+  }
+
+  const effectiveDailyWage = payload.dailyWage && payload.dailyWage > 0 ? payload.dailyWage : 350;
+  const effectiveDaysWorked = payload.daysWorked && payload.daysWorked > 0 ? payload.daysWorked : 26;
+  const effectiveMonthlySalary = payload.baseSalary && payload.baseSalary > 0 ? payload.baseSalary : 12000;
+
   const profileData = {
-    fullName: payload.fullName,
-    nickname: payload.nickname,
-    idCardNo: payload.idCardNo,
-    bankName: payload.bankName,
-    accountNo: payload.accountNo,
-    employeeRole: payload.employeeRole,
+    fullName: fullNameTrim,
+    nickname: nickTrim,
+    idCardNo: cleanIdCard || payload.idCardNo.trim(),
+    bankName: payload.bankName.trim(),
+    accountNo: payload.accountNo.trim(),
+    employeeRole: payload.employeeRole.trim(),
     employmentType: payload.employmentType,
-    baseSalary: payload.baseSalary || 12000,
-    dailyWage: payload.dailyWage || 350,
-    daysWorked: payload.daysWorked || 8,
+    baseSalary:
+      payload.employmentType === "monthly"
+        ? effectiveMonthlySalary
+        : effectiveDailyWage * effectiveDaysWorked,
+    dailyWage: effectiveDailyWage,
+    daysWorked: effectiveDaysWorked,
     ssoExempt: !!payload.ssoExempt,
   };
 
@@ -984,34 +1108,21 @@ export async function saveStaffProfileInfo(payload: {
     tenant_id: tenantId,
   });
 
-  // อัปเดตตาราง sc_employees โดยจับคู่แบบแม่นยำ (ห้ามใช้ ilike '%nickname%' เพราะจะไปทับคนอื่นที่นามสกุลมีพยางค์ตรงกัน!)
-  const { data: tenantEmps } = await supabase
-    .from("sc_employees")
-    .select("id, name, nickname")
-    .eq("tenant_id", tenantId);
-
-  const keyNameTrim = payload.employeeKeyName.trim();
-  const fullNameTrim = payload.fullName.trim();
-  const nickTrim = payload.nickname.trim();
-  const existingEmp =
-    (tenantEmps ?? []).find((e) => String(e.name ?? "").trim() === keyNameTrim) ??
-    (tenantEmps ?? []).find((e) => String(e.name ?? "").trim() === fullNameTrim) ??
-    (nickTrim
-      ? (tenantEmps ?? []).find((e) => String(e.nickname ?? "").trim() === nickTrim)
-      : undefined) ??
-    (tenantEmps ?? []).find(
-      (e) => resolveLegacyOpexKey(String(e.name ?? "")) === cleanKeyName
-    );
-
   if (existingEmp) {
     await supabase.from("sc_employees")
       .update({
-        name: payload.fullName,
-        nickname: payload.nickname,
-        position: payload.employeeRole,
-        bank: payload.bankName,
-        account: payload.accountNo,
-        salary: payload.employmentType === "monthly" ? payload.baseSalary || 12000 : (payload.dailyWage || 350) * 26,
+        name: fullNameTrim,
+        nickname: nickTrim || fullNameTrim,
+        position: payload.employeeRole.trim(),
+        bank: payload.bankName.trim(),
+        account: payload.accountNo.trim(),
+        employment_type: payload.employmentType,
+        daily_wage: effectiveDailyWage,
+        id_card_no: cleanIdCard || null,
+        salary:
+          payload.employmentType === "monthly"
+            ? effectiveMonthlySalary
+            : effectiveDailyWage,
         sso_exempt: payload.employmentType === "probation_daily" || !!payload.ssoExempt,
         last_updated: new Date().toISOString(),
       })
@@ -1022,26 +1133,28 @@ export async function saveStaffProfileInfo(payload: {
   await logAudit({
     action: "UPDATE",
     entity: "roster_employee",
-    entity_id: cleanKeyName,
+    entity_id: existingEmp ? String(existingEmp.id) : cleanKeyName,
     actor_id: profile.id,
     actor_name: profile.display_name,
     detail: {
+      employee_id: existingEmp?.id ?? null,
       employee: cleanKeyName,
-      full_name: payload.fullName,
-      nickname: payload.nickname,
-      role: payload.employeeRole,
+      full_name: fullNameTrim,
+      nickname: nickTrim,
+      role: payload.employeeRole.trim(),
       employment_type: payload.employmentType,
       sso_exempt: !!payload.ssoExempt,
       base_salary: profileData.baseSalary,
       daily_wage: profileData.dailyWage,
       days_worked: profileData.daysWorked,
-      bank: payload.bankName,
+      bank: payload.bankName.trim(),
       account_no: maskId(payload.accountNo),
-      id_card_no: maskId(payload.idCardNo),
+      id_card_no: maskId(cleanIdCard || payload.idCardNo),
     },
   });
 
   revalidatePath("/", "layout");
+  revalidatePath("/roster");
   return { success: true };
 }
 
@@ -1067,24 +1180,72 @@ export async function createStaffMember(payload: {
   const closedProfile = await assertPeriodOpen(tenantId, currentMonthMY());
   if (closedProfile) return { error: closedProfile };
 
-  if (!payload.fullName.trim()) {
+  const fullNameTrim = payload.fullName.trim();
+  if (!fullNameTrim) {
     return { error: "กรุณาระบุชื่อพนักงาน" };
   }
 
+  const idCheck = checkThaiIdCard(payload.idCardNo);
+  if (idCheck.status === "invalid") {
+    return { error: idCheck.message };
+  }
+  const cleanIdCard = idCheck.status === "valid" ? idCheck.digits : "";
+
+  // กันเพิ่มพนักงานซ้ำ (ชื่อ-นามสกุล หรือ เลขบัตรประชาชน 13 หลัก)
+  const { data: existingList } = await supabase
+    .from("sc_employees")
+    .select("id, name, nickname, id_card_no, status")
+    .eq("tenant_id", tenantId);
+
+  const normalizedName = fullNameTrim.replace(/\s+/g, " ").toLowerCase();
+  const dupByName = (existingList ?? []).find(
+    (e) => String(e.name ?? "").trim().replace(/\s+/g, " ").toLowerCase() === normalizedName
+  );
+  if (dupByName) {
+    const isInactive = String(dupByName.status ?? "Active").toLowerCase() === "inactive";
+    return {
+      error: isInactive
+        ? `มีพนักงานชื่อ "${dupByName.name}" อยู่ในรายการที่ปิดใช้งานแล้ว — กดเปิดใช้งานใหม่ด้านล่างได้เลย`
+        : `มีพนักงานชื่อ "${dupByName.name}" อยู่ในระบบแล้ว`,
+    };
+  }
+
+  if (cleanIdCard) {
+    const dupById = (existingList ?? []).find(
+      (e) => normalizeThaiId(e.id_card_no) === cleanIdCard
+    );
+    if (dupById) {
+      return {
+        error: `เลขบัตรประชาชนนี้ซ้ำกับพนักงาน "${dupById.name}" ที่มีอยู่ในระบบแล้ว`,
+      };
+    }
+  }
+
+  const isDaily = payload.employmentType === "probation_daily";
+  const dailyWage = isDaily ? (payload.salary > 0 ? payload.salary : 350) : 350;
+  const monthlySalary = !isDaily ? (payload.salary > 0 ? payload.salary : 12000) : dailyWage;
+
   // 1. Insert into sc_employees
-  const { error: empError } = await supabase.from("sc_employees").insert({
-    name: payload.fullName.trim(),
-    nickname: payload.nickname.trim() || payload.fullName.trim(),
-    position: payload.position.trim() || (payload.employmentType === "monthly" ? "พนักงานประจำ" : "พนักงานทดลองงาน"),
-    bank: payload.bankName.trim() || "กสิกรไทย",
-    account: payload.accountNo.trim() || "-",
-    salary: payload.salary,
-    status: "Active",
-    comm_rate: 0,
-    sso_exempt: payload.employmentType === "probation_daily" || !!payload.ssoExempt,
-    last_updated: new Date().toISOString(),
-    tenant_id: tenantId,
-  });
+  const { data: inserted, error: empError } = await supabase
+    .from("sc_employees")
+    .insert({
+      name: fullNameTrim,
+      nickname: payload.nickname.trim() || fullNameTrim,
+      position: payload.position.trim() || (isDaily ? "พนักงานทดลองงาน" : "พนักงานประจำ"),
+      bank: payload.bankName.trim() || "กสิกรไทย",
+      account: payload.accountNo.trim() || "-",
+      employment_type: payload.employmentType,
+      daily_wage: dailyWage,
+      id_card_no: cleanIdCard || null,
+      salary: monthlySalary,
+      status: "Active",
+      comm_rate: 0,
+      sso_exempt: isDaily || !!payload.ssoExempt,
+      last_updated: new Date().toISOString(),
+      tenant_id: tenantId,
+    })
+    .select("id")
+    .single();
 
   if (empError) {
     return { error: "ไม่สามารถบันทึกพนักงานได้: " + empError.message };
@@ -1092,23 +1253,23 @@ export async function createStaffMember(payload: {
 
   // 2. Insert profile into sc_opex
   const profileData = {
-    fullName: payload.fullName.trim(),
+    fullName: fullNameTrim,
     nickname: payload.nickname.trim(),
-    idCardNo: payload.idCardNo.trim(),
+    idCardNo: cleanIdCard || payload.idCardNo.trim(),
     bankName: payload.bankName.trim(),
     accountNo: payload.accountNo.trim(),
     employeeRole: payload.position.trim(),
     employmentType: payload.employmentType,
-    baseSalary: payload.employmentType === "monthly" ? payload.salary : payload.salary * 8,
-    dailyWage: payload.employmentType === "probation_daily" ? payload.salary : 350,
-    daysWorked: 8,
+    baseSalary: isDaily ? dailyWage * 26 : monthlySalary,
+    dailyWage,
+    daysWorked: 26,
     ssoExempt: !!payload.ssoExempt,
   };
 
   await supabase.from("sc_opex").insert({
     month: currentMonthMY(),
     category: "payslip_detail",
-    key: `empd_profile_${payload.fullName.trim()}`,
+    key: `empd_profile_${fullNameTrim}`,
     name: JSON.stringify(profileData),
     amount: 0,
     pay_method: "-",
@@ -1120,11 +1281,12 @@ export async function createStaffMember(payload: {
   await logAudit({
     action: "CREATE",
     entity: "roster_employee",
-    entity_id: payload.fullName.trim(),
+    entity_id: inserted?.id ? String(inserted.id) : fullNameTrim,
     actor_id: profile.id,
     actor_name: profile.display_name,
     detail: {
-      full_name: payload.fullName.trim(),
+      employee_id: inserted?.id ?? null,
+      full_name: fullNameTrim,
       nickname: payload.nickname.trim(),
       position: payload.position.trim(),
       employment_type: payload.employmentType,
@@ -1132,12 +1294,206 @@ export async function createStaffMember(payload: {
       salary: payload.salary,
       bank: payload.bankName.trim(),
       account_no: maskId(payload.accountNo),
-      id_card_no: maskId(payload.idCardNo),
+      id_card_no: maskId(cleanIdCard || payload.idCardNo),
     },
   });
 
   revalidatePath("/", "layout");
+  revalidatePath("/roster");
   return { success: true };
+}
+
+/**
+ * ปิดใช้งาน (ลาออก) หรือเปิดกลับมาใช้งานพนักงาน (Soft-delete — เก็บประวัติเงินเดือนเดือนเก่าครบ 100%)
+ */
+export async function setStaffActiveStatus(
+  employeeId: number,
+  active: boolean
+): Promise<ExpenseActionState> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "expenses");
+  if (!Number.isInteger(employeeId) || employeeId <= 0) {
+    return { error: "ไม่พบรหัสพนักงาน" };
+  }
+
+  const supabase = createAdminClient();
+  const tenantId = await requireTenantId(profile);
+  const nextStatus = active ? "Active" : "Inactive";
+
+  const { data: updated, error } = await supabase
+    .from("sc_employees")
+    .update({
+      status: nextStatus,
+      last_updated: new Date().toISOString(),
+    })
+    .eq("id", employeeId)
+    .eq("tenant_id", tenantId)
+    .select("id, name, nickname")
+    .maybeSingle();
+
+  if (error || !updated) {
+    return { error: "ไม่สามารถอัปเดตสถานะพนักงานได้ กรุณาลองใหม่" };
+  }
+
+  await logAudit({
+    action: "UPDATE",
+    entity: "roster_employee",
+    entity_id: String(updated.id),
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    detail: {
+      action: active ? "reactivate_staff" : "deactivate_staff",
+      name: updated.name,
+      nickname: updated.nickname,
+      status: nextStatus,
+    },
+  });
+
+  revalidatePath("/", "layout");
+  revalidatePath("/roster");
+  return { success: true };
+}
+
+/**
+ * คัดลอก "ค่าตำแหน่ง / เงินประจำ" จากเดือนก่อนหน้ามายังเดือนปัจจุบัน (ยกเว้นรายการโบนัสครั้งเดียว)
+ * เพื่อให้ขึ้นเดือนใหม่ไม่ต้องคีย์ค่าตำแหน่งซ้ำทีละคน
+ */
+export async function copyPrevMonthPositionAllowances(
+  targetMonth: string
+): Promise<
+  | { success: true; copiedCount: number; message: string }
+  | { success: false; error: string }
+> {
+  const profile = await requireProfile();
+  requireModuleWrite(profile, "expenses");
+  if (!/^\d{2}\/\d{4}$/.test(targetMonth)) {
+    return { success: false, error: "กรุณาเลือกเดือนที่ต้องการยกยอดก่อน" };
+  }
+
+  const tenantId = await requireTenantId(profile);
+  const closedMsg = await assertPeriodOpen(tenantId, targetMonth);
+  if (closedMsg) return { success: false, error: closedMsg };
+
+  const [mm, yyyy] = targetMonth.split("/").map(Number);
+  const prevDate = new Date(yyyy, mm - 2, 1);
+  const prevMonth = `${String(prevDate.getMonth() + 1).padStart(2, "0")}/${prevDate.getFullYear()}`;
+
+  const supabase = createAdminClient();
+  const [prevRes, curRes] = await Promise.all([
+    supabase
+      .from("sc_opex")
+      .select("key, name, amount")
+      .eq("tenant_id", tenantId)
+      .eq("month", prevMonth)
+      .like("key", "empd_extra_items_%"),
+    supabase
+      .from("sc_opex")
+      .select("key, name")
+      .eq("tenant_id", tenantId)
+      .eq("month", targetMonth)
+      .like("key", "empd_extra_items_%"),
+  ]);
+
+  const prevRows = prevRes.data ?? [];
+  if (prevRows.length === 0) {
+    return { success: false, error: `ไม่พบรายการค่าตำแหน่ง/เงินพิเศษในงวด ${prevMonth}` };
+  }
+
+  const existingByKey = new Map<string, Array<{ name: string; amount: number }>>();
+  for (const r of curRes.data ?? []) {
+    if (!r.key || !r.name) continue;
+    try {
+      const arr = JSON.parse(r.name);
+      if (Array.isArray(arr)) existingByKey.set(r.key, arr);
+    } catch {
+      // ignore invalid json
+    }
+  }
+
+  const isOneOffBonus = (label: string) => /โบนัส|bonus|ครั้งเดียว/i.test(label);
+  let copiedCount = 0;
+
+  for (const row of prevRows) {
+    if (!row.key || !row.name) continue;
+    let prevItems: Array<{ name: string; amount: number }> = [];
+    try {
+      const parsed = JSON.parse(row.name);
+      if (Array.isArray(parsed)) prevItems = parsed;
+    } catch {
+      continue;
+    }
+
+    const recurring = prevItems.filter(
+      (i) => i && typeof i.name === "string" && i.name.trim() && Number(i.amount) > 0 && !isOneOffBonus(i.name)
+    );
+    if (recurring.length === 0) continue;
+
+    const currentItems = existingByKey.get(row.key) ?? [];
+    const existingNames = new Set(currentItems.map((i) => i.name.trim().toLowerCase()));
+    const toAdd = recurring.filter((i) => !existingNames.has(i.name.trim().toLowerCase()));
+    if (toAdd.length === 0) continue;
+
+    const merged = [...currentItems, ...toAdd];
+    const mergedTotal = merged.reduce((s, i) => s + Number(i.amount || 0), 0);
+    const empSuffix = row.key.replace("empd_extra_items_", "");
+    const totalKey = `empd_extra_total_${empSuffix}`;
+
+    await supabase
+      .from("sc_opex")
+      .delete()
+      .eq("tenant_id", tenantId)
+      .eq("month", targetMonth)
+      .in("key", [row.key, totalKey]);
+
+    await supabase.from("sc_opex").insert([
+      {
+        month: targetMonth,
+        category: "payslip_detail",
+        key: totalKey,
+        name: `${totalKey}: ${empSuffix}`,
+        amount: mergedTotal,
+        pay_method: "บัญชีร้าน",
+        recorded_by: profile.display_name,
+        last_updated: new Date().toISOString(),
+        tenant_id: tenantId,
+      },
+      {
+        month: targetMonth,
+        category: "payslip_detail",
+        key: row.key,
+        name: JSON.stringify(merged),
+        amount: 0,
+        pay_method: "บัญชีร้าน",
+        recorded_by: profile.display_name,
+        last_updated: new Date().toISOString(),
+        tenant_id: tenantId,
+      },
+    ]);
+    copiedCount += toAdd.length;
+  }
+
+  if (copiedCount === 0) {
+    return {
+      success: false,
+      error: `ไม่มีรายการค่าตำแหน่งประจำใหม่ให้ยกยอดจากงวด ${prevMonth} (หรือยกยอดไว้ครบแล้ว)`,
+    };
+  }
+
+  await logAudit({
+    action: "CREATE",
+    entity: "payroll",
+    entity_id: `${targetMonth}:copy_position_allowances`,
+    actor_id: profile.id,
+    actor_name: profile.display_name,
+    detail: { from_month: prevMonth, to_month: targetMonth, copied_items: copiedCount },
+  });
+
+  revalidatePath("/expenses");
+  return {
+    success: true,
+    copiedCount,
+    message: `ยกยอดค่าตำแหน่งประจำ ${copiedCount} รายการ จากงวด ${prevMonth} เรียบร้อยแล้ว`,
+  };
 }
 
 export async function saveStaffPayrollAdjustment(payload: {

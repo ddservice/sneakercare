@@ -15,10 +15,13 @@ import {
   saveStaffPayrollAdjustment,
   saveStaffProfileInfo,
   createStaffMember,
+  setStaffActiveStatus,
+  copyPrevMonthPositionAllowances,
   saveRentalIncome,
   type ExpensesPayload,
   type StaffPayslip,
 } from "@/app/actions/expenses";
+import { checkThaiIdCard } from "@/lib/thai-id";
 import { recordRentalWht, upsertWhtPayee } from "@/app/actions/wht";
 import {
   EXPENSE_CATEGORIES,
@@ -74,6 +77,9 @@ import {
   Contact,
   FileImage,
   FileSpreadsheet,
+  Copy,
+  UserMinus,
+  RotateCcw,
 } from "lucide-react";
 
 const THAI_MONTH_NAMES = [
@@ -561,10 +567,15 @@ export function ExpensesClient({
     e.preventDefault();
     if (!editingProfileStaff) return;
 
-    const nextSso = editEmpType === "monthly" && !editSsoExempt ? 600 : 0;
+    const idCheck = checkThaiIdCard(editIdCardNo);
+    if (idCheck.status === "invalid") {
+      toast.error(idCheck.message);
+      return;
+    }
 
     startTransition(async () => {
       const res = await saveStaffProfileInfo({
+        employeeId: editingProfileStaff.employeeId,
         employeeKeyName: editingProfileStaff.employeeName,
         fullName: editFullName.trim(),
         nickname: editNickname.trim(),
@@ -573,48 +584,111 @@ export function ExpensesClient({
         accountNo: editAccountNo.trim(),
         employeeRole: editRole.trim(),
         employmentType: editEmpType,
-        baseSalary: editEmpType === "monthly" ? editSalary : editDailyRate * (editingProfileStaff.daysWorked || 8),
+        baseSalary: editEmpType === "monthly" ? editSalary : editDailyRate * (editingProfileStaff.daysWorked || 26),
         dailyWage: editEmpType === "probation_daily" ? editDailyRate : undefined,
-        daysWorked: editingProfileStaff.daysWorked || 8,
+        daysWorked: editingProfileStaff.daysWorked || 26,
         ssoExempt: editSsoExempt,
       });
 
       if (res.success) {
         toast.success(`อัปเดตข้อมูลและประเภทพนักงาน "${editFullName}" เรียบร้อยแล้ว`);
-        setData((prev) => ({
-          ...prev,
-          payslips: prev.payslips.map((p) =>
-            p.employeeName === editingProfileStaff.employeeName
-              ? {
-                  ...p,
-                  employeeName: editFullName.trim(),
-                  nickname: editNickname.trim(),
-                  idCardNo: editIdCardNo.trim(),
-                  bankName: editBankName.trim(),
-                  accountNo: editAccountNo.trim(),
-                  employeeRole: editRole.trim(),
-                  employmentType: editEmpType,
-                  baseSalary: editEmpType === "monthly" ? editSalary : editDailyRate * (p.daysWorked || 8),
-                  dailyWage: editEmpType === "probation_daily" ? editDailyRate : undefined,
-                  ssoExempt: editSsoExempt,
-                  ssoDeduction: nextSso,
-                  netPay:
-                    (editEmpType === "monthly" ? editSalary : editDailyRate * (p.daysWorked || 8)) +
-                    p.diligence +
-                    p.ot +
-                    p.commission +
-                    (p.pairBonus ?? 0) +
-                    (p.extraEarnings ?? 0) -
-                    nextSso -
-                    p.wht -
-                    p.otherDeductions,
-                }
-              : p
-          ),
-        }));
         setEditingProfileStaff(null);
+        const updated = await fetchAllExpensesData(selectedMonth);
+        setData(updated);
+        const nextDrafts: Record<string, StaffDraft> = {};
+        updated.payslips.forEach((p) => {
+          const items: DeductItem[] =
+            p.deductDetails && p.deductDetails.length > 0
+              ? p.deductDetails
+              : p.otherDeductions > 0
+              ? [{ name: "อื่นๆ", amount: p.otherDeductions }]
+              : [];
+          const extras: DeductItem[] =
+            p.extraEarningDetails && p.extraEarningDetails.length > 0
+              ? p.extraEarningDetails
+              : (p.extraEarnings ?? 0) > 0
+              ? [{ name: "ค่าตำแหน่ง / เงินพิเศษ", amount: p.extraEarnings ?? 0 }]
+              : [];
+          nextDrafts[p.employeeName] = {
+            diligence: p.diligence,
+            ot: p.ot,
+            commPct: p.commPct || 0,
+            daysWorked: p.daysWorked || 26,
+            otherDeductions: p.otherDeductions || 0,
+            deductItems: items,
+            extraEarnings: p.extraEarnings || 0,
+            extraItems: extras,
+          };
+        });
+        setStaffDrafts(nextDrafts);
       } else {
         toast.error(res.error || "เกิดข้อผิดพลาดในการอัปเดต");
+      }
+    });
+  }
+
+  function handleToggleStaffActive(employeeId: number, displayName: string, active: boolean) {
+    const confirmMsg = active
+      ? `เปิดใช้งานพนักงาน "${displayName}" กลับมาในระบบเงินเดือนและตารางงาน?`
+      : `ปิดใช้งาน (ลาออก) "${displayName}"?\n\nประวัติเงินเดือนเดือนก่อนหน้าจะยังอยู่ครบ แต่จะไม่แสดงในงวดเดือนใหม่`;
+    if (!window.confirm(confirmMsg)) return;
+
+    startTransition(async () => {
+      const res = await setStaffActiveStatus(employeeId, active);
+      if (res.success) {
+        toast.success(
+          active
+            ? `เปิดใช้งาน "${displayName}" กลับมาเรียบร้อยแล้ว`
+            : `ปิดใช้งาน "${displayName}" เรียบร้อยแล้ว`
+        );
+        setEditingProfileStaff(null);
+        const updated = await fetchAllExpensesData(selectedMonth);
+        setData(updated);
+      } else {
+        toast.error(res.error || "ไม่สามารถเปลี่ยนสถานะพนักงานได้");
+      }
+    });
+  }
+
+  function handleCopyPositionAllowances() {
+    if (selectedMonth === "all" || !selectedMonth.includes("/")) {
+      toast.error("กรุณาเลือกเดือนที่ต้องการยกยอดก่อน");
+      return;
+    }
+    startTransition(async () => {
+      const res = await copyPrevMonthPositionAllowances(selectedMonth);
+      if (res.success) {
+        toast.success(res.message);
+        const updated = await fetchAllExpensesData(selectedMonth);
+        setData(updated);
+        const nextDrafts: Record<string, StaffDraft> = {};
+        updated.payslips.forEach((p) => {
+          const items: DeductItem[] =
+            p.deductDetails && p.deductDetails.length > 0
+              ? p.deductDetails
+              : p.otherDeductions > 0
+              ? [{ name: "อื่นๆ", amount: p.otherDeductions }]
+              : [];
+          const extras: DeductItem[] =
+            p.extraEarningDetails && p.extraEarningDetails.length > 0
+              ? p.extraEarningDetails
+              : (p.extraEarnings ?? 0) > 0
+              ? [{ name: "ค่าตำแหน่ง / เงินพิเศษ", amount: p.extraEarnings ?? 0 }]
+              : [];
+          nextDrafts[p.employeeName] = {
+            diligence: p.diligence,
+            ot: p.ot,
+            commPct: p.commPct || 0,
+            daysWorked: p.daysWorked || 26,
+            otherDeductions: p.otherDeductions || 0,
+            deductItems: items,
+            extraEarnings: p.extraEarnings || 0,
+            extraItems: extras,
+          };
+        });
+        setStaffDrafts(nextDrafts);
+      } else {
+        toast.error(res.error);
       }
     });
   }
@@ -624,6 +698,11 @@ export function ExpensesClient({
     e.preventDefault();
     if (!newStaffName.trim()) {
       toast.error("กรุณาระบุชื่อพนักงาน");
+      return;
+    }
+    const idCheck = checkThaiIdCard(newStaffIdCard);
+    if (idCheck.status === "invalid") {
+      toast.error(idCheck.message);
       return;
     }
 
@@ -1424,14 +1503,30 @@ export function ExpensesClient({
       {/* ── VIEW 1: PAYROLL SECTION ── */}
       {(activeTab === "payroll" || (activeTab === "overview" && (selectedCategoryFilter === "all" || selectedCategoryFilter === "payroll"))) && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Users className="h-4 w-4 text-teal-700" />
               1. หมวดค่าแรงและบัญชีเงินเดือนพนักงาน (Staff & Payroll)
             </h3>
-            <span className="text-xs font-semibold text-slate-500">
-              งวด {currentMonthMeta.monthName}: <strong className="text-teal-900 font-mono">฿{data.totalPayroll.toLocaleString()}</strong>
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedMonth !== "all" && selectedMonth.includes("/") && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isPending}
+                  onClick={handleCopyPositionAllowances}
+                  className="h-7 gap-1.5 text-[11px] font-medium"
+                  title="คัดลอกค่าตำแหน่ง/เงินประจำจากเดือนก่อน (ไม่รวมโบนัสครั้งเดียว)"
+                >
+                  <Copy className="h-3 w-3" />
+                  ยกยอดค่าตำแหน่งเดือนก่อน
+                </Button>
+              )}
+              <span className="text-xs font-semibold text-slate-500">
+                งวด {currentMonthMeta.monthName}: <strong className="text-teal-900 font-mono">฿{data.totalPayroll.toLocaleString()}</strong>
+              </span>
+            </div>
           </div>
 
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
@@ -1778,6 +1873,36 @@ export function ExpensesClient({
               );
             })}
           </div>
+
+          {data.inactiveStaff && data.inactiveStaff.length > 0 && (
+            <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
+              <p className="text-xs font-semibold text-muted-foreground mb-2">
+                พนักงานที่ปิดใช้งาน / ลาออก ({data.inactiveStaff.length} คน) — ไม่ถูกนับในงวดเดือนใหม่
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {data.inactiveStaff.map((emp) => (
+                  <div
+                    key={emp.id}
+                    className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="font-medium text-foreground">
+                      {emp.name}
+                      {emp.nickname && emp.nickname !== emp.name ? ` (${emp.nickname})` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => handleToggleStaffActive(emp.id, emp.name, true)}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-[#14532D] hover:bg-muted dark:text-emerald-400 cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      เปิดใช้งานใหม่
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2501,15 +2626,24 @@ export function ExpensesClient({
               </div>
 
               <div className="space-y-1">
-                <Label className="font-bold text-slate-700">เลขบัตรประจำตัวประชาชน (13 หลัก) *</Label>
+                <Label className="font-bold text-slate-700">เลขบัตรประจำตัวประชาชน (13 หลัก)</Label>
                 <Input
                   type="text"
                   value={editIdCardNo}
                   onChange={(e) => setEditIdCardNo(e.target.value)}
                   placeholder="เช่น 1-5099-01234-56-7"
                   className="h-9 text-xs font-mono"
-                  required
                 />
+                {(() => {
+                  const chk = checkThaiIdCard(editIdCardNo);
+                  if (chk.status === "valid") {
+                    return <p className="text-[11px] text-emerald-700">✓ เลขบัตรประชาชน 13 หลักถูกต้อง</p>;
+                  }
+                  if (chk.status === "invalid") {
+                    return <p className="text-[11px] text-rose-600">{chk.message}</p>;
+                  }
+                  return null;
+                })()}
               </div>
 
               <div className="space-y-1">
@@ -2566,24 +2700,47 @@ export function ExpensesClient({
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setEditingProfileStaff(null)}
-                  className="text-xs h-9"
-                >
-                  ยกเลิก
-                </Button>
-                <Button
-                  type="submit"
-                  disabled={isPending}
-                  size="sm"
-                  className="bg-teal-700 hover:bg-emerald-600 text-white font-bold text-xs h-9 px-4 gap-1"
-                >
-                  <Check className="h-4 w-4" /> บันทึกการเปลี่ยนแปลง
-                </Button>
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
+                <div>
+                  {editingProfileStaff.employeeId ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isPending}
+                      onClick={() =>
+                        handleToggleStaffActive(
+                          editingProfileStaff.employeeId!,
+                          editingProfileStaff.employeeName,
+                          false
+                        )
+                      }
+                      className="text-xs h-9 text-rose-600 hover:bg-rose-50 hover:text-rose-700 gap-1 px-2"
+                    >
+                      <UserMinus className="h-3.5 w-3.5" />
+                      ปิดใช้งาน (ลาออก)
+                    </Button>
+                  ) : null}
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEditingProfileStaff(null)}
+                    className="text-xs h-9"
+                  >
+                    ยกเลิก
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isPending}
+                    size="sm"
+                    className="bg-teal-700 hover:bg-emerald-600 text-white font-bold text-xs h-9 px-4 gap-1"
+                  >
+                    <Check className="h-4 w-4" /> บันทึกการเปลี่ยนแปลง
+                  </Button>
+                </div>
               </div>
             </form>
           </div>
@@ -2708,6 +2865,16 @@ export function ExpensesClient({
                   placeholder="เช่น 1-5099-xxxxx-xx-x"
                   className="h-9 text-xs font-mono"
                 />
+                {(() => {
+                  const chk = checkThaiIdCard(newStaffIdCard);
+                  if (chk.status === "valid") {
+                    return <p className="text-[11px] text-emerald-700">✓ เลขบัตรประชาชน 13 หลักถูกต้อง</p>;
+                  }
+                  if (chk.status === "invalid") {
+                    return <p className="text-[11px] text-rose-600">{chk.message}</p>;
+                  }
+                  return null;
+                })()}
               </div>
 
               <div className="space-y-1">
