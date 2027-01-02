@@ -21,6 +21,7 @@ import { ShopProfileForm } from "./shop-profile-form";
 import { ServiceUsageForm } from "./service-usage-form";
 import { BackupNotifyForm } from "./backup-notify-form";
 import { SlipVerifierForm } from "./slip-verifier-form";
+import { QrStandeeCard } from "@/components/qr-standee-card";
 import { BranchManager } from "@/components/branch-manager";
 import { PageHeader } from "@/components/page-header";
 import { SettingsNav } from "@/components/settings-nav";
@@ -54,6 +55,9 @@ export default async function SettingsPage() {
 
       {/* ── Core Settings: Shop Branding, Tax & PromptPay ── */}
       <ShopProfileForm initialProfile={shopProfile} />
+
+      {/* ── Printable Counter QR Payment Standee (Static PromptPay QR) ── */}
+      <QrStandeeCard profile={shopProfile} />
 
       {/* ── Branches & Tenants ── */}
       <BranchManager
