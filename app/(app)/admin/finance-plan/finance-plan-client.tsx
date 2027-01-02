@@ -66,6 +66,13 @@ type SavedPlan = {
   settlementMode: "reimburse" | "net";
   includeDepositInPayback: boolean;
   partners: PartnerRow[];
+  currentBankBalance?: number;
+  reserveFloor?: number;
+  reserveTarget?: number;
+  upcomingTaxAuditReserve?: number;
+  waterfallPayoutPct?: number;
+  waterfallReservePct?: number;
+  waterfallBonusTaxPct?: number;
 };
 
 const VAT_THRESHOLD_YEARLY = 1_800_000;
@@ -147,6 +154,19 @@ export function FinancePlanClient({
   const [settlementMode, setSettlementMode] = useState<"reimburse" | "net">("reimburse");
   const [includeDepositInPayback, setIncludeDepositInPayback] = useState(false);
   const [partners, setPartners] = useState<PartnerRow[]>(() => buildDefaultPartners(payers));
+  const defaultBankBal =
+    capitalLedger.bankBalance > 0
+      ? capitalLedger.bankBalance
+      : branchName.toLowerCase().includes("sneakercare")
+        ? 57147.48
+        : 0;
+  const [currentBankBalance, setCurrentBankBalance] = useState<number>(defaultBankBal);
+  const [reserveFloor, setReserveFloor] = useState<number>(100000);
+  const [reserveTarget, setReserveTarget] = useState<number>(180000);
+  const [upcomingTaxAuditReserve, setUpcomingTaxAuditReserve] = useState<number>(23500);
+  const [waterfallPayoutPct, setWaterfallPayoutPct] = useState<number>(50);
+  const [waterfallReservePct, setWaterfallReservePct] = useState<number>(30);
+  const [waterfallBonusTaxPct, setWaterfallBonusTaxPct] = useState<number>(20);
   const [hydrated, setHydrated] = useState(false);
 
   // Load saved assumptions per branch after hydration (avoids SSR mismatch & sync setState in effect)
@@ -176,6 +196,15 @@ export function FinancePlanClient({
           if (Array.isArray(parsed.partners) && parsed.partners.length > 0) {
             setPartners(parsed.partners);
           }
+          if (typeof parsed.currentBankBalance === "number") setCurrentBankBalance(parsed.currentBankBalance);
+          if (typeof parsed.reserveFloor === "number") setReserveFloor(parsed.reserveFloor);
+          if (typeof parsed.reserveTarget === "number") setReserveTarget(parsed.reserveTarget);
+          if (typeof parsed.upcomingTaxAuditReserve === "number") {
+            setUpcomingTaxAuditReserve(parsed.upcomingTaxAuditReserve);
+          }
+          if (typeof parsed.waterfallPayoutPct === "number") setWaterfallPayoutPct(parsed.waterfallPayoutPct);
+          if (typeof parsed.waterfallReservePct === "number") setWaterfallReservePct(parsed.waterfallReservePct);
+          if (typeof parsed.waterfallBonusTaxPct === "number") setWaterfallBonusTaxPct(parsed.waterfallBonusTaxPct);
         }
       } catch {
         // Ignore storage errors
@@ -205,6 +234,13 @@ export function FinancePlanClient({
         settlementMode,
         includeDepositInPayback,
         partners,
+        currentBankBalance,
+        reserveFloor,
+        reserveTarget,
+        upcomingTaxAuditReserve,
+        waterfallPayoutPct,
+        waterfallReservePct,
+        waterfallBonusTaxPct,
       };
       window.localStorage.setItem(storageKey, JSON.stringify(payload));
     } catch {
@@ -227,6 +263,13 @@ export function FinancePlanClient({
     settlementMode,
     includeDepositInPayback,
     partners,
+    currentBankBalance,
+    reserveFloor,
+    reserveTarget,
+    upcomingTaxAuditReserve,
+    waterfallPayoutPct,
+    waterfallReservePct,
+    waterfallBonusTaxPct,
   ]);
 
   // ── Calculations ──
@@ -294,23 +337,53 @@ export function FinancePlanClient({
       const advanced = matched?.totalValue ?? 0;
       const capitalPaidIn = ledgerRow?.capitalTransferredIn ?? 0;
       const reimbursed = ledgerRow?.reimbursedOut ?? 0;
+      const outstandingLoan = ledgerRow?.outstandingLoan ?? 0;
+      const outstandingLoanBank = ledgerRow?.outstandingLoanBank ?? 0;
+      const outstandingLoanCash = ledgerRow?.outstandingLoanCash ?? 0;
       const equityDue = Math.round(Math.max(0, paidUpCapital) * ((Number(p.sharePct) || 0) / 100) * 100) / 100;
       const remainingEquityToTransfer = Math.round(Math.max(0, equityDue - capitalPaidIn) * 100) / 100;
       const remainingReimburse = Math.round(Math.max(0, advanced - reimbursed) * 100) / 100;
+      // หักกลบเงินยืมกรรมการกับยอดสำรองจ่ายเปิดร้าน เพื่อหายอดคืนทุนสุทธิที่บริษัทค้างคืนจริง
+      const netPaybackRemaining = Math.round(Math.max(0, remainingReimburse - outstandingLoan) * 100) / 100;
       const netTransfer = Math.round(((equityDue - capitalPaidIn) - (advanced - reimbursed)) * 100) / 100;
       return {
         ...p,
         advanced,
         capitalPaidIn,
         reimbursed,
+        outstandingLoan,
+        outstandingLoanBank,
+        outstandingLoanCash,
         remainingEquityToTransfer,
         remainingReimburse,
+        netPaybackRemaining,
         itemCount: matched?.count ?? 0,
         equityDue,
         netTransfer,
       };
     });
   }, [partners, payerValueMap, ledgerPartnerMap, paidUpCapital]);
+
+  // ── 2027 Reserve, Payback & Dividend Waterfall (50/30/20) ──
+  const safeBankBal = Math.max(0, currentBankBalance);
+  const safeReserveFloor = Math.max(0, reserveFloor);
+  const safeReserveTarget = Math.max(safeReserveFloor, reserveTarget);
+  const safeTaxAuditReserve = Math.max(0, upcomingTaxAuditReserve);
+  const workingCashAfterTaxAudit = Math.round((safeBankBal - safeTaxAuditReserve) * 100) / 100;
+  const shortfallToFloor = Math.round(Math.max(0, safeReserveFloor - safeBankBal) * 100) / 100;
+  const distributableSurplus = Math.round(Math.max(0, safeBankBal - safeReserveFloor) * 100) / 100;
+  const waterfallTotalPct =
+    Math.round((waterfallPayoutPct + waterfallReservePct + waterfallBonusTaxPct) * 100) / 100;
+  const waterfallPayoutPool = Math.round(distributableSurplus * (waterfallPayoutPct / 100) * 100) / 100;
+  const waterfallReservePool = Math.round(distributableSurplus * (waterfallReservePct / 100) * 100) / 100;
+  const waterfallBonusTaxPool = Math.round(distributableSurplus * (waterfallBonusTaxPct / 100) * 100) / 100;
+  const totalNetPaybackRemaining = Math.round(
+    partnerRows.reduce((s, r) => s + r.netPaybackRemaining, 0) * 100
+  ) / 100;
+  const totalOutstandingDirectorLoans = Math.round(
+    partnerRows.reduce((s, r) => s + r.outstandingLoan, 0) * 100
+  ) / 100;
+  const reserveProgressPct = safeReserveTarget > 0 ? Math.min(100, (safeBankBal / safeReserveTarget) * 100) : 0;
 
   const totalAdvancedByPartners = Math.round(partnerRows.reduce((s, r) => s + r.advanced, 0) * 100) / 100;
   const totalRemainingEquity = Math.round(partnerRows.reduce((s, r) => s + r.remainingEquityToTransfer, 0) * 100) / 100;
@@ -1017,6 +1090,298 @@ export function FinancePlanClient({
               ? "วิธีที่ปลอดภัยต่อสรรพากรที่สุดคือให้ผู้ถือหุ้นโอนค่าหุ้นเต็มจำนวนเข้าบัญชีนิติบุคคลก่อน 1 รอบ (เก็บสลิปค่าหุ้น) แล้วค่อยให้บัญชีบริษัทโอนคืนเงินทดรองจ่ายพร้อมแนบชุดบิล เพื่อไม่ให้เกิดลูกหนี้เงินกู้ยืมกรรมการ"
               : "การดูส่วนต่างสุทธิใช้เพื่อวางแผนเงินในกระเป๋า — แนะนำให้โอนจริงเป็น 2 ขา (โอนค่าหุ้นเข้า + เบิกคืนเงินทดรองออก) หรือปรึกษาสำนักงานบัญชีก่อนหักกลบ"}
           </p>
+        </div>
+      </section>
+
+      {/* 3.5 Reserve Buffer, Capital Payback & Dividend Waterfall (50/30/20) */}
+      <section className="overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/25 px-4 py-3 sm:px-5">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">
+              แผนเงินสำรอง ตารางคืนทุน &amp; แบ่งปันผลปี 70 (Waterfall {waterfallPayoutPct}/{waterfallReservePct}/{waterfallBonusTaxPct})
+            </h2>
+            <p className="text-[11px] text-muted-foreground">
+              เติมเงินสำรองให้ถึงขั้นต่ำก่อนแบ่งส่วนเกิน — แนะนำคืนเงินทดรองเปิดร้านก่อน (ภาษี 0%) แทนการจ่ายปันผล (หัก ณ ที่จ่าย 10%)
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-semibold tabular-nums ${
+              shortfallToFloor > 0
+                ? "bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                : "bg-[#EEF5F0] text-[#14532D] dark:bg-emerald-950/50 dark:text-emerald-300"
+            }`}
+          >
+            {shortfallToFloor > 0
+              ? `ยังขาดอีก ฿${money(shortfallToFloor)} ถึงเป้าสำรองขั้นต่ำ`
+              : `เกินเป้าสำรองแล้ว · พร้อมจัดสรร ฿${money(distributableSurplus)}`}
+          </span>
+        </div>
+
+        <div className="space-y-5 p-4 sm:p-5">
+          {/* Interactive Inputs */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="space-y-1">
+              <Label className="text-[11px] font-medium text-muted-foreground">
+                ยอดเงินคงเหลือใน บช.บริษัท (บาท)
+              </Label>
+              <Input
+                type="number"
+                step="0.01"
+                value={currentBankBalance}
+                onChange={(e) => setCurrentBankBalance(parseFloat(e.target.value) || 0)}
+                className="h-9 font-mono text-xs font-semibold tabular-nums"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[11px] font-medium text-muted-foreground">
+                เป้าเงินสำรองขั้นต่ำก่อนปันผล (บาท)
+              </Label>
+              <Input
+                type="number"
+                step="1000"
+                value={reserveFloor}
+                onChange={(e) => setReserveFloor(parseFloat(e.target.value) || 0)}
+                className="h-9 font-mono text-xs font-semibold tabular-nums"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[11px] font-medium text-muted-foreground">
+                เป้าเงินสำรองมั่นคงระยะยาว (บาท)
+              </Label>
+              <Input
+                type="number"
+                step="1000"
+                value={reserveTarget}
+                onChange={(e) => setReserveTarget(parseFloat(e.target.value) || 0)}
+                className="h-9 font-mono text-xs font-semibold tabular-nums"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[11px] font-medium text-muted-foreground">
+                กันไว้จ่ายภาษี + ค่าสอบบัญชีปิดงบ (บาท)
+              </Label>
+              <Input
+                type="number"
+                step="500"
+                value={upcomingTaxAuditReserve}
+                onChange={(e) => setUpcomingTaxAuditReserve(parseFloat(e.target.value) || 0)}
+                className="h-9 font-mono text-xs font-semibold tabular-nums"
+              />
+            </div>
+          </div>
+
+          {/* Reserve Progress Bar */}
+          <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-foreground">
+                ความคืบหน้าเงินสำรองบริษัท (เป้าหมายระยะยาว ฿{money0(safeReserveTarget)})
+              </span>
+              <span className="font-mono font-semibold tabular-nums text-foreground">
+                ฿{money(safeBankBal)} / ฿{money0(safeReserveTarget)} ({reserveProgressPct.toFixed(1)}%)
+              </span>
+            </div>
+            <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  shortfallToFloor > 0 ? "bg-amber-600" : "bg-[#14532D] dark:bg-emerald-500"
+                }`}
+                style={{ width: `${Math.max(2, reserveProgressPct)}%` }}
+              />
+            </div>
+            <div className="grid gap-2 pt-1 text-[11px] text-muted-foreground sm:grid-cols-3 tabular-nums">
+              <div>
+                กันภาษี/ปิดงบ: <strong className="text-foreground">฿{money(safeTaxAuditReserve)}</strong>
+              </div>
+              <div>
+                เหลือหมุนเวียนจริง:{" "}
+                <strong className={workingCashAfterTaxAudit >= 0 ? "text-foreground" : "text-rose-600"}>
+                  ฿{money(workingCashAfterTaxAudit)}
+                </strong>
+              </div>
+              <div>
+                ยอดคืนทุนคงค้างสุทธิ:{" "}
+                <strong className="text-foreground">฿{money(totalNetPaybackRemaining)}</strong>
+              </div>
+            </div>
+          </div>
+
+          {/* 50 / 30 / 20 Split Control + Live Buckets */}
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="rounded-xl border border-border bg-background p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">1. คืนทุน / แบ่งหุ้นส่วน</span>
+                <div className="flex items-center gap-1">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={waterfallPayoutPct}
+                    onChange={(e) => setWaterfallPayoutPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                    className="h-7 w-14 px-1.5 text-right font-mono text-xs"
+                  />
+                  <span className="text-xs text-muted-foreground">%</span>
+                </div>
+              </div>
+              <p className="text-lg font-bold tabular-nums text-[#14532D] dark:text-emerald-400">
+                ฿{money(waterfallPayoutPool)}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                {totalNetPaybackRemaining > 0
+                  ? "โอนคืนเงินทดรองจ่ายก่อน (ประหยัดภาษีปันผล 10%)"
+                  : "คืนทุนครบแล้ว — จ่ายเป็นเงินปันผล (หัก ภ.ง.ด.2 10%)"}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-border bg-background p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">2. เติมสำรองฉุกเฉิน</span>
+                <div className="flex items-center gap-1">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={waterfallReservePct}
+                    onChange={(e) => setWaterfallReservePct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                    className="h-7 w-14 px-1.5 text-right font-mono text-xs"
+                  />
+                  <span className="text-xs text-muted-foreground">%</span>
+                </div>
+              </div>
+              <p className="text-lg font-bold tabular-nums text-foreground">
+                ฿{money(waterfallReservePool)}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                สะสมเพิ่มจนถึงเป้า ฿{money0(safeReserveTarget)} (รองรับ 2 เดือน + ซ่อมเครื่อง)
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-border bg-background p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">3. กองทุนภาษี &amp; โบนัสสิ้นปี</span>
+                <div className="flex items-center gap-1">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={waterfallBonusTaxPct}
+                    onChange={(e) => setWaterfallBonusTaxPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                    className="h-7 w-14 px-1.5 text-right font-mono text-xs"
+                  />
+                  <span className="text-xs text-muted-foreground">%</span>
+                </div>
+              </div>
+              <p className="text-lg font-bold tabular-nums text-foreground">
+                ฿{money(waterfallBonusTaxPool)}
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                กันไว้จ่ายโบนัสพนักงาน ธ.ค. + ค่าสอบบัญชีประจำปี
+              </p>
+            </div>
+          </div>
+
+          {Math.abs(waterfallTotalPct - 100) >= 0.01 && (
+            <p className="text-xs font-medium text-rose-600">
+              สัดส่วนจัดสรร 3 กองรวมกันได้ {waterfallTotalPct}% (ควรรวมเท่ากับ 100%)
+            </p>
+          )}
+
+          {/* Payback & Dividend Allocation Table per Partner */}
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[680px] text-left text-xs">
+              <thead className="border-b border-border bg-muted/40 text-[11px] text-muted-foreground">
+                <tr>
+                  <th className="px-3.5 py-2.5 font-semibold">ผู้ถือหุ้น / ผู้สำรองทุน</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">สำรองเปิดร้าน</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">หักกลบยืม กก.</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">คงค้างคืนทุนสุทธิ</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">สัดส่วนคืนทุน</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">รับคืนรอบนี้ (ภาษี 0%)</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">ถ้าจ่ายปันผล (สุทธิหลังหัก 10%)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/70 tabular-nums">
+                {partnerRows.map((p) => {
+                  const paybackWeight =
+                    totalNetPaybackRemaining > 0
+                      ? p.netPaybackRemaining / totalNetPaybackRemaining
+                      : (Number(p.sharePct) || 0) / 100;
+                  const reimburseThisRound =
+                    totalNetPaybackRemaining > 0
+                      ? Math.min(
+                          p.netPaybackRemaining,
+                          Math.round(waterfallPayoutPool * paybackWeight * 100) / 100
+                        )
+                      : 0;
+                  const dividendGross = Math.round(
+                    waterfallPayoutPool * ((Number(p.sharePct) || 0) / 100) * 100
+                  ) / 100;
+                  const dividendNet = Math.round(dividendGross * 0.9 * 100) / 100;
+
+                  return (
+                    <tr key={`payback-${p.id}`} className="hover:bg-muted/20">
+                      <td className="px-3.5 py-2.5 font-semibold text-foreground">
+                        {p.name}
+                        <span className="ml-1.5 text-[10px] font-normal text-muted-foreground">
+                          (หุ้น {p.sharePct}%)
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-foreground">
+                        ฿{money(p.remainingReimburse)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-rose-700 dark:text-rose-400">
+                        {p.outstandingLoan > 0 ? (
+                          <div>
+                            <div>-฿{money(p.outstandingLoan)}</div>
+                            <div className="text-[10px] text-muted-foreground">
+                              {p.outstandingLoanBank > 0 ? `บช. ${money0(p.outstandingLoanBank)}` : ""}
+                              {p.outstandingLoanBank > 0 && p.outstandingLoanCash > 0 ? " · " : ""}
+                              {p.outstandingLoanCash > 0 ? `สด ${money0(p.outstandingLoanCash)}` : ""}
+                            </div>
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-bold text-foreground">
+                        ฿{money(p.netPaybackRemaining)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-muted-foreground">
+                        {(paybackWeight * 100).toFixed(1)}%
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-semibold text-[#14532D] dark:text-emerald-400">
+                        ฿{money(reimburseThisRound)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-muted-foreground">
+                        ฿{money(dividendNet)}
+                        {dividendGross > 0 && (
+                          <div className="text-[10px] text-rose-600/80">
+                            เสีย ภ.ง.ด.2 ฿{money(dividendGross - dividendNet)}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot className="border-t border-border bg-muted/40 text-xs font-semibold tabular-nums">
+                <tr>
+                  <td className="px-3.5 py-2.5 text-foreground">รวมทั้งหมด</td>
+                  <td className="px-3 py-2.5 text-right text-foreground">฿{money(totalRemainingReimburse)}</td>
+                  <td className="px-3 py-2.5 text-right text-rose-700 dark:text-rose-400">
+                    {totalOutstandingDirectorLoans > 0 ? `-฿${money(totalOutstandingDirectorLoans)}` : "—"}
+                  </td>
+                  <td className="px-3 py-2.5 text-right text-foreground">฿{money(totalNetPaybackRemaining)}</td>
+                  <td className="px-3 py-2.5 text-right text-muted-foreground">100%</td>
+                  <td className="px-3 py-2.5 text-right text-[#14532D] dark:text-emerald-400">
+                    ฿{money(Math.min(totalNetPaybackRemaining, waterfallPayoutPool))}
+                  </td>
+                  <td className="px-3 py-2.5 text-right text-muted-foreground">
+                    ฿{money(Math.round(waterfallPayoutPool * 0.9 * 100) / 100)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
       </section>
 
